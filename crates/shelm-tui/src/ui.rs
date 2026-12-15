@@ -714,6 +714,8 @@ impl App {
                     ("^a 1-9, ^a n/p", "pindah tab"),
                     ("^a v / ^a -", "split kiri-kanan / atas-bawah"),
                     ("^a h j k l", "pindah pane (atau panah)"),
+                    ("^a H J K L", "ubah ukuran pane (atau Shift+panah)"),
+                    ("^a =", "samakan ukuran pane"),
                     ("^a z", "zoom pane"),
                     ("^a b", "broadcast ke semua pane"),
                     ("drag mouse", "pilih & salin (klik 2× kata, 3× baris)"),

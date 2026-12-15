@@ -59,7 +59,11 @@ impl SessionHandle {
         let _ = self.cmd_tx.send(SessionCmd::Input(bytes));
     }
 
+    /// Ubah ukuran terminal; tidak mengirim apa pun bila ukurannya sama.
     pub fn resize(&self, cols: u16, rows: u16) {
+        if self.backend.size() == (cols, rows) {
+            return;
+        }
         self.backend.resize(cols, rows);
         let _ = self.cmd_tx.send(SessionCmd::Resize(cols, rows));
     }

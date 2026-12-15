@@ -1,5 +1,7 @@
 //! State machine prefix key ala tmux. Default prefix: `Ctrl+a`.
 
+use std::time::{Duration, Instant};
+
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::layout::{Dir, SplitDir};
@@ -22,6 +24,10 @@ pub enum KeyOutcome {
     CloseTab,
     Split(SplitDir),
     FocusPane(Dir),
+    /// Geser pemisah pane ke arah ini.
+    Resize(Dir),
+    /// Samakan ukuran semua pane di tab.
+    Equalize,
     Zoom,
     Broadcast,
     CopyMode,
@@ -38,9 +44,29 @@ pub enum KeyOutcome {
     Consumed,
 }
 
+/// Selama jendela ini, tombol resize bisa diulang tanpa prefix (ala tmux `-r`).
+const REPEAT: Duration = Duration::from_secs(1);
+
 #[derive(Debug, Default)]
 pub struct Prefix {
     armed: bool,
+    repeat_until: Option<Instant>,
+}
+
+/// Tombol resize setelah prefix: `H/J/K/L` atau Shift+panah.
+fn resize_dir(k: &KeyEvent) -> Option<Dir> {
+    let shift = k.modifiers.contains(KeyModifiers::SHIFT);
+    match k.code {
+        KeyCode::Char('H') => Some(Dir::Left),
+        KeyCode::Char('J') => Some(Dir::Down),
+        KeyCode::Char('K') => Some(Dir::Up),
+        KeyCode::Char('L') => Some(Dir::Right),
+        KeyCode::Left if shift => Some(Dir::Left),
+        KeyCode::Down if shift => Some(Dir::Down),
+        KeyCode::Up if shift => Some(Dir::Up),
+        KeyCode::Right if shift => Some(Dir::Right),
+        _ => None,
+    }
 }
 
 fn is_prefix(k: &KeyEvent) -> bool {
@@ -57,6 +83,14 @@ impl Prefix {
         if k.kind == KeyEventKind::Release {
             return KeyOutcome::Consumed;
         }
+        if let Some(until) = self.repeat_until.take()
+            && !self.armed
+            && Instant::now() < until
+            && let Some(dir) = resize_dir(&k)
+        {
+            self.repeat_until = Some(Instant::now() + REPEAT);
+            return KeyOutcome::Resize(dir);
+        }
         if !self.armed {
             if is_prefix(&k) {
                 self.armed = true;
@@ -67,6 +101,10 @@ impl Prefix {
         self.armed = false;
         if is_prefix(&k) {
             return KeyOutcome::SendBytes(vec![0x01]);
+        }
+        if let Some(dir) = resize_dir(&k) {
+            self.repeat_until = Some(Instant::now() + REPEAT);
+            return KeyOutcome::Resize(dir);
         }
         match k.code {
             KeyCode::Char('q') => KeyOutcome::Quit,
@@ -82,6 +120,7 @@ impl Prefix {
             KeyCode::Char('l') | KeyCode::Right => KeyOutcome::FocusPane(Dir::Right),
             KeyCode::Char('k') | KeyCode::Up => KeyOutcome::FocusPane(Dir::Up),
             KeyCode::Char('j') | KeyCode::Down => KeyOutcome::FocusPane(Dir::Down),
+            KeyCode::Char('=') => KeyOutcome::Equalize,
             KeyCode::Char('z') => KeyOutcome::Zoom,
             KeyCode::Char('b') => KeyOutcome::Broadcast,
             KeyCode::Char('[') => KeyOutcome::CopyMode,
@@ -158,5 +197,40 @@ mod tests {
         }
         let b = k(KeyCode::Char('b'), M::NONE);
         assert_eq!(p.on_key(b), KeyOutcome::Forward(b));
+    }
+
+    #[test]
+    fn resize_keys_and_repeat() {
+        let mut p = Prefix::default();
+        arm(&mut p);
+        assert_eq!(
+            p.on_key(k(KeyCode::Char('='), M::NONE)),
+            KeyOutcome::Equalize
+        );
+        arm(&mut p);
+        // Panah biasa tetap memindah fokus; Shift+panah me-resize.
+        assert_eq!(
+            p.on_key(k(KeyCode::Left, M::NONE)),
+            KeyOutcome::FocusPane(Dir::Left)
+        );
+        arm(&mut p);
+        assert_eq!(
+            p.on_key(k(KeyCode::Left, M::SHIFT)),
+            KeyOutcome::Resize(Dir::Left)
+        );
+        // Dalam jendela ulang: H/J/K/L tanpa prefix.
+        assert_eq!(
+            p.on_key(k(KeyCode::Char('L'), M::SHIFT)),
+            KeyOutcome::Resize(Dir::Right)
+        );
+        assert_eq!(
+            p.on_key(k(KeyCode::Char('J'), M::SHIFT)),
+            KeyOutcome::Resize(Dir::Down)
+        );
+        // Tombol lain mengakhiri jendela ulang dan diteruskan.
+        let x = k(KeyCode::Char('x'), M::NONE);
+        assert_eq!(p.on_key(x), KeyOutcome::Forward(x));
+        let h = k(KeyCode::Char('H'), M::SHIFT);
+        assert_eq!(p.on_key(h), KeyOutcome::Forward(h));
     }
 }

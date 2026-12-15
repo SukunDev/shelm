@@ -42,6 +42,7 @@
 - [ ] Copy mode `^a [`, lalu `y`: teks masuk ke clipboard komputer
 - [ ] Copy dari vim atau tmux di server (OSC 52) masuk ke clipboard komputer
 - [ ] Klik mouse untuk memindah fokus pane
+- [ ] Resize pane (M6): `^a H` lalu `H H` tanpa prefix, `^a Shift+panah`, `^a =`, dan drag garis pemisah. vim/htop di pane ikut menyesuaikan ukuran
 - [ ] Koneksi putus (matikan wifi sebentar), lalu tekan `r` untuk sambung ulang
 
 ## SFTP (M3)

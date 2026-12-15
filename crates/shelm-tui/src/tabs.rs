@@ -10,7 +10,7 @@ use shelm_term::AlacrittyBackend;
 
 use crate::app::{App, View};
 use crate::hostlist::{Entry, Source};
-use crate::layout::{Dir, Node, PaneId, SplitDir, neighbor};
+use crate::layout::{Dir, Node, PaneId, RATIO_STEP, SepHit, SplitDir, neighbor};
 use crate::session::{AppEvent, Connected, SessionHandle, spawn_session};
 use crate::sftp_ui::{SftpReady, SftpView};
 use crate::snip_ui::SnippetRun;
@@ -353,6 +353,48 @@ impl App {
         {
             tab.focus = id;
         }
+    }
+
+    /// Geser pemisah pane aktif ke arah `dir`.
+    pub(crate) fn resize_focused(&mut self, dir: Dir) {
+        let Some(tab) = self.active_tab_mut() else {
+            return;
+        };
+        if tab.zoom || tab.panes.len() < 2 {
+            return;
+        }
+        if tab.layout.resize(tab.focus, dir, RATIO_STEP) {
+            self.relayout();
+        }
+    }
+
+    /// Samakan ukuran semua pane di tab aktif.
+    pub(crate) fn equalize_panes(&mut self) {
+        if let Some(tab) = self.active_tab_mut() {
+            tab.layout.equalize();
+            self.relayout();
+        }
+    }
+
+    /// Garis pemisah pane di bawah kursor mouse (tab aktif, tanpa zoom).
+    pub(crate) fn separator_at(&self, x: u16, y: u16) -> Option<SepHit> {
+        let tab = self.active_tab()?;
+        if tab.zoom || tab.panes.len() < 2 {
+            return None;
+        }
+        tab.layout.separator_at(self.pane(), x, y)
+    }
+
+    /// Geser pemisah yang sedang di-drag ke posisi mouse.
+    pub(crate) fn drag_separator(&mut self, hit: &SepHit, x: u16, y: u16) -> bool {
+        let Some(tab) = self.active_tab_mut() else {
+            return false;
+        };
+        let changed = tab.layout.drag_separator(hit, x, y);
+        if changed {
+            self.relayout();
+        }
+        changed
     }
 
     pub(crate) fn toggle_zoom(&mut self) {

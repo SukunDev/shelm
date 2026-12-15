@@ -104,6 +104,8 @@ pub struct App {
     pub(crate) copy: Option<CopyState>,
     /// Seleksi mouse di pane terminal.
     pub(crate) mouse_sel: Option<crate::select::MouseSel>,
+    /// Garis pemisah pane yang sedang di-drag dengan mouse.
+    pub(crate) sep_drag: Option<crate::layout::SepHit>,
     pub(crate) last_click: Option<crate::select::LastClick>,
     /// Escape sequence OSC 52 yang menunggu ditulis ke host terminal.
     pub(crate) clipboard_out: Vec<String>,
@@ -157,6 +159,7 @@ impl App {
             flash: None,
             copy: None,
             mouse_sel: None,
+            sep_drag: None,
             last_click: None,
             clipboard_out: Vec::new(),
             vault,
@@ -336,6 +339,10 @@ impl App {
                         _ => return,
                     }
                 } else {
+                    if self.separator_mouse(&m) {
+                        self.schedule();
+                        return;
+                    }
                     // Event mouse ke pane di bawah kursor; klik memindah fokus.
                     let rects = self.visible_rects();
                     // Drag seleksi tetap milik pane asalnya walau kursor keluar.
@@ -619,6 +626,8 @@ impl App {
             }
             KeyOutcome::Split(dir) => self.split_focused(dir),
             KeyOutcome::FocusPane(dir) => self.focus_dir(dir),
+            KeyOutcome::Resize(dir) => self.resize_focused(dir),
+            KeyOutcome::Equalize => self.equalize_panes(),
             KeyOutcome::Zoom => self.toggle_zoom(),
             KeyOutcome::Broadcast => self.toggle_broadcast(),
             KeyOutcome::CopyMode => self.enter_copy_mode(),
@@ -639,6 +648,27 @@ impl App {
             }
             KeyOutcome::SendBytes(b) => self.send_to_active(|_| Some(b.clone())),
             KeyOutcome::Forward(_) | KeyOutcome::Consumed => {}
+        }
+    }
+
+    /// Drag garis pemisah untuk mengubah ukuran pane. `true` bila event
+    /// mouse dipakai di sini.
+    fn separator_mouse(&mut self, m: &crossterm::event::MouseEvent) -> bool {
+        match m.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.sep_drag = self.separator_at(m.column, m.row);
+                self.sep_drag.is_some()
+            }
+            MouseEventKind::Drag(MouseButton::Left) => match self.sep_drag.take() {
+                Some(hit) => {
+                    self.drag_separator(&hit, m.column, m.row);
+                    self.sep_drag = Some(hit);
+                    true
+                }
+                None => false,
+            },
+            MouseEventKind::Up(MouseButton::Left) => self.sep_drag.take().is_some(),
+            _ => false,
         }
     }
 

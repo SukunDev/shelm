@@ -54,6 +54,8 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `^a 1-9`, `^a n` / `^a p` | pindah tab |
 | `^a v` / `^a -` | split kiri-kanan / atas-bawah, koneksi sama tanpa login ulang. `^a \|` juga kiri-kanan |
 | `^a h j k l` / panah | pindah pane |
+| `^a H J K L` / Shift+panah | ubah ukuran pane, 5% per tekan. Dalam 1 detik bisa diulang tanpa `^a`. Garis pemisah juga bisa di-drag dengan mouse |
+| `^a =` | samakan ukuran pane |
 | `^a z` | zoom pane |
 | `^a b` | broadcast ketikan ke semua pane di tab |
 | `^a [` | copy mode: `hjkl`, `v`/`V` pilih, `y` salin ke clipboard |

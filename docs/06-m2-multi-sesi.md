@@ -35,6 +35,8 @@
 | `\|` `\` `%` | split kiri–kanan |
 | `-` `"` | split atas–bawah |
 | `h j k l` / panah | pindah fokus pane |
+| `H J K L` / Shift+panah | ubah ukuran pane (M6, lihat [`14-m6-resize-pane.md`](14-m6-resize-pane.md)) |
+| `=` | samakan ukuran pane (M6) |
 | `z` | zoom pane (toggle) |
 | `b` | broadcast ketikan ke semua pane di tab (toggle) |
 | `[` | copy mode |
@@ -78,6 +80,4 @@
 
 ## Belum dikerjakan (ditunda)
 - Sambung ulang **otomatis** dengan backoff. Yang ada baru sambung ulang manual (`r`).
-- Seleksi teks dengan drag mouse. Untuk sekarang, gunakan copy mode.
-- Mengubah ukuran pane (rasio split selalu 50:50).
 - Menyimpan layout sebagai workspace template (fitur Termius, pasca-MVP).
