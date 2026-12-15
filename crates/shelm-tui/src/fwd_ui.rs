@@ -3,12 +3,14 @@
 //! sama, atau membuka koneksi background tanpa terminal.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent};
 use shelm_core::forwards::parse_addr;
 use shelm_core::{Forward, ForwardKind};
-use shelm_ssh::Connection;
-use shelm_ssh::forward::{self, Running, Spec};
+use shelm_ssh::forward::{self, Running, SocksAuth, Spec};
+use shelm_ssh::{Connection, Prompt};
+use tokio::time::Instant;
 
 use crate::app::{App, Modal};
 use crate::form::{Form, FormAction, FormMode};
@@ -17,10 +19,28 @@ use crate::layout::PaneId;
 use crate::session::AppEvent;
 
 pub enum FwdRuntime {
-    Starting,
+    /// Sedang connect. `retry` = nomor percobaan otomatis (sambung ulang).
+    Starting {
+        retry: Option<u32>,
+    },
     Running(Box<Running>, Source),
+    /// Koneksi SSH putus; menunggu percobaan berikutnya di background.
+    Reconnecting {
+        attempt: u32,
+        retry_at: Instant,
+        error: String,
+    },
     Failed(String),
 }
+
+/// Jeda sebelum percobaan sambung ulang forward berikutnya, setelah `done`
+/// percobaan: 2, 4, 8, 16, 32, lalu 60 detik (tanpa batas jumlah).
+pub fn fwd_delay(done: u32) -> Duration {
+    Duration::from_secs((2u64 << done.min(5)).min(60))
+}
+
+/// Pesan untuk forward yang tidak bisa disambung ulang tanpa input user.
+const NEED_LOGIN: &str = "perlu login manual — tekan Enter untuk start";
 
 pub struct FwdPanel {
     pub selected: usize,
@@ -37,6 +57,7 @@ pub struct FwdResult {
     pub source: Source,
 }
 
+/// Spec forward. Untuk D, autentikasi diisi belakangan (password dari vault).
 fn spec_of(f: &Forward) -> Result<Spec, String> {
     let bind = parse_addr(&f.bind)?;
     let target = || parse_addr(f.target.as_deref().unwrap_or(""));
@@ -49,7 +70,7 @@ fn spec_of(f: &Forward) -> Result<Spec, String> {
             bind,
             target: target()?,
         },
-        ForwardKind::Dynamic => Spec::Dynamic { bind },
+        ForwardKind::Dynamic => Spec::Dynamic { bind, auth: None },
     })
 }
 
@@ -138,12 +159,19 @@ impl App {
     }
 
     pub(crate) fn start_forward(&mut self, fid: &str) {
+        self.start_forward_with(fid, None);
+    }
+
+    /// Mulai rule `fid`. `retry` = nomor percobaan sambung ulang otomatis:
+    /// prompt yang butuh input user tidak ditampilkan, rule menjadi
+    /// "perlu login manual".
+    fn start_forward_with(&mut self, fid: &str, retry: Option<u32>) {
         let Some(f) = self.forwards.forwards.get(fid).cloned() else {
             return;
         };
         if matches!(
             self.fwd_rt.get(fid),
-            Some(FwdRuntime::Running(..) | FwdRuntime::Starting)
+            Some(FwdRuntime::Running(..) | FwdRuntime::Starting { .. })
         ) {
             return;
         }
@@ -173,9 +201,35 @@ impl App {
         let known_hosts = self.paths.known_hosts();
         let tx = self.tx.clone();
         let fid_owned = fid.to_string();
-        self.fwd_rt.insert(fid_owned.clone(), FwdRuntime::Starting);
+        if retry.is_some() {
+            self.silent_ctx.insert(ctx);
+        }
+        self.fwd_rt
+            .insert(fid_owned.clone(), FwdRuntime::Starting { retry });
+        let socks = f.socks_user().map(|u| {
+            let label = format!("Password SOCKS \"{}\"", f.name);
+            (u.to_string(), label, Forward::socks_vault_key(fid))
+        });
         tokio::spawn(async move {
             let result = async {
+                let mut spec = spec;
+                // Password SOCKS hanya dari vault (dibuka bila perlu).
+                if let (Some((user, label, vault_key)), Spec::Dynamic { auth, .. }) =
+                    (socks, &mut spec)
+                {
+                    let pass = prompter
+                        .secret(Prompt::VaultSecret { label, vault_key })
+                        .await?
+                        .ok_or_else(|| {
+                            anyhow::anyhow!(
+                                "password SOCKS tidak ada di vault (edit rule untuk mengisinya)"
+                            )
+                        })?;
+                    *auth = Some(SocksAuth {
+                        user,
+                        pass: zeroize::Zeroizing::new(pass),
+                    });
+                }
                 let conn = match shared {
                     Some(c) => c,
                     None => {
@@ -206,13 +260,16 @@ impl App {
     }
 
     pub(crate) fn on_forward_result(&mut self, fid: String, res: FwdResult) {
+        self.silent_ctx.remove(&res.ctx);
+        let blocked = self.silent_blocked.remove(&res.ctx);
         // Rule dihentikan/dihapus sementara koneksi berjalan.
-        if !matches!(self.fwd_rt.get(&fid), Some(FwdRuntime::Starting)) {
+        let Some(FwdRuntime::Starting { retry }) = self.fwd_rt.get(&fid) else {
             if let Ok(run) = res.result {
                 tokio::spawn(async move { release_conn(run.stop().await) });
             }
             return;
-        }
+        };
+        let retry = *retry;
         let name = self
             .forwards
             .forwards
@@ -221,24 +278,49 @@ impl App {
             .unwrap_or_default();
         match res.result {
             Ok(run) => {
-                self.flash(
-                    format!("Forward \"{name}\" aktif di port {}", run.bound_port),
-                    false,
-                );
+                let msg = match retry {
+                    Some(_) => format!("Forward \"{name}\" tersambung lagi"),
+                    None => format!("Forward \"{name}\" aktif di port {}", run.bound_port),
+                };
+                self.flash(msg, false);
                 self.fwd_rt
                     .insert(fid, FwdRuntime::Running(run, res.source));
                 self.save_pending_for(res.ctx);
             }
             Err(e) => {
                 self.discard_pending_for(res.ctx);
-                self.flash(format!("Forward \"{name}\" gagal: {e}"), true);
-                self.fwd_rt.insert(fid, FwdRuntime::Failed(e));
+                match retry {
+                    // Sambung ulang butuh input user: berhenti, tunggu start manual.
+                    Some(_) if blocked => {
+                        self.flash(format!("Forward \"{name}\": {NEED_LOGIN}"), true);
+                        self.fwd_rt
+                            .insert(fid, FwdRuntime::Failed(NEED_LOGIN.into()));
+                    }
+                    Some(attempt) => {
+                        let retry_at = Instant::now() + fwd_delay(attempt);
+                        self.fwd_rt.insert(
+                            fid,
+                            FwdRuntime::Reconnecting {
+                                attempt,
+                                retry_at,
+                                error: e,
+                            },
+                        );
+                    }
+                    None => {
+                        self.flash(format!("Forward \"{name}\" gagal: {e}"), true);
+                        self.fwd_rt.insert(fid, FwdRuntime::Failed(e));
+                    }
+                }
             }
         }
     }
 
-    /// Tandai forward yang koneksi SSH-nya sudah putus.
+    /// Tick 1 detik: forward yang koneksi SSH-nya putus mulai menunggu sambung
+    /// ulang, dan yang hitungan mundurnya habis dicoba lagi. `true` bila ada
+    /// perubahan status.
     pub(crate) fn check_forwards(&mut self) -> bool {
+        let now = Instant::now();
         let dead: Vec<String> = self
             .fwd_rt
             .iter()
@@ -248,10 +330,57 @@ impl App {
             .map(|(k, _)| k.clone())
             .collect();
         for k in &dead {
-            self.fwd_rt
-                .insert(k.clone(), FwdRuntime::Failed("koneksi SSH terputus".into()));
+            if let Some(FwdRuntime::Running(run, _)) = self.fwd_rt.remove(k) {
+                // Lepas listener lokal agar port bisa dibuka lagi saat tersambung.
+                tokio::spawn(async move { drop(run.stop().await) });
+            }
+            self.fwd_rt.insert(
+                k.clone(),
+                FwdRuntime::Reconnecting {
+                    attempt: 0,
+                    retry_at: now + fwd_delay(0),
+                    error: "koneksi SSH terputus".into(),
+                },
+            );
         }
-        !dead.is_empty()
+        let due: Vec<(String, u32)> = self
+            .fwd_rt
+            .iter()
+            .filter_map(|(k, r)| match r {
+                FwdRuntime::Reconnecting {
+                    attempt, retry_at, ..
+                } if *retry_at <= now => Some((k.clone(), *attempt)),
+                _ => None,
+            })
+            .collect();
+        // Satu percobaan per host pada satu waktu: forward lain ke host yang
+        // sama menunggu, lalu memakai koneksi barunya (`shared_conn`).
+        let hosts: std::collections::HashMap<String, String> = self
+            .forwards
+            .forwards
+            .iter()
+            .map(|(id, f)| (id.clone(), f.host.clone()))
+            .collect();
+        let mut busy: std::collections::HashSet<&str> = self
+            .fwd_rt
+            .iter()
+            .filter(|(_, r)| matches!(r, FwdRuntime::Starting { retry: Some(_) }))
+            .filter_map(|(k, _)| hosts.get(k).map(String::as_str))
+            .collect();
+        let mut started = false;
+        for (k, attempt) in &due {
+            let host = hosts.get(k).map(String::as_str).unwrap_or_default();
+            if !busy.insert(host) {
+                if let Some(FwdRuntime::Reconnecting { retry_at, .. }) = self.fwd_rt.get_mut(k) {
+                    *retry_at = now + Duration::from_secs(1);
+                }
+                continue;
+            }
+            self.fwd_rt.remove(k);
+            self.start_forward_with(k, Some(attempt + 1));
+            started = true;
+        }
+        !dead.is_empty() || started
     }
 
     pub(crate) fn autostart_forwards(&mut self) {
@@ -315,7 +444,7 @@ impl App {
                 if let Some(fid) = sel {
                     match self.fwd_rt.get(&fid) {
                         Some(FwdRuntime::Running(..)) => self.stop_forward(&fid),
-                        Some(FwdRuntime::Starting) => {
+                        Some(FwdRuntime::Starting { .. } | FwdRuntime::Reconnecting { .. }) => {
                             self.fwd_rt.remove(&fid);
                         }
                         _ => self.start_forward(&fid),
@@ -345,12 +474,12 @@ impl App {
             };
             let Some(form) = &p.form else { return };
             form.build_forward(|n| self.find_host_key(n))
-                .map(|f| (f, form.mode.clone()))
+                .map(|f| (f, form.mode.clone(), form.socks_password()))
         };
         let Some(Modal::Forwards(p)) = &mut self.modal else {
             return;
         };
-        let (fwd, mode) = match built {
+        let (fwd, mode, socks_pass) = match built {
             Ok(x) => x,
             Err(e) => {
                 if let Some(form) = &mut p.form {
@@ -364,6 +493,15 @@ impl App {
             FormMode::Edit(id) => id.clone(),
             _ => file.new_id(&fwd.name),
         };
+        let vault_key = Forward::socks_vault_key(&fid);
+        if fwd.socks_user().is_some() && socks_pass.is_none() && !self.vault.contains(&vault_key) {
+            if let Some(form) = &mut p.form {
+                form.error = Some("Password SOCKS wajib diisi bila user diisi".into());
+            }
+            return;
+        }
+        let exposed = fwd.open_without_auth().then(|| fwd.bind.clone());
+        let has_user = fwd.socks_user().is_some();
         file.forwards.insert(fid.clone(), fwd);
         if let Err(e) = file.save(&self.paths.forwards_file()) {
             if let Some(form) = &mut p.form {
@@ -378,17 +516,49 @@ impl App {
         {
             p.selected = pos;
         }
+        // Password SOCKS ke vault; bila vault terkunci / belum ada, buka
+        // dialog vault (rahasia disimpan setelah dibuka).
+        let mut vault_dialog = false;
+        if !has_user {
+            if self.vault.is_unlocked() && self.vault.contains(&vault_key) {
+                let _ = self.vault.remove(&vault_key);
+            }
+        } else if let Some(pass) = socks_pass {
+            if self.vault.is_unlocked() {
+                if let Err(e) = self.vault.set(&vault_key, &pass) {
+                    self.flash(format!("Gagal menyimpan ke vault: {e:#}"), true);
+                    return;
+                }
+            } else {
+                let create = !self.vault.exists();
+                self.modal = Some(Modal::Vault(
+                    crate::vault_ui::VaultModal::new(create, vec![(vault_key, pass)])
+                        .with_note("Password SOCKS disimpan di vault (terenkripsi)."),
+                ));
+                vault_dialog = true;
+            }
+        }
         let restart = matches!(self.fwd_rt.get(&fid), Some(FwdRuntime::Running(..)));
-        if restart {
+        if restart && !vault_dialog {
             self.stop_forward(&fid);
             self.start_forward(&fid);
         }
-        self.flash("Forward disimpan", false);
+        match exposed {
+            Some(bind) => self.flash(
+                format!("Disimpan. Peringatan: SOCKS terbuka di {bind} tanpa autentikasi"),
+                true,
+            ),
+            None => self.flash("Forward disimpan", false),
+        }
     }
 
     fn delete_forward(&mut self, fid: &str) {
         self.stop_forward(fid);
         self.fwd_rt.remove(fid);
+        let vault_key = Forward::socks_vault_key(fid);
+        if self.vault.is_unlocked() && self.vault.contains(&vault_key) {
+            let _ = self.vault.remove(&vault_key);
+        }
         let mut file = self.forwards.clone();
         file.forwards.remove(fid);
         match file.save(&self.paths.forwards_file()) {
@@ -412,5 +582,28 @@ impl App {
             }
         }
         conns
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forward_backoff_schedule() {
+        let secs: Vec<u64> = (0..8).map(|n| fwd_delay(n).as_secs()).collect();
+        assert_eq!(secs, [2, 4, 8, 16, 32, 60, 60, 60]);
+    }
+
+    #[test]
+    fn dynamic_spec_starts_without_auth() {
+        let f = Forward {
+            kind: ForwardKind::Dynamic,
+            bind: "1080".into(),
+            socks_user: Some("budi".into()),
+            ..Default::default()
+        };
+        // Password diisi di task start (dari vault), bukan di sini.
+        assert!(matches!(spec_of(&f), Ok(Spec::Dynamic { auth: None, .. })));
     }
 }

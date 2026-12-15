@@ -86,7 +86,16 @@ const GROUP_HINTS: &[&str] = &[
     "nama identitas (opsional)",
     "jump host untuk semua host di grup",
 ];
-const FORWARD_LABELS: &[&str] = &["Nama", "Jenis", "Host", "Bind", "Target", "Auto-start"];
+const FORWARD_LABELS: &[&str] = &[
+    "Nama",
+    "Jenis",
+    "Host",
+    "Bind",
+    "Target",
+    "Auto-start",
+    "User SOCKS",
+    "Password SOCKS",
+];
 const FORWARD_HINTS: &[&str] = &[
     "mis. Postgres prod",
     "L = lokal→server · R = server→lokal · D = SOCKS",
@@ -94,7 +103,11 @@ const FORWARD_HINTS: &[&str] = &[
     "port lokal, mis. 15432 (R: port di server)",
     "host:port tujuan, mis. 10.0.0.5:5432 (kosong untuk D)",
     "y / n",
+    "hanya D; kosong = tanpa autentikasi",
+    "disimpan di vault; kosong = tidak diubah",
 ];
+/// Indeks field password SOCKS di form forward.
+const FORWARD_SOCKS_PASS: usize = 7;
 const SNIPPET_LABELS: &[&str] = &["Nama", "Tag", "Script", "Host default"];
 const SNIPPET_HINTS: &[&str] = &[
     "mis. Cek disk",
@@ -228,7 +241,7 @@ impl Form {
 
     /// `host_display` = nama host untuk ditampilkan di field Host.
     pub fn forward(f: &Forward, host_display: &str, mode: FormMode) -> Self {
-        Self::new(
+        let mut form = Self::new(
             FormKind::Forward,
             mode,
             vec![
@@ -238,8 +251,18 @@ impl Form {
                 f.bind.clone(),
                 opt(&f.target),
                 if f.auto_start { "y".into() } else { "n".into() },
+                opt(&f.socks_user),
+                String::new(),
             ],
-        )
+        );
+        form.fields[FORWARD_SOCKS_PASS].masked = true;
+        form
+    }
+
+    /// Password SOCKS yang diketik di form forward, bila ada (tidak di-trim).
+    pub fn socks_password(&self) -> Option<zeroize::Zeroizing<String>> {
+        let v = self.fields.get(FORWARD_SOCKS_PASS)?.text();
+        (!v.is_empty()).then(|| zeroize::Zeroizing::new(v.to_string()))
     }
 
     /// Validasi form forward. `find_host` memetakan nama/id/alias ke kunci host.
@@ -266,6 +289,11 @@ impl Form {
                 self.val(4)
             },
             auto_start: auto,
+            socks_user: if kind == ForwardKind::Dynamic {
+                self.val(6)
+            } else {
+                None
+            },
         };
         f.validate()?;
         Ok(f)
@@ -713,6 +741,30 @@ mod tests {
         set(&mut form, 1, "R");
         set(&mut form, 2, "nope");
         assert!(form.build_forward(find).unwrap_err().contains("tidak ada"));
+    }
+
+    #[test]
+    fn forward_form_socks_fields() {
+        let f = Forward {
+            name: "Proxy".into(),
+            kind: ForwardKind::Dynamic,
+            bind: "1080".into(),
+            socks_user: Some("budi".into()),
+            ..Default::default()
+        };
+        let mut form = Form::forward(&f, "Web Prod", FormMode::New);
+        let find = |_: &str| Some("web-prod".to_string());
+        assert_eq!(form.fields[6].text(), "budi");
+        assert!(form.fields[7].masked);
+        assert!(form.socks_password().is_none());
+        set(&mut form, 7, " rahasia ");
+        assert_eq!(form.socks_password().unwrap().as_str(), " rahasia ");
+        let built = form.build_forward(find).unwrap();
+        assert_eq!(built.socks_user.as_deref(), Some("budi"));
+        // User SOCKS diabaikan untuk L/R.
+        set(&mut form, 1, "L");
+        set(&mut form, 4, "10.0.0.5:22");
+        assert_eq!(form.build_forward(find).unwrap().socks_user, None);
     }
 
     #[test]

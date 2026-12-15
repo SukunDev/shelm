@@ -43,6 +43,8 @@ pub struct VaultModal {
     pub error: Option<String>,
     pub busy: bool,
     pub pending: Vec<PendingSecret>,
+    /// Kalimat pembuka saat ada rahasia yang akan disimpan.
+    pub note: &'static str,
 }
 
 impl VaultModal {
@@ -55,7 +57,14 @@ impl VaultModal {
             error: None,
             busy: false,
             pending,
+            note: "Login berhasil. Simpan password ke vault?",
         }
+    }
+
+    /// Ganti kalimat pembuka (mis. untuk rahasia yang bukan password login).
+    pub fn with_note(mut self, note: &'static str) -> Self {
+        self.note = note;
+        self
     }
 }
 
@@ -68,9 +77,30 @@ enum ModalStep {
 impl App {
     /// Prompt baru dari proses koneksi.
     pub(crate) fn on_prompt_request(&mut self, req: PromptRequest) {
+        // Percobaan otomatis: hanya jawab dari vault yang sudah terbuka.
+        if self.silent_ctx.contains(&req.context) {
+            let answer = req
+                .prompt
+                .vault_key()
+                .filter(|_| !req.prompt.is_retry() && self.vault.is_unlocked())
+                .map(str::to_string)
+                .and_then(|k| self.vault.get(&k));
+            match answer {
+                Some(v) => {
+                    let _ = req.reply.send(PromptReply::Secret(v));
+                }
+                None => {
+                    self.silent_blocked.insert(req.context);
+                    let _ = req.reply.send(PromptReply::Cancel);
+                }
+            }
+            return;
+        }
         // Key keychain: tidak pernah diketik user. Isi dari vault, minta
         // master password bila terkunci, atau gagalkan bila tidak ada.
-        if let Prompt::VaultKey { vault_key, .. } = &req.prompt {
+        if req.prompt.vault_only()
+            && let Some(vault_key) = req.prompt.vault_key()
+        {
             if !self.vault.contains(vault_key) {
                 let _ = req.reply.send(PromptReply::Cancel);
                 return;
@@ -139,8 +169,8 @@ impl App {
                     p.error = None;
                     self.start_kdf(master, KdfPurpose::PromptUnlock);
                 }
-                KeyCode::Esc if matches!(p.req.prompt, Prompt::VaultKey { .. }) => {
-                    // Key keychain tidak bisa diketik: batalkan login dengan key ini.
+                KeyCode::Esc if p.req.prompt.vault_only() => {
+                    // Rahasia ini tidak bisa diketik: batalkan pemakaiannya.
                     if let Some(p) = self.prompts.pop_front() {
                         let _ = p.req.reply.send(PromptReply::Cancel);
                     }
@@ -241,7 +271,7 @@ impl App {
                     let _ = p.req.reply.send(PromptReply::Secret(v));
                     continue;
                 }
-                if matches!(self.prompts[i].req.prompt, Prompt::VaultKey { .. }) {
+                if self.prompts[i].req.prompt.vault_only() {
                     if let Some(p) = self.prompts.remove(i) {
                         let _ = p.req.reply.send(PromptReply::Cancel);
                     }

@@ -9,6 +9,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 use tracing::debug;
+use zeroize::Zeroizing;
 
 use crate::Connection;
 
@@ -47,7 +48,30 @@ pub enum Spec {
     },
     Dynamic {
         bind: (String, u16),
+        /// Autentikasi user/password (RFC 1929); `None` = tanpa autentikasi.
+        auth: Option<SocksAuth>,
     },
+}
+
+/// Kredensial SOCKS5 yang diminta dari klien.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SocksAuth {
+    pub user: String,
+    pub pass: Zeroizing<String>,
+}
+
+impl std::fmt::Debug for SocksAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SocksAuth")
+            .field("user", &self.user)
+            .field("pass", &"***")
+            .finish()
+    }
+}
+
+/// Bandingkan dua byte string tanpa bocor lewat waktu (selain panjangnya).
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 /// Forward yang sedang berjalan. Hentikan dengan [`Running::stop`].
@@ -170,16 +194,17 @@ pub async fn start(conn: Arc<Connection>, spec: Spec) -> Result<Running> {
                 remote: None,
             })
         }
-        Spec::Dynamic { bind: b } => {
+        Spec::Dynamic { bind: b, auth } => {
             let listener = bind(&b).await?;
             let bound_port = listener.local_addr()?.port();
             let (c, s) = (conn.clone(), stats.clone());
+            let auth = auth.map(Arc::new);
             let task = tokio::spawn(async move {
                 while let Ok((tcp, _)) = listener.accept().await {
-                    let (c, s) = (c.clone(), s.clone());
+                    let (c, s, a) = (c.clone(), s.clone(), auth.clone());
                     tokio::spawn(async move {
                         let _g = track(&s);
-                        if let Err(e) = socks5(c, tcp, s.clone()).await {
+                        if let Err(e) = socks5(c, tcp, s.clone(), a.as_deref()).await {
                             s.note_error(format!("SOCKS: {e:#}"));
                         }
                     });
@@ -245,9 +270,15 @@ pub(crate) async fn accept_remote(
     });
 }
 
-/// Server SOCKS5 minimal (tanpa autentikasi, perintah CONNECT).
-async fn socks5(conn: Arc<Connection>, mut tcp: TcpStream, stats: Arc<ForwardStats>) -> Result<()> {
-    let (host, port) = socks5_handshake(&mut tcp).await?;
+/// Server SOCKS5 minimal: perintah CONNECT, tanpa autentikasi atau dengan
+/// user/password.
+async fn socks5(
+    conn: Arc<Connection>,
+    mut tcp: TcpStream,
+    stats: Arc<ForwardStats>,
+    auth: Option<&SocksAuth>,
+) -> Result<()> {
+    let (host, port) = socks5_handshake(&mut tcp, auth).await?;
     match conn
         .channel_open_direct_tcpip(host.clone(), port as u32, "127.0.0.1", 0)
         .await
@@ -265,9 +296,11 @@ async fn socks5(conn: Arc<Connection>, mut tcp: TcpStream, stats: Arc<ForwardSta
     }
 }
 
-/// Negosiasi SOCKS5 sampai permintaan CONNECT; mengembalikan tujuan.
+/// Negosiasi SOCKS5 sampai permintaan CONNECT; mengembalikan tujuan. Bila
+/// `auth` diset, klien wajib login user/password (RFC 1929).
 pub async fn socks5_handshake<S: AsyncRead + AsyncWrite + Unpin>(
     s: &mut S,
+    auth: Option<&SocksAuth>,
 ) -> Result<(String, u16)> {
     let mut head = [0u8; 2];
     s.read_exact(&mut head).await?;
@@ -276,11 +309,21 @@ pub async fn socks5_handshake<S: AsyncRead + AsyncWrite + Unpin>(
     }
     let mut methods = vec![0u8; head[1] as usize];
     s.read_exact(&mut methods).await?;
-    if !methods.contains(&0) {
-        s.write_all(&[5, 0xff]).await?;
-        bail!("klien SOCKS meminta autentikasi (tidak didukung)");
+    match auth {
+        None if methods.contains(&0) => s.write_all(&[5, 0]).await?,
+        None => {
+            s.write_all(&[5, 0xff]).await?;
+            bail!("klien SOCKS meminta autentikasi (rule ini tanpa autentikasi)");
+        }
+        Some(_) if !methods.contains(&2) => {
+            s.write_all(&[5, 0xff]).await?;
+            bail!("klien SOCKS tidak mengirim user/password");
+        }
+        Some(want) => {
+            s.write_all(&[5, 2]).await?;
+            socks5_login(s, want).await?;
+        }
     }
-    s.write_all(&[5, 0]).await?;
     let mut req = [0u8; 4];
     s.read_exact(&mut req).await?;
     if req[1] != 1 {
@@ -312,6 +355,34 @@ pub async fn socks5_handshake<S: AsyncRead + AsyncWrite + Unpin>(
     Ok((host, u16::from_be_bytes(port)))
 }
 
+/// Subnegosiasi user/password (RFC 1929).
+async fn socks5_login<S: AsyncRead + AsyncWrite + Unpin>(
+    s: &mut S,
+    want: &SocksAuth,
+) -> Result<()> {
+    let mut ver = [0u8; 2];
+    s.read_exact(&mut ver).await?;
+    if ver[0] != 1 {
+        bail!("versi login SOCKS {} tidak dikenal", ver[0]);
+    }
+    let mut user = vec![0u8; ver[1] as usize];
+    s.read_exact(&mut user).await?;
+    let mut plen = [0u8; 1];
+    s.read_exact(&mut plen).await?;
+    let mut pass = Zeroizing::new(vec![0u8; plen[0] as usize]);
+    s.read_exact(&mut pass).await?;
+    // Evaluasi keduanya agar waktu tidak membedakan user salah vs password salah.
+    let user_ok = ct_eq(&user, want.user.as_bytes());
+    let pass_ok = ct_eq(&pass, want.pass.as_bytes());
+    if user_ok & pass_ok {
+        s.write_all(&[1, 0]).await?;
+        Ok(())
+    } else {
+        s.write_all(&[1, 1]).await?;
+        bail!("login SOCKS ditolak (user/password salah)")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -319,7 +390,7 @@ mod tests {
     #[tokio::test]
     async fn socks5_domain_request() {
         let (mut client, mut server) = tokio::io::duplex(256);
-        let srv = tokio::spawn(async move { socks5_handshake(&mut server).await });
+        let srv = tokio::spawn(async move { socks5_handshake(&mut server, None).await });
         client.write_all(&[5, 1, 0]).await.unwrap();
         let mut resp = [0u8; 2];
         client.read_exact(&mut resp).await.unwrap();
@@ -337,7 +408,7 @@ mod tests {
     #[tokio::test]
     async fn socks5_ipv4_and_rejects() {
         let (mut client, mut server) = tokio::io::duplex(256);
-        let srv = tokio::spawn(async move { socks5_handshake(&mut server).await });
+        let srv = tokio::spawn(async move { socks5_handshake(&mut server, None).await });
         client
             .write_all(&[5, 1, 0, 5, 1, 0, 1, 10, 0, 0, 5, 0x15, 0x38])
             .await
@@ -345,13 +416,79 @@ mod tests {
         assert_eq!(srv.await.unwrap().unwrap(), ("10.0.0.5".to_string(), 5432));
 
         let (mut client, mut server) = tokio::io::duplex(256);
-        let srv = tokio::spawn(async move { socks5_handshake(&mut server).await });
+        let srv = tokio::spawn(async move { socks5_handshake(&mut server, None).await });
         client.write_all(&[4, 1]).await.unwrap();
         assert!(srv.await.unwrap().is_err());
 
         let (mut client, mut server) = tokio::io::duplex(256);
-        let srv = tokio::spawn(async move { socks5_handshake(&mut server).await });
+        let srv = tokio::spawn(async move { socks5_handshake(&mut server, None).await });
         client.write_all(&[5, 1, 2]).await.unwrap();
         assert!(srv.await.unwrap().is_err());
+    }
+
+    fn auth() -> SocksAuth {
+        SocksAuth {
+            user: "budi".into(),
+            pass: Zeroizing::new("rahasia".into()),
+        }
+    }
+
+    /// Jalankan handshake dengan auth: klien menawarkan `methods`, lalu
+    /// (bila server memilih 0x02) login dengan `user`/`pass`.
+    async fn login(methods: &[u8], user: &str, pass: &str) -> (Vec<u8>, Result<(String, u16)>) {
+        let (mut client, mut server) = tokio::io::duplex(512);
+        let srv = tokio::spawn(async move { socks5_handshake(&mut server, Some(&auth())).await });
+        let mut hello = vec![5, methods.len() as u8];
+        hello.extend_from_slice(methods);
+        client.write_all(&hello).await.unwrap();
+        let mut got = vec![0u8; 2];
+        client.read_exact(&mut got).await.unwrap();
+        if got == [5, 2] {
+            let mut req = vec![1, user.len() as u8];
+            req.extend_from_slice(user.as_bytes());
+            req.push(pass.len() as u8);
+            req.extend_from_slice(pass.as_bytes());
+            // Permintaan CONNECT ke 10.0.0.5:5432 (dikirim langsung; server
+            // hanya membacanya bila login berhasil).
+            req.extend_from_slice(&[5, 1, 0, 1, 10, 0, 0, 5, 0x15, 0x38]);
+            client.write_all(&req).await.unwrap();
+            let mut status = [0u8; 2];
+            client.read_exact(&mut status).await.unwrap();
+            got.extend_from_slice(&status);
+        }
+        (got, srv.await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn socks5_auth_accepts_right_credentials() {
+        let (reply, res) = login(&[0, 2], "budi", "rahasia").await;
+        assert_eq!(reply, [5, 2, 1, 0]);
+        assert_eq!(res.unwrap(), ("10.0.0.5".to_string(), 5432));
+    }
+
+    #[tokio::test]
+    async fn socks5_auth_rejects_wrong_credentials() {
+        let (reply, res) = login(&[2], "budi", "salah").await;
+        assert_eq!(reply, [5, 2, 1, 1]);
+        assert!(res.is_err());
+        let (reply, res) = login(&[2], "badu", "rahasia").await;
+        assert_eq!(reply, [5, 2, 1, 1]);
+        assert!(res.is_err());
+    }
+
+    #[tokio::test]
+    async fn socks5_auth_rejects_client_without_userpass() {
+        let (reply, res) = login(&[0], "", "").await;
+        assert_eq!(reply, [5, 0xff]);
+        assert!(res.is_err());
+    }
+
+    #[test]
+    fn socks_auth_debug_hides_password() {
+        let s = format!("{:?}", auth());
+        assert!(s.contains("budi") && !s.contains("rahasia"));
+        assert!(ct_eq(b"abc", b"abc"));
+        assert!(!ct_eq(b"abc", b"abd"));
+        assert!(!ct_eq(b"abc", b"ab"));
     }
 }

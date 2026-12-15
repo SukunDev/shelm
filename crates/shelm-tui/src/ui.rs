@@ -892,6 +892,7 @@ fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
         prompt if p.stage == PromptStage::Unlock => {
             let what = match prompt {
                 Prompt::VaultKey { name, .. } => format!("Key \"{name}\""),
+                Prompt::VaultSecret { label, .. } => label.clone(),
                 Prompt::Passphrase { path, .. } => format!("Passphrase {}", tilde(path)),
                 Prompt::Password { user, host, .. } => format!("Password {user}@{host}"),
                 Prompt::UnknownHostKey { .. } => String::new(),
@@ -918,6 +919,10 @@ fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
             vec![Line::raw(format!(
                 "Mengambil key \"{name}\" dari keychain…"
             ))],
+        ),
+        Prompt::VaultSecret { label, .. } => (
+            " Vault ",
+            vec![Line::raw(format!("Mengambil {label} dari vault…"))],
         ),
         Prompt::Passphrase { path, retry, .. } => {
             let mut l = vec![Line::raw(format!("Passphrase untuk {}", tilde(path)))];
@@ -994,7 +999,7 @@ fn draw_vault_modal(f: &mut Frame, m: &VaultModal, area: Rect) {
     let mut lines = Vec::new();
     let mut cursor = None;
     if !m.pending.is_empty() {
-        lines.push(Line::raw("Login berhasil. Simpan password ke vault?"));
+        lines.push(Line::raw(m.note));
         lines.push(Line::raw(""));
     }
     let title = if m.create {
@@ -1597,7 +1602,11 @@ impl App {
                 .map(|id| {
                     let fw = &self.forwards.forwards[id];
                     let host = self.forward_host_name(&fw.host);
-                    let target = fw.target.clone().unwrap_or_else(|| "SOCKS5".into());
+                    let target = match (&fw.target, fw.socks_user()) {
+                        (Some(t), _) => t.clone(),
+                        (None, Some(_)) => "SOCKS5 + auth".into(),
+                        (None, None) => "SOCKS5".into(),
+                    };
                     let (sym, color, status) = match self.fwd_rt.get(id) {
                         Some(FwdRuntime::Running(run, _)) => {
                             let s = &run.stats;
@@ -1610,7 +1619,19 @@ impl App {
                                 format!("{active} conn · {}", human_size(bytes)),
                             )
                         }
-                        Some(FwdRuntime::Starting) => ("◐", Color::Yellow, "connect…".into()),
+                        Some(FwdRuntime::Starting { retry: None }) => {
+                            ("◐", Color::Yellow, "connect…".into())
+                        }
+                        Some(FwdRuntime::Starting { retry: Some(n) }) => {
+                            ("↻", Color::Yellow, format!("sambung ulang… #{n}"))
+                        }
+                        Some(FwdRuntime::Reconnecting { retry_at, .. }) => {
+                            let secs = retry_at
+                                .saturating_duration_since(tokio::time::Instant::now())
+                                .as_millis()
+                                .div_ceil(1000);
+                            ("↻", Color::Yellow, format!("ulang {secs}s"))
+                        }
                         Some(FwdRuntime::Failed(_)) => ("✖", Color::Red, "gagal".into()),
                         None => ("○", Color::DarkGray, "berhenti".into()),
                     };
@@ -1640,6 +1661,13 @@ impl App {
             match self.fwd_rt.get(id) {
                 Some(FwdRuntime::Failed(e)) => {
                     Line::from(Span::styled(format!("✖ {e}"), Style::new().fg(Color::Red)))
+                }
+                Some(FwdRuntime::Reconnecting { attempt, error, .. }) => {
+                    let next = attempt + 1;
+                    Line::from(Span::styled(
+                        format!("↻ sambung ulang otomatis (percobaan #{next} berikutnya) · {error} · Enter hentikan"),
+                        Style::new().fg(Color::Yellow),
+                    ))
                 }
                 Some(FwdRuntime::Running(run, _)) => {
                     let err = run.stats.last_error.lock().ok().and_then(|e| e.clone());

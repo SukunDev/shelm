@@ -25,6 +25,9 @@ pub enum Prompt {
     },
     /// Private key dari keychain; dijawab otomatis dari vault (tanpa input).
     VaultKey { name: String, vault_key: String },
+    /// Rahasia lain yang hanya tersimpan di vault (mis. password SOCKS);
+    /// dijawab otomatis, tidak pernah diketik. `label` untuk ditampilkan.
+    VaultSecret { label: String, vault_key: String },
 }
 
 impl Prompt {
@@ -34,9 +37,16 @@ impl Prompt {
             Prompt::Passphrase { vault_key, .. } | Prompt::Password { vault_key, .. } => {
                 vault_key.as_deref()
             }
-            Prompt::VaultKey { vault_key, .. } => Some(vault_key),
+            Prompt::VaultKey { vault_key, .. } | Prompt::VaultSecret { vault_key, .. } => {
+                Some(vault_key)
+            }
             Prompt::UnknownHostKey { .. } => None,
         }
+    }
+
+    /// `true` bila jawabannya hanya bisa datang dari vault (tidak diketik user).
+    pub fn vault_only(&self) -> bool {
+        matches!(self, Prompt::VaultKey { .. } | Prompt::VaultSecret { .. })
     }
 
     /// `true` bila ini percobaan ulang setelah rahasia sebelumnya ditolak.

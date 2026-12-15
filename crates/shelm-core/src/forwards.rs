@@ -53,6 +53,10 @@ pub struct Forward {
     pub target: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub auto_start: bool,
+    /// User SOCKS5 (hanya untuk D). Password-nya di vault, lihat
+    /// [`Forward::socks_vault_key`]. `None` = tanpa autentikasi.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub socks_user: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,6 +119,34 @@ impl ForwardsFile {
 }
 
 impl Forward {
+    /// Nama entri vault untuk password SOCKS rule `id`.
+    pub fn socks_vault_key(id: &str) -> String {
+        format!("fwd/{id}/socks")
+    }
+
+    /// User SOCKS yang berlaku: hanya untuk D, dan tidak kosong.
+    pub fn socks_user(&self) -> Option<&str> {
+        (self.kind == ForwardKind::Dynamic)
+            .then_some(self.socks_user.as_deref())
+            .flatten()
+            .filter(|u| !u.trim().is_empty())
+    }
+
+    /// Proxy SOCKS tanpa autentikasi yang bisa dijangkau dari luar komputer ini.
+    pub fn open_without_auth(&self) -> bool {
+        if self.kind != ForwardKind::Dynamic || self.socks_user().is_some() {
+            return false;
+        }
+        let Ok((host, _)) = parse_addr(&self.bind) else {
+            return false;
+        };
+        let loopback = host.eq_ignore_ascii_case("localhost")
+            || host
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback());
+        !loopback
+    }
+
     /// Validasi isi rule (tanpa memeriksa host).
     pub fn validate(&self) -> Result<(), String> {
         if self.name.trim().is_empty() {
@@ -126,6 +158,11 @@ impl Forward {
         let (_, port) = parse_addr(&self.bind).map_err(|e| format!("Bind: {e}"))?;
         if port == 0 && self.kind != ForwardKind::Remote {
             return Err("Bind: port 0 hanya untuk forward R".into());
+        }
+        if let Some(u) = self.socks_user()
+            && u.len() > 255
+        {
+            return Err("User SOCKS maksimal 255 byte".into());
         }
         match (self.kind, &self.target) {
             (ForwardKind::Dynamic, _) => Ok(()),
@@ -191,5 +228,42 @@ bind = "1080"
         assert!(bad.validate().is_ok());
         assert_eq!(ForwardKind::parse("D"), Some(ForwardKind::Dynamic));
         assert_eq!(f.new_id("Postgres prod"), "postgres-prod");
+    }
+
+    #[test]
+    fn socks_user_and_exposure() {
+        let src = r#"
+[forwards.proxy]
+name = "Proxy"
+kind = "dynamic"
+host = "bastion"
+bind = "0.0.0.0:1080"
+socks_user = "budi"
+"#;
+        let f: ForwardsFile = toml::from_str(src).unwrap();
+        let p = &f.forwards["proxy"];
+        assert_eq!(p.socks_user(), Some("budi"));
+        assert!(!p.open_without_auth());
+        assert_eq!(Forward::socks_vault_key("proxy"), "fwd/proxy/socks");
+        // Round-trip: user ikut tersimpan, tanpa field password.
+        let out = toml::to_string(&f).unwrap();
+        assert!(out.contains("socks_user = \"budi\""));
+        assert!(!out.contains("pass"));
+
+        let mut open = p.clone();
+        open.socks_user = None;
+        assert!(open.open_without_auth());
+        for bind in ["1080", "127.0.0.1:1080", "localhost:1080", "[::1]:1080"] {
+            open.bind = bind.into();
+            assert!(!open.open_without_auth(), "{bind}");
+        }
+        // User diabaikan untuk L/R; user kosong dianggap tanpa autentikasi.
+        let mut local = p.clone();
+        local.kind = ForwardKind::Local;
+        assert_eq!(local.socks_user(), None);
+        let mut empty = p.clone();
+        empty.socks_user = Some("  ".into());
+        assert_eq!(empty.socks_user(), None);
+        assert!(empty.open_without_auth());
     }
 }

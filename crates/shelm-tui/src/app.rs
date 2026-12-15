@@ -112,6 +112,11 @@ pub struct App {
     pub(crate) vault: Vault,
     /// Rahasia yang dicentang "simpan", menunggu login tab berhasil.
     pub(crate) pending_saves: HashMap<PaneId, Vec<PendingSecret>>,
+    /// Konteks prompt percobaan otomatis (sambung ulang forward): prompt yang
+    /// butuh input user dijawab `Cancel` dan konteksnya dicatat di
+    /// `silent_blocked`.
+    pub(crate) silent_ctx: std::collections::HashSet<u64>,
+    pub(crate) silent_blocked: std::collections::HashSet<u64>,
     /// Pane yang sedang login ulang mewakili grupnya (pane → id grup).
     pub(crate) reconnect_leaders: HashMap<PaneId, usize>,
     pub(crate) tx: mpsc::Sender<AppEvent>,
@@ -167,6 +172,8 @@ impl App {
             vault,
             pending_saves: HashMap::new(),
             reconnect_leaders: HashMap::new(),
+            silent_ctx: Default::default(),
+            silent_blocked: Default::default(),
             tx,
             rx,
             prompt_rx,

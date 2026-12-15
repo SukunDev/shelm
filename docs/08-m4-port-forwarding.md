@@ -90,7 +90,7 @@ auto_start = true
 - Regresi: host manager 42/42, M2 18/18, M3 15/15.
 
 ## Belum dikerjakan (ditunda)
-- Sambung ulang otomatis untuk forward yang gagal karena koneksi terputus.
+- ~~Sambung ulang otomatis untuk forward yang gagal karena koneksi terputus~~: selesai di M8, lihat [`16-m8-forward-reconnect-socks.md`](16-m8-forward-reconnect-socks.md).
 - Kecepatan transfer per forward. Yang ada saat ini total byte, dan nilainya baru bertambah setelah koneksi ditutup.
-- Autentikasi SOCKS5 dan SOCKS4.
+- ~~Autentikasi SOCKS5~~: selesai di M8 (user/password). SOCKS4 belum.
 - Forward ke Unix socket (`-L /path`).

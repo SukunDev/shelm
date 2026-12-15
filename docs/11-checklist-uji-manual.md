@@ -59,6 +59,9 @@
 - [ ] D: browser diarahkan ke SOCKS5 `127.0.0.1:PORT` dan bisa membuka web
 - [ ] R: dev server lokal diakses dari server
 - [ ] Auto-start berjalan saat shelm dibuka
+- [ ] D dengan user/password (M8): browser atau `curl --socks5 user:pass@127.0.0.1:PORT` berhasil, password salah ditolak
+- [ ] Koneksi putus (matikan wifi sebentar): forward menampilkan `↻`, lalu aktif lagi sendiri (M8)
+- [ ] Host dengan password yang tidak disimpan: setelah putus, rule menjadi "perlu login manual", dan `Enter` meminta password
 
 ## Snippets (M5)
 - [ ] Buat snippet, lalu jalankan di pane, tempel, dan jalankan di semua pane

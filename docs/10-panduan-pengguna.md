@@ -101,6 +101,9 @@ Bila **koneksi SSH putus**, pane tidak langsung berakhir. Muncul hitungan mundur
 ## Port forwarding
 Jenis **L** (lokal ke server), **R** (server ke lokal), dan **D** (SOCKS5). `Enter` start/stop, `a` auto-start saat shelm dibuka. Forward aktif ditampilkan sebagai `⇄ N forward` di tab bar.
 
+- **SOCKS dengan login:** isi **User SOCKS** dan **Password SOCKS** di form rule D. Password disimpan di vault. Klien (browser, `curl --socks5 user:pass@…`) wajib login. Rule D tanpa user yang dibuka di alamat selain `127.0.0.1` memunculkan peringatan.
+- **Koneksi putus:** forward disambung ulang otomatis di background (`↻ ulang Ns`), dengan satu login per host. Bila butuh input (password tidak tersimpan, passphrase, atau vault terkunci), rule berhenti dengan status "perlu login manual". Tekan `Enter` untuk start lagi. `Enter` pada rule yang sedang menunggu akan menghentikannya.
+
 ## Snippet
 `Enter` jalankan di pane · `p` tempel · `a` semua pane · `m` banyak host (paralel, host PROD meminta konfirmasi) · `R` di tab hasil untuk menjalankan ulang yang gagal.
 
