@@ -1,7 +1,10 @@
 //! Form generik + builder untuk host, grup, dan identity.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use shelm_core::{Forward, ForwardKind, Group, Host, HostsFile, IdentitiesFile, Identity, Snippet};
+use shelm_core::keys::VAULT_PREFIX;
+use shelm_core::{
+    Forward, ForwardKind, Group, Host, HostsFile, IdentitiesFile, Identity, KeysFile, Snippet,
+};
 
 use crate::textinput::LineInput;
 
@@ -9,8 +12,6 @@ use crate::textinput::LineInput;
 pub enum FormMode {
     New,
     Edit(String),
-    /// Salin host dari ~/.ssh/config ke hosts.toml.
-    Import(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +21,10 @@ pub enum FormKind {
     Identity,
     Forward,
     Snippet,
+    /// Buat key baru / ganti nama key keychain.
+    KeyName,
+    /// Impor private key dari file.
+    KeyImport,
 }
 
 pub enum FormAction {
@@ -44,7 +49,7 @@ const HOST_LABELS: &[&str] = &[
     "Alamat",
     "Port",
     "User",
-    "Key file",
+    "Key",
     "Identitas",
     "Grup",
     "Jump host",
@@ -56,7 +61,7 @@ const HOST_HINTS: &[&str] = &[
     "IP atau hostname",
     "22",
     "dari identitas / grup / user lokal",
-    "~/.ssh/id_ed25519 (opsional)",
+    "nama key di keychain, atau path file (opsional)",
     "nama identitas (opsional)",
     "mis. Production",
     "nama host perantara (opsional, - = tanpa)",
@@ -68,7 +73,7 @@ const GROUP_LABELS: &[&str] = &[
     "Parent",
     "User",
     "Port",
-    "Key file",
+    "Key",
     "Identitas",
     "Jump host",
 ];
@@ -77,7 +82,7 @@ const GROUP_HINTS: &[&str] = &[
     "grup induk (opsional)",
     "berlaku untuk semua host di grup",
     "22",
-    "~/.ssh/... (opsional)",
+    "nama key di keychain, atau path file (opsional)",
     "nama identitas (opsional)",
     "host perantara untuk semua host di grup",
 ];
@@ -97,11 +102,18 @@ const SNIPPET_HINTS: &[&str] = &[
     "perintah; pakai \\n untuk baris baru",
     "nama host, pisahkan koma (untuk jalan di banyak host)",
 ];
-const IDENTITY_LABELS: &[&str] = &["Nama", "User", "Key file"];
+const KEYNAME_LABELS: &[&str] = &["Nama"];
+const KEYNAME_HINTS: &[&str] = &["mis. Deploy VPS"];
+const KEYIMPORT_LABELS: &[&str] = &["Nama", "File"];
+const KEYIMPORT_HINTS: &[&str] = &[
+    "mis. Laptop lama",
+    "path private key, mis. ~/.ssh/id_ed25519",
+];
+const IDENTITY_LABELS: &[&str] = &["Nama", "User", "Key"];
 const IDENTITY_HINTS: &[&str] = &[
     "mis. Deploy",
     "mis. root",
-    "~/.ssh/... (opsional); password disimpan di vault saat login",
+    "nama key di keychain / path; password disimpan saat login",
 ];
 
 /// Tampilan field jump: nama host, "-" untuk "tanpa jump", kosong = warisi.
@@ -136,6 +148,8 @@ impl Form {
             FormKind::Identity => (IDENTITY_LABELS, IDENTITY_HINTS),
             FormKind::Forward => (FORWARD_LABELS, FORWARD_HINTS),
             FormKind::Snippet => (SNIPPET_LABELS, SNIPPET_HINTS),
+            FormKind::KeyName => (KEYNAME_LABELS, KEYNAME_HINTS),
+            FormKind::KeyImport => (KEYIMPORT_LABELS, KEYIMPORT_HINTS),
         };
         debug_assert_eq!(values.len(), labels.len());
         Self {
@@ -329,11 +343,73 @@ impl Form {
         })
     }
 
+    pub fn key_name(name: &str, mode: FormMode) -> Self {
+        Self::new(FormKind::KeyName, mode, vec![name.to_string()])
+    }
+
+    pub fn key_import() -> Self {
+        Self::new(
+            FormKind::KeyImport,
+            FormMode::New,
+            vec![String::new(), String::new()],
+        )
+    }
+
+    /// Nilai field ke-`i` (trim; `None` bila kosong).
+    pub fn value(&self, i: usize) -> Option<String> {
+        self.val(i)
+    }
+
+    /// Indeks field Key untuk jenis form ini.
+    fn key_index(&self) -> Option<usize> {
+        match self.kind {
+            FormKind::Host | FormKind::Group => Some(4),
+            FormKind::Identity => Some(2),
+            _ => None,
+        }
+    }
+
+    /// Tampilkan `vault:<id>` sebagai nama key di keychain.
+    pub fn with_key_names(mut self, keys: &KeysFile) -> Self {
+        if let Some(i) = self.key_index() {
+            let shown = keys.display(self.fields[i].text());
+            self.fields[i] = LineInput::new(shown);
+        }
+        self
+    }
+
+    /// Ubah isi field Key ke nilai simpan: nama key keychain → `vault:<id>`,
+    /// path file dibiarkan. Dipanggil sebelum `build_*`.
+    pub fn normalize_key(&mut self, keys: &KeysFile) -> Result<(), String> {
+        let Some(i) = self.key_index() else {
+            return Ok(());
+        };
+        let v = self.fields[i].text().trim().to_string();
+        if v.is_empty() {
+            return Ok(());
+        }
+        let raw = if let Some(id) = keys.find(&v) {
+            format!("{VAULT_PREFIX}{id}")
+        } else if let Some(id) = v.strip_prefix(VAULT_PREFIX) {
+            if !keys.keys.contains_key(id.trim()) {
+                return Err(format!("Key \"{id}\" tidak ada di keychain"));
+            }
+            v
+        } else if v.contains('/') || v.starts_with('~') {
+            v
+        } else {
+            return Err(format!(
+                "Key \"{v}\" tidak ada di keychain (atau tulis path file)"
+            ));
+        };
+        self.fields[i] = LineInput::new(raw);
+        Ok(())
+    }
+
     pub fn title(&self) -> &'static str {
         match (self.kind, &self.mode) {
             (FormKind::Host, FormMode::New) => " Host baru ",
             (FormKind::Host, FormMode::Edit(_)) => " Edit host ",
-            (FormKind::Host, FormMode::Import(_)) => " Impor dari ~/.ssh/config ",
             (FormKind::Group, FormMode::Edit(_)) => " Edit grup ",
             (FormKind::Group, _) => " Grup baru ",
             (FormKind::Identity, FormMode::Edit(_)) => " Edit identitas ",
@@ -342,6 +418,9 @@ impl Form {
             (FormKind::Forward, _) => " Port forward baru ",
             (FormKind::Snippet, FormMode::Edit(_)) => " Edit snippet ",
             (FormKind::Snippet, _) => " Snippet baru ",
+            (FormKind::KeyName, FormMode::Edit(_)) => " Ganti nama key ",
+            (FormKind::KeyName, _) => " Buat key ed25519 baru ",
+            (FormKind::KeyImport, _) => " Impor private key ",
         }
     }
 
@@ -662,6 +741,33 @@ mod tests {
                 .unwrap_err()
                 .contains("db")
         );
+    }
+
+    #[test]
+    fn key_field_names_and_paths() {
+        let mut keys = KeysFile::default();
+        keys.keys.insert(
+            "deploy".into(),
+            shelm_core::KeyMeta {
+                name: "Deploy Key".into(),
+                ..Default::default()
+            },
+        );
+        let h = Host {
+            address: "x".into(),
+            key: Some("vault:deploy".into()),
+            ..Default::default()
+        };
+        let file = HostsFile::default();
+        let mut f = Form::host(&h, &file, &ids(), FormMode::New).with_key_names(&keys);
+        assert_eq!(f.fields[4].text(), "Deploy Key");
+        f.normalize_key(&keys).unwrap();
+        assert_eq!(f.fields[4].text(), "vault:deploy");
+        set(&mut f, 4, "~/.ssh/id_x");
+        f.normalize_key(&keys).unwrap();
+        assert_eq!(f.fields[4].text(), "~/.ssh/id_x");
+        set(&mut f, 4, "tidak-ada");
+        assert!(f.normalize_key(&keys).unwrap_err().contains("keychain"));
     }
 
     #[test]

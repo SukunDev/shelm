@@ -6,7 +6,9 @@
 
 ## Persiapan
 - [ ] `cargo install --path .` berhasil, lalu `shelm` terbuka
-- [ ] 8 host dari `~/.ssh/config` muncul, dan remote Git tersembunyi
+- [ ] Daftar host kosong di awal (`~/.ssh/config` **tidak** dibaca otomatis)
+- [ ] `I`: dialog impor menampilkan 8 host server dan menyembunyikan remote Git. Impor berhasil, dan key ikut masuk keychain bila vault terbuka
+- [ ] Setelah impor, connect ke VPS tetap berhasil walau `~/.ssh/config` di-rename sementara
 
 ## Terminal (M0)
 - [ ] `htop`: tombol F, klik header kolom dengan mouse
@@ -25,7 +27,8 @@
 - [ ] Prompt fingerprint muncul sekali, lalu tidak lagi
 - [ ] Login dengan password, lalu simpan ke vault, lalu connect ulang tanpa ditanya password
 - [ ] Vault: `L` mengunci, connect ulang meminta master password
-- [ ] Login dengan ssh-agent
+- [ ] Keychain: buat key ed25519 (`g`), salin public key (`c`), pasang ke `authorized_keys` VPS, lalu login dengan key itu
+- [ ] Keychain: impor key ber-passphrase (`i`), lalu login tanpa ditanya passphrase lagi
 - [ ] Komentar di `hosts.toml` tetap ada setelah mengedit dari aplikasi
 
 ## Multi-sesi (M2)

@@ -5,6 +5,8 @@ mod copy;
 mod form;
 mod fwd_ui;
 mod hostlist;
+mod import_ui;
+mod keychain;
 mod layout;
 mod manage;
 mod prefix;

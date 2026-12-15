@@ -6,7 +6,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::{HostTarget, IdentitiesFile, expand_tilde, local_user};
+use crate::{HostTarget, IdentitiesFile, KeyRef, local_user};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -171,7 +171,7 @@ impl HostsFile {
             host: host.address.clone(),
             port,
             user,
-            identity_file: key.map(|k| expand_tilde(&k)),
+            key: key.as_deref().and_then(KeyRef::parse),
             startup: host.startup.clone().filter(|s| !s.trim().is_empty()),
             identity,
             vault_scope: None,
@@ -373,10 +373,10 @@ port = 2222
         let t = f.resolve(&f.hosts["web-prod"], &IdentitiesFile::default());
         assert_eq!(t.user, "deploy"); // dari group terdekat
         assert_eq!(t.port, 2200); // dari parent group
-        assert_eq!(t.identity_file.as_deref(), Some(Path::new("/keys/prod")));
+        assert_eq!(t.key, Some(KeyRef::File("/keys/prod".into())));
         let s = f.resolve(&f.hosts["solo"], &IdentitiesFile::default());
         assert_eq!(
-            (s.user.as_str(), s.port, s.identity_file.is_none()),
+            (s.user.as_str(), s.port, s.key.is_none()),
             ("root", 2222, true)
         );
     }
@@ -423,7 +423,7 @@ user = "deploy"
             (a.user.as_str(), a.identity.as_deref()),
             ("deploy", Some("deploy"))
         );
-        assert_eq!(a.identity_file.as_deref(), Some(Path::new("/k/personal")));
+        assert_eq!(a.key, Some(KeyRef::File("/k/personal".into())));
         let b = f.resolve(&f.hosts["b"], &ids);
         assert_eq!(
             (b.user.as_str(), b.identity.as_deref()),

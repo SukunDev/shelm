@@ -68,6 +68,33 @@ enum ModalStep {
 impl App {
     /// Prompt baru dari proses koneksi.
     pub(crate) fn on_prompt_request(&mut self, req: PromptRequest) {
+        // Key keychain: tidak pernah diketik user. Isi dari vault, minta
+        // master password bila terkunci, atau gagalkan bila tidak ada.
+        if let Prompt::VaultKey { vault_key, .. } = &req.prompt {
+            if !self.vault.contains(vault_key) {
+                let _ = req.reply.send(PromptReply::Cancel);
+                return;
+            }
+            if self.vault.is_unlocked() {
+                let reply = self
+                    .vault
+                    .get(vault_key)
+                    .map(PromptReply::Secret)
+                    .unwrap_or(PromptReply::Cancel);
+                let _ = req.reply.send(reply);
+                return;
+            }
+            let input = LineInput::masked();
+            self.prompts.push_back(ActivePrompt {
+                req,
+                input,
+                stage: PromptStage::Unlock,
+                save: false,
+                error: None,
+                busy: false,
+            });
+            return;
+        }
         let mut stage = PromptStage::Ask;
         if let Some(key) = req.prompt.vault_key().map(str::to_string)
             && !req.prompt.is_retry()
@@ -111,6 +138,12 @@ impl App {
                     p.busy = true;
                     p.error = None;
                     self.start_kdf(master, KdfPurpose::PromptUnlock);
+                }
+                KeyCode::Esc if matches!(p.req.prompt, Prompt::VaultKey { .. }) => {
+                    // Key keychain tidak bisa diketik: batalkan login dengan key ini.
+                    if let Some(p) = self.prompts.pop_front() {
+                        let _ = p.req.reply.send(PromptReply::Cancel);
+                    }
                 }
                 KeyCode::Esc => {
                     // Lewati vault: ketik rahasia secara manual.
@@ -206,6 +239,12 @@ impl App {
                     && let Some(p) = self.prompts.remove(i)
                 {
                     let _ = p.req.reply.send(PromptReply::Secret(v));
+                    continue;
+                }
+                if matches!(self.prompts[i].req.prompt, Prompt::VaultKey { .. }) {
+                    if let Some(p) = self.prompts.remove(i) {
+                        let _ = p.req.reply.send(PromptReply::Cancel);
+                    }
                     continue;
                 }
                 let p = &mut self.prompts[i];

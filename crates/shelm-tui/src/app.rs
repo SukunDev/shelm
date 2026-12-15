@@ -10,10 +10,7 @@ use crossterm::event::{
 use futures::StreamExt;
 use ratatui::DefaultTerminal;
 use ratatui::layout::Rect;
-use shelm_core::ssh_config::{self, SshConfigHost};
-use shelm_core::{
-    ForwardsFile, HostsFile, IdentitiesFile, Paths, SnippetsFile, Vault, expand_tilde,
-};
+use shelm_core::{ForwardsFile, HostsFile, IdentitiesFile, KeysFile, Paths, SnippetsFile, Vault};
 use shelm_ssh::{Prompt, PromptReply, PromptRequest, Prompter};
 use shelm_term::TermEvent;
 use shelm_term::input::{self, MouseAction};
@@ -24,6 +21,7 @@ use crate::copy::{CopyState, osc52};
 use crate::form::{Form, FormAction, FormMode};
 use crate::fwd_ui::{FwdPanel, FwdRuntime};
 use crate::hostlist::{HostList, Source, build_entries};
+use crate::import_ui::ImportDialog;
 use crate::layout::PaneId;
 use crate::manage::{ManageKind, Manager};
 use crate::prefix::{KeyOutcome, Prefix};
@@ -70,6 +68,7 @@ pub enum Modal {
     Vault(VaultModal),
     Forwards(FwdPanel),
     Snippets(SnipPanel),
+    Import(ImportDialog),
 }
 
 pub struct Flash {
@@ -82,11 +81,11 @@ pub struct App {
     pub(crate) paths: Paths,
     pub(crate) file: HostsFile,
     pub(crate) ids: IdentitiesFile,
+    pub(crate) keys: KeysFile,
     pub(crate) forwards: ForwardsFile,
     pub(crate) snippets: SnippetsFile,
     /// Status forward yang sedang/pernah dijalankan (per id rule).
     pub(crate) fwd_rt: HashMap<String, FwdRuntime>,
-    ssh_hosts: Vec<SshConfigHost>,
     pub(crate) list: HostList,
     pub(crate) searching: bool,
     pub(crate) search: LineInput,
@@ -128,20 +127,17 @@ impl App {
         let ids = IdentitiesFile::load(&paths.identities_file())?;
         let forwards = ForwardsFile::load(&paths.forwards_file())?;
         let snippets = SnippetsFile::load(&paths.snippets_file())?;
-        let (git_remotes, ssh_hosts): (Vec<_>, Vec<_>) =
-            ssh_config::load(&expand_tilde("~/.ssh/config"))
-                .into_iter()
-                .partition(|h| h.is_git_remote());
+        let keys = KeysFile::load(&paths.keys_file())?;
         let (tx, rx) = mpsc::channel(256);
         let (prompt_tx, prompt_rx) = mpsc::channel(16);
         let mut app = Self {
             paths,
             file,
             ids,
+            keys,
             forwards,
             snippets,
             fwd_rt: HashMap::new(),
-            ssh_hosts,
             list: HostList::default(),
             searching: false,
             search: LineInput::default(),
@@ -166,13 +162,12 @@ impl App {
             last_draw: Instant::now(),
             quit: false,
         };
-        app.list.hidden_git = git_remotes.len();
         app.reload_entries(None);
         Ok(app)
     }
 
     pub(crate) fn reload_entries(&mut self, keep: Option<Source>) {
-        let entries = build_entries(&self.file, &self.ids, &self.ssh_hosts);
+        let entries = build_entries(&self.file, &self.ids);
         self.list.set_entries(entries, keep);
     }
 
@@ -500,6 +495,7 @@ impl App {
             Some(Modal::Manager(_)) => self.manager_key(k),
             Some(Modal::Forwards(_)) => self.forwards_key(k),
             Some(Modal::Snippets(_)) => self.snippets_key(k),
+            Some(Modal::Import(_)) => self.import_key(k),
             None => {}
         }
     }
@@ -515,6 +511,13 @@ impl App {
                 KeyCode::Enter => {
                     self.searching = false;
                     self.connect_selected();
+                    // Bersihkan filter tapi tetap pada host yang dipilih.
+                    let keep = self.list.selected_entry().map(|e| e.source.clone());
+                    self.search.clear();
+                    self.list.set_query("");
+                    if let Some(src) = keep {
+                        self.list.select_source(&src);
+                    }
                 }
                 KeyCode::Down => self.list.move_by(1),
                 KeyCode::Up => self.list.move_by(-1),
@@ -549,10 +552,12 @@ impl App {
                 }
             }
             KeyCode::Char('n') => {
-                let form = Form::host(&Default::default(), &self.file, &self.ids, FormMode::New);
+                let form = Form::host(&Default::default(), &self.file, &self.ids, FormMode::New)
+                    .with_key_names(&self.keys);
                 self.modal = Some(Modal::Form(form));
             }
             KeyCode::Char('i') => self.open_manager(ManageKind::Identities),
+            KeyCode::Char('I') => self.open_import(),
             KeyCode::Char('f') => self.open_forwards(),
             KeyCode::Char('x') => self.open_snippets(),
             KeyCode::Char('m') => self.open_manager(ManageKind::Groups),
@@ -719,11 +724,8 @@ impl App {
         let Some(entry) = self.list.selected_entry() else {
             return;
         };
-        let mode = match &entry.source {
-            Source::Shelm(id) => FormMode::Edit(id.clone()),
-            Source::SshConfig(alias) => FormMode::Import(alias.clone()),
-        };
-        let form = Form::host(&entry.host, &self.file, &self.ids, mode);
+        let mode = FormMode::Edit(entry.source.id().to_string());
+        let form = Form::host(&entry.host, &self.file, &self.ids, mode).with_key_names(&self.keys);
         self.modal = Some(Modal::Form(form));
     }
 
@@ -731,6 +733,10 @@ impl App {
         let Some(Modal::Form(form)) = &mut self.modal else {
             return;
         };
+        if let Err(e) = form.normalize_key(&self.keys) {
+            form.error = Some(e);
+            return;
+        }
         let mut file = self.file.clone();
         let host = match form.build_host(&mut file, &self.ids) {
             Ok(h) => h,
@@ -762,18 +768,10 @@ impl App {
         let Some(entry) = self.list.selected_entry() else {
             return;
         };
-        match &entry.source {
-            Source::Shelm(id) => {
-                self.modal = Some(Modal::Confirm {
-                    message: format!("Hapus host \"{}\"?", entry.host.name),
-                    action: ConfirmAction::Delete(id.clone()),
-                })
-            }
-            Source::SshConfig(_) => self.flash(
-                "Host dari ~/.ssh/config hanya-baca. Tekan e untuk mengimpor ke shelm.",
-                true,
-            ),
-        }
+        self.modal = Some(Modal::Confirm {
+            message: format!("Hapus host \"{}\"?", entry.host.name),
+            action: ConfirmAction::Delete(entry.source.id().to_string()),
+        });
     }
 
     fn delete_host(&mut self, id: &str) {

@@ -1,4 +1,4 @@
-//! Dialog kelola grup dan identitas.
+//! Dialog kelola grup, identitas, dan keychain.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use shelm_core::{Group, Identity};
@@ -10,6 +10,7 @@ use crate::form::{Form, FormAction, FormKind, FormMode};
 pub enum ManageKind {
     Groups,
     Identities,
+    Keys,
 }
 
 pub struct Manager {
@@ -19,6 +20,8 @@ pub struct Manager {
     /// Id yang menunggu konfirmasi hapus.
     pub confirm: Option<String>,
     pub error: Option<String>,
+    /// Impor key berpassphrase yang menunggu passphrase.
+    pub passphrase: Option<crate::keychain::PendingImport>,
 }
 
 /// Satu baris di daftar: (id, judul, keterangan).
@@ -36,6 +39,7 @@ impl Manager {
             form: None,
             confirm: None,
             error: None,
+            passphrase: None,
         }
     }
 }
@@ -93,6 +97,7 @@ impl App {
                     }
                 })
                 .collect(),
+            ManageKind::Keys => self.keychain_items(),
         };
         items.sort_by_key(|i| i.title.to_lowercase());
         items
@@ -102,6 +107,10 @@ impl App {
         let Some(Modal::Manager(m)) = &mut self.modal else {
             return;
         };
+        if m.kind == ManageKind::Keys {
+            self.keychain_key(k);
+            return;
+        }
         // Form terbuka di atas daftar.
         if let Some(form) = &mut m.form {
             match form.handle_key(&k) {
@@ -133,7 +142,8 @@ impl App {
             KeyCode::Tab => {
                 let next = match kind {
                     ManageKind::Groups => ManageKind::Identities,
-                    ManageKind::Identities => ManageKind::Groups,
+                    ManageKind::Identities => ManageKind::Keys,
+                    ManageKind::Keys => ManageKind::Groups,
                 };
                 *m = Manager::new(next);
             }
@@ -147,20 +157,21 @@ impl App {
                         Form::group(&Group::default(), &self.file, &self.ids, FormMode::New)
                     }
                     ManageKind::Identities => Form::identity(&Identity::default(), FormMode::New),
+                    ManageKind::Keys => return,
                 });
             }
             KeyCode::Char('e') | KeyCode::Enter => {
                 if let Some(item) = items.get(m.selected) {
                     let mode = FormMode::Edit(item.id.clone());
                     m.form = match kind {
-                        ManageKind::Groups => self
-                            .file
-                            .groups
+                        ManageKind::Groups => self.file.groups.get(&item.id).map(|g| {
+                            Form::group(g, &self.file, &self.ids, mode).with_key_names(&self.keys)
+                        }),
+                        ManageKind::Identities => self
+                            .ids
                             .get(&item.id)
-                            .map(|g| Form::group(g, &self.file, &self.ids, mode)),
-                        ManageKind::Identities => {
-                            self.ids.get(&item.id).map(|i| Form::identity(i, mode))
-                        }
+                            .map(|i| Form::identity(i, mode).with_key_names(&self.keys)),
+                        ManageKind::Keys => None,
                     };
                 }
             }
@@ -178,6 +189,10 @@ impl App {
             return;
         };
         let Some(form) = &mut m.form else { return };
+        if let Err(e) = form.normalize_key(&self.keys) {
+            form.error = Some(e);
+            return;
+        }
         let editing = match &form.mode {
             FormMode::Edit(id) => Some(id.clone()),
             _ => None,
@@ -208,7 +223,7 @@ impl App {
                         Ok(id)
                     })
             }
-            FormKind::Host | FormKind::Forward | FormKind::Snippet => return,
+            _ => return,
         };
         let Some(Modal::Manager(m)) = &mut self.modal else {
             return;
@@ -235,6 +250,7 @@ impl App {
 
     fn manager_delete(&mut self, kind: ManageKind, id: &str) {
         let outcome: Result<(), String> = match kind {
+            ManageKind::Keys => self.delete_key(id),
             ManageKind::Groups => {
                 let (hosts, subs) = self.file.group_usage(id);
                 if hosts + subs > 0 {

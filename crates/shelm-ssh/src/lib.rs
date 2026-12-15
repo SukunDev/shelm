@@ -5,6 +5,7 @@ pub mod exec;
 pub mod files;
 pub mod forward;
 mod handler;
+pub mod keys;
 mod prompt;
 mod shell;
 

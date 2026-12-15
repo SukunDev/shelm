@@ -12,9 +12,9 @@ use ratatui::widgets::{
 use shelm_ssh::Prompt;
 
 use crate::app::{ActivePrompt, App, Modal, View};
-use crate::form::{Form, FormMode};
+use crate::form::Form;
 use crate::fwd_ui::{FwdPanel, FwdRuntime};
-use crate::hostlist::{Row, SSH_CONFIG_GROUP, Source};
+use crate::hostlist::{Row, Source};
 use crate::manage::{ManageKind, Manager};
 use crate::sftp_ui::{
     LOCAL, REMOTE, Row as FileRow, SftpInput, SftpView, Transfer, TransferState, format_time,
@@ -24,6 +24,7 @@ use crate::snip_ui::{RunState, SnipPanel, SnippetRun, strip_ansi};
 use crate::tabs::{Pane, PaneState, TabStatus};
 use crate::textinput::LineInput;
 use crate::vault_ui::{PromptStage, VaultModal};
+use shelm_core::KeyRef;
 
 const ACCENT: Color = Color::Cyan;
 const DIM: Style = Style::new().fg(Color::DarkGray);
@@ -310,7 +311,9 @@ impl App {
                     Line::from(vec![
                         Span::raw("Tekan "),
                         key("n"),
-                        Span::raw(" untuk menambah host baru."),
+                        Span::raw(" untuk menambah host baru, atau "),
+                        key("I"),
+                        Span::raw(" untuk impor dari ~/.ssh/config."),
                     ]),
                 ])
             } else {
@@ -338,19 +341,13 @@ impl App {
                 .enumerate()
                 .map(|(ri, r)| match r {
                     Row::Header { label, count } => {
-                        let mut spans = vec![
+                        let spans = vec![
                             Span::styled(
                                 format!("▾ {label} "),
                                 Style::new().fg(Color::Yellow).bold(),
                             ),
                             Span::styled(count.to_string(), DIM),
                         ];
-                        if label == SSH_CONFIG_GROUP && self.list.hidden_git > 0 {
-                            spans.push(Span::styled(
-                                format!("  ({} remote git disembunyikan)", self.list.hidden_git),
-                                DIM.add_modifier(Modifier::ITALIC),
-                            ));
-                        }
                         ListItem::new(Line::from(spans))
                     }
                     Row::Host(vi) => {
@@ -427,12 +424,21 @@ impl App {
             Line::from(vec![label("User"), Span::raw(t.user.clone())]),
             Line::from(vec![
                 label("Key"),
-                Span::raw(
-                    t.identity_file
-                        .as_ref()
-                        .map(|p| tilde(&p.display().to_string()))
-                        .unwrap_or_else(|| "— (ssh-agent / password)".into()),
-                ),
+                match &t.key {
+                    Some(KeyRef::Vault(id)) => Span::styled(
+                        format!(
+                            "{} (keychain)",
+                            self.keys
+                                .keys
+                                .get(id)
+                                .map(|k| k.name.as_str())
+                                .unwrap_or(id)
+                        ),
+                        Style::new().fg(Color::Green),
+                    ),
+                    Some(KeyRef::File(p)) => Span::raw(tilde(&p.display().to_string())),
+                    None => Span::styled("— (password)", DIM),
+                },
             ]),
             Line::from(vec![label("Grup"), Span::raw(e.group_label.clone())]),
             Line::from(vec![
@@ -468,10 +474,7 @@ impl App {
             lines.push(Line::from(vec![label("Startup"), Span::raw(s.clone())]));
         }
         lines.push(Line::raw(""));
-        let src = match &e.source {
-            Source::Shelm(id) => format!("hosts.toml  [{id}]"),
-            Source::SshConfig(alias) => format!("~/.ssh/config  [{alias}]  hanya-baca · e = impor"),
-        };
+        let src = format!("hosts.toml  [{}]", e.source.id());
         if let Some(k) = t.password_key()
             && self.vault.contains(&k)
         {
@@ -699,6 +702,7 @@ impl App {
             Modal::Vault(m) => draw_vault_modal(f, m, area),
             Modal::Forwards(p) => self.draw_forwards(f, p, area),
             Modal::Snippets(p) => self.draw_snippets(f, p, area),
+            Modal::Import(d) => self.draw_import(f, d, area),
             Modal::Help => {
                 let rows: &[(&str, &str)] = &[
                     ("Daftar host", ""),
@@ -708,8 +712,8 @@ impl App {
                     ("x", "snippet"),
                     ("/", "cari (nama, alamat, user, grup, tag)"),
                     ("n / e / d", "host baru / edit / hapus"),
-                    ("e (ssh config)", "impor ke hosts.toml"),
-                    ("i / m", "kelola identitas / grup"),
+                    ("I", "impor dari ~/.ssh/config"),
+                    ("i / m", "kelola identitas / grup / keychain"),
                     ("L", "kunci / buka vault"),
                     ("j k ↑ ↓ g G", "navigasi"),
                     ("1-9 / Tab", "buka tab sesi"),
@@ -823,6 +827,7 @@ fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
         ),
         prompt if p.stage == PromptStage::Unlock => {
             let what = match prompt {
+                Prompt::VaultKey { name, .. } => format!("Key \"{name}\""),
                 Prompt::Passphrase { path, .. } => format!("Passphrase {}", tilde(path)),
                 Prompt::Password { user, host, .. } => format!("Password {user}@{host}"),
                 Prompt::UnknownHostKey { .. } => String::new(),
@@ -847,6 +852,12 @@ fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
             }
             (" Password ", l)
         }
+        Prompt::VaultKey { name, .. } => (
+            " Keychain ",
+            vec![Line::raw(format!(
+                "Mengambil key \"{name}\" dari keychain…"
+            ))],
+        ),
         Prompt::Passphrase { path, retry, .. } => {
             let mut l = vec![Line::raw(format!("Passphrase untuk {}", tilde(path)))];
             if *retry {
@@ -1008,14 +1019,7 @@ fn draw_form(f: &mut Frame, form: &Form, area: Rect, show_cursor: bool) {
     f.render_widget(block, r);
     let value_w = inner.width.saturating_sub(14) as usize;
     let mut lines = Vec::new();
-    if let FormMode::Import(alias) = &form.mode {
-        lines.push(Line::from(Span::styled(
-            format!(" Salinan \"{alias}\" akan disimpan ke hosts.toml"),
-            DIM,
-        )));
-    } else {
-        lines.push(Line::raw(""));
-    }
+    lines.push(Line::raw(""));
     let mut cursor = None;
     for (i, (lbl, input)) in form.labels.iter().zip(&form.fields).enumerate() {
         let focused = i == form.focus;
@@ -1084,6 +1088,8 @@ impl App {
                 Span::raw(" "),
                 tab(ManageKind::Identities, "Identitas"),
                 Span::raw(" "),
+                tab(ManageKind::Keys, "Keychain"),
+                Span::raw(" "),
             ]))
             .padding(Padding::horizontal(1));
         let inner = block.inner(r);
@@ -1095,13 +1101,15 @@ impl App {
             let what = match m.kind {
                 ManageKind::Groups => "grup",
                 ManageKind::Identities => "identitas",
+                ManageKind::Keys => "key di keychain",
             };
+            let add = if m.kind == ManageKind::Keys { "g" } else { "n" };
             let text = Text::from(vec![
                 Line::raw(""),
                 Line::raw(format!("Belum ada {what}.")),
                 Line::from(vec![
                     Span::raw("Tekan "),
-                    key("n"),
+                    key(add),
                     Span::raw(" untuk menambah."),
                 ]),
             ]);
@@ -1131,7 +1139,28 @@ impl App {
             f.render_stateful_widget(list, list_area, &mut state);
         }
 
-        let foot_line = if let Some(id) = &m.confirm {
+        let mut cursor = None;
+        let foot_line = if let Some(p) = &m.passphrase {
+            let label = format!("Passphrase \"{}\": ", p.name);
+            let (text, cur) = p
+                .input
+                .view(foot.width.saturating_sub(label.len() as u16 + 2) as usize);
+            cursor = Some((
+                foot.x + label.chars().count() as u16 + cur as u16,
+                foot.y + 1,
+            ));
+            let mut spans = vec![
+                Span::styled(label, Style::new().fg(Color::Yellow).bold()),
+                Span::raw(text),
+            ];
+            if let Some(e) = &p.error {
+                spans.push(Span::styled(
+                    format!("  ✖ {e}"),
+                    Style::new().fg(Color::Red),
+                ));
+            }
+            Line::from(spans)
+        } else if let Some(id) = &m.confirm {
             let name = items
                 .iter()
                 .find(|i| &i.id == id)
@@ -1149,16 +1178,52 @@ impl App {
             ])
         } else if let Some(e) = &m.error {
             Line::from(Span::styled(format!("✖ {e}"), Style::new().fg(Color::Red)))
+        } else if m.kind == ManageKind::Keys {
+            Line::from(hints(&[
+                ("g", "buat ed25519"),
+                ("i", "impor file"),
+                ("c", "salin public key"),
+                ("e", "ganti nama"),
+                ("d", "hapus"),
+                ("Tab", "pindah"),
+                ("Esc", "tutup"),
+            ]))
         } else {
             Line::from(hints(&[
                 ("n", "baru"),
                 ("e/Enter", "edit"),
                 ("d", "hapus"),
-                ("Tab", "grup/identitas"),
+                ("Tab", "grup/identitas/keychain"),
                 ("Esc", "tutup"),
             ]))
         };
-        f.render_widget(Paragraph::new(vec![Line::raw(""), foot_line]), foot);
+        // Tab Keychain: tampilkan public key key terpilih (aman dibagikan).
+        let top_line = match (m.kind, items.get(m.selected)) {
+            (ManageKind::Keys, Some(it)) => {
+                let public = self
+                    .keys
+                    .keys
+                    .get(&it.id)
+                    .map(|k| k.public.clone())
+                    .unwrap_or_default();
+                let w = foot.width as usize;
+                let shown: String = if public.chars().count() > w {
+                    public
+                        .chars()
+                        .take(w.saturating_sub(1))
+                        .chain(['…'])
+                        .collect()
+                } else {
+                    public
+                };
+                Line::from(Span::styled(shown, Style::new().fg(Color::Green)))
+            }
+            _ => Line::raw(""),
+        };
+        f.render_widget(Paragraph::new(vec![top_line, foot_line]), foot);
+        if let (Some(pos), None) = (cursor, &m.form) {
+            f.set_cursor_position(pos);
+        }
 
         if let Some(form) = &m.form {
             draw_form(f, form, area, self.prompts.is_empty());
@@ -1739,7 +1804,7 @@ impl App {
                 self.list
                     .entries
                     .iter()
-                    .find(|e| matches!(&e.source, crate::hostlist::Source::Shelm(i) | crate::hostlist::Source::SshConfig(i) if i == k))
+                    .find(|e| matches!(&e.source, crate::hostlist::Source::Shelm(i) if i == k))
                     .map(|e| e.host.name.clone())
                     .unwrap_or_else(|| k.clone())
             })
@@ -1781,9 +1846,7 @@ impl App {
         let items: Vec<ListItem> = hosts
             .iter()
             .map(|e| {
-                let key = match &e.source {
-                    crate::hostlist::Source::Shelm(i) | crate::hostlist::Source::SshConfig(i) => i,
-                };
+                let crate::hostlist::Source::Shelm(key) = &e.source;
                 let on = pk.checked.contains(key);
                 let prod = e
                     .host
@@ -1917,4 +1980,108 @@ impl App {
             .collect();
         f.render_widget(Paragraph::new(shown).block(block), right);
     }
+}
+
+impl App {
+    fn draw_import(&self, f: &mut Frame, d: &crate::import_ui::ImportDialog, area: Rect) {
+        let h = (d.hosts.len() as u16 + 8).clamp(12, area.height.saturating_sub(2));
+        let r = centered(area, 110, h);
+        f.render_widget(Clear, r);
+        let block = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(Style::new().fg(ACCENT))
+            .title(Span::styled(
+                " Impor dari ~/.ssh/config ",
+                Style::new().bold(),
+            ))
+            .padding(Padding::horizontal(1));
+        let inner = block.inner(r);
+        f.render_widget(block, r);
+        let [head, list_area, foot] = Layout::vertical([
+            Constraint::Length(2),
+            Constraint::Min(1),
+            Constraint::Length(2),
+        ])
+        .areas(inner);
+        let mut info = vec![Span::raw(format!(
+            "{} host server, {} dicentang",
+            d.hosts.len(),
+            d.checked.len()
+        ))];
+        if d.hidden_git > 0 {
+            info.push(Span::styled(
+                format!(" · {} remote Git disembunyikan", d.hidden_git),
+                DIM,
+            ));
+        }
+        f.render_widget(
+            Paragraph::new(vec![
+                Line::from(info),
+                Line::from(Span::styled("Host disalin ke hosts.toml; setelah itu shelm tidak lagi bergantung pada ~/.ssh/config.", DIM)),
+            ]),
+            head,
+        );
+        let items: Vec<ListItem> = d
+            .hosts
+            .iter()
+            .enumerate()
+            .map(|(i, h)| {
+                let on = d.checked.contains(&i);
+                let user = h.host.user.as_deref().unwrap_or("—");
+                let port = h.host.port.map(|p| format!(":{p}")).unwrap_or_default();
+                let mut spans = vec![
+                    Span::styled(
+                        if on { "[x] " } else { "[ ] " },
+                        Style::new().fg(if on { Color::Green } else { Color::DarkGray }),
+                    ),
+                    Span::raw(format!("{:<22.22} ", h.alias)),
+                    Span::styled(format!("{user}@{}{port}  ", h.host.address), DIM),
+                ];
+                if let Some(k) = &h.host.key {
+                    spans.push(Span::styled(
+                        format!("key {}  ", tilde(&expand_key(k))),
+                        DIM,
+                    ));
+                }
+                if let Some(j) = &h.proxy_jump {
+                    spans.push(Span::styled(
+                        format!("via {j}  "),
+                        Style::new().fg(Color::Magenta),
+                    ));
+                }
+                if d.exists[i] {
+                    spans.push(Span::styled("sudah ada", Style::new().fg(Color::Yellow)));
+                }
+                ListItem::new(Line::from(spans))
+            })
+            .collect();
+        let list = List::new(items).highlight_style(Style::new().bg(Color::DarkGray));
+        let mut state = ListState::default()
+            .with_selected(Some(d.selected.min(d.hosts.len().saturating_sub(1))));
+        f.render_stateful_widget(list, list_area, &mut state);
+        let keys_state = if d.import_keys {
+            Span::styled(
+                "[x] impor key file ke keychain",
+                Style::new().fg(Color::Green),
+            )
+        } else if self.vault.is_unlocked() {
+            Span::styled("[ ] impor key file ke keychain", DIM)
+        } else {
+            Span::styled("[ ] impor key (vault terkunci: L di daftar host)", DIM)
+        };
+        let mut l2 = hints(&[
+            ("Space", "centang"),
+            ("a", "semua"),
+            ("K", "impor key"),
+            ("Enter", "impor"),
+            ("Esc", "batal"),
+        ]);
+        l2.push(Span::raw("   "));
+        l2.push(keys_state);
+        f.render_widget(Paragraph::new(vec![Line::raw(""), Line::from(l2)]), foot);
+    }
+}
+
+fn expand_key(k: &str) -> String {
+    shelm_core::expand_tilde(k).display().to_string()
 }

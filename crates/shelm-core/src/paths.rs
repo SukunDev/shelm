@@ -46,6 +46,10 @@ impl Paths {
         self.config_dir.join("snippets.toml")
     }
 
+    pub fn keys_file(&self) -> PathBuf {
+        self.config_dir.join("keys.toml")
+    }
+
     pub fn vault_file(&self) -> PathBuf {
         self.data_dir.join("vault.shelm")
     }

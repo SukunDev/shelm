@@ -1,18 +1,23 @@
-//! Model daftar host untuk layar utama: gabungan hosts.toml + ~/.ssh/config,
-//! pengelompokan, pencarian fuzzy, dan seleksi.
+//! Model daftar host untuk layar utama (hosts.toml): pengelompokan, pencarian
+//! fuzzy, dan seleksi. `~/.ssh/config` tidak dibaca di sini; host dari sana
+//! hanya masuk lewat impor eksplisit.
 
-use shelm_core::ssh_config::SshConfigHost;
 use shelm_core::{Host, HostTarget, HostsFile, IdentitiesFile};
 
 pub const UNGROUPED: &str = "Tanpa grup";
-pub const SSH_CONFIG_GROUP: &str = "~/.ssh/config";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
     /// Host di hosts.toml (id).
     Shelm(String),
-    /// Host dari ~/.ssh/config (alias), read-only.
-    SshConfig(String),
+}
+
+impl Source {
+    pub fn id(&self) -> &str {
+        match self {
+            Source::Shelm(id) => id,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -57,8 +62,6 @@ pub struct HostList {
     visible: Vec<usize>,
     /// Indeks ke `visible`.
     selected: usize,
-    /// Jumlah remote Git dari ~/.ssh/config yang disembunyikan.
-    pub hidden_git: usize,
 }
 
 /// Cocok bila setiap kata di query muncul sebagai subsequence.
@@ -103,58 +106,7 @@ fn shelm_entry_target(
     }
 }
 
-/// Rantai ProxyJump dari ssh config. Elemen berupa alias lain di ssh config
-/// (diselesaikan rekursif) atau `[user@]host[:port]`.
-fn ssh_jumps(
-    spec: &str,
-    ssh: &[SshConfigHost],
-    file: &HostsFile,
-    ids: &IdentitiesFile,
-    depth: usize,
-) -> Result<Vec<HostTarget>, String> {
-    if depth > 8 {
-        return Err("ProxyJump terlalu dalam atau membentuk siklus".into());
-    }
-    let mut out = Vec::new();
-    for part in spec.split(',').map(str::trim).filter(|p| !p.is_empty()) {
-        if let Some(j) = ssh.iter().find(|h| h.alias == part) {
-            if let Some(inner) = &j.proxy_jump {
-                out.extend(ssh_jumps(inner, ssh, file, ids, depth + 1)?);
-            }
-            out.push(HostTarget {
-                vault_scope: Some(format!("ssh/{}", j.alias)),
-                ..file.resolve(&j.host, ids)
-            });
-            continue;
-        }
-        let (user, rest) = match part.split_once('@') {
-            Some((u, r)) => (Some(u.to_string()), r),
-            None => (None, part),
-        };
-        let (host, port) = match rest.rsplit_once(':') {
-            Some((h, p)) if !h.contains(':') => (
-                h,
-                p.parse()
-                    .map_err(|_| format!("port ProxyJump tidak valid: {part}"))?,
-            ),
-            _ => (rest, 22u16),
-        };
-        let literal = Host {
-            name: part.to_string(),
-            address: host.to_string(),
-            port: Some(port),
-            user,
-            ..Default::default()
-        };
-        out.push(HostTarget {
-            vault_scope: Some(format!("ssh/{part}")),
-            ..file.resolve(&literal, ids)
-        });
-    }
-    Ok(out)
-}
-
-pub fn build_entries(file: &HostsFile, ids: &IdentitiesFile, ssh: &[SshConfigHost]) -> Vec<Entry> {
+pub fn build_entries(file: &HostsFile, ids: &IdentitiesFile) -> Vec<Entry> {
     let mut shelm: Vec<Entry> = file
         .hosts
         .iter()
@@ -188,32 +140,6 @@ pub fn build_entries(file: &HostsFile, ids: &IdentitiesFile, ssh: &[SshConfigHos
         );
         ka.cmp(&kb)
     });
-    let mut cfg: Vec<Entry> = ssh
-        .iter()
-        .map(|s| {
-            let mut target = HostTarget {
-                vault_scope: Some(format!("ssh/{}", s.alias)),
-                ..file.resolve(&s.host, ids)
-            };
-            let mut error = None;
-            if let Some(spec) = &s.proxy_jump {
-                match ssh_jumps(spec, ssh, file, ids, 0) {
-                    Ok(j) => target.jumps = j,
-                    Err(e) => error = Some(e),
-                }
-            }
-            Entry {
-                source: Source::SshConfig(s.alias.clone()),
-                host: s.host.clone(),
-                group_label: SSH_CONFIG_GROUP.to_string(),
-                target,
-                warning: None,
-                error,
-            }
-        })
-        .collect();
-    cfg.sort_by_key(|e| e.host.name.to_lowercase());
-    shelm.extend(cfg);
     shelm
 }
 
@@ -276,6 +202,17 @@ impl HostList {
         self.selected = (self.selected as i32 + delta).clamp(0, max) as usize;
     }
 
+    /// Pilih entri dengan sumber tertentu bila terlihat.
+    pub fn select_source(&mut self, src: &Source) {
+        if let Some(pos) = self
+            .visible
+            .iter()
+            .position(|&i| &self.entries[i].source == src)
+        {
+            self.selected = pos;
+        }
+    }
+
     pub fn select_first(&mut self) {
         self.selected = 0;
     }
@@ -332,12 +269,8 @@ address = "192.168.1.9"
 
     #[test]
     fn grouping_and_order() {
-        let ssh = shelm_core::ssh_config::parse("Host alpha\n  HostName 1.2.3.4\n");
         let mut l = HostList::default();
-        l.set_entries(
-            build_entries(&file(), &IdentitiesFile::default(), &ssh),
-            None,
-        );
+        l.set_entries(build_entries(&file(), &IdentitiesFile::default()), None);
         let labels: Vec<String> = l
             .rows()
             .iter()
@@ -348,45 +281,14 @@ address = "192.168.1.9"
             .collect();
         assert_eq!(
             labels,
-            [
-                "[Production 2]",
-                "DB",
-                "Web",
-                "[Tanpa grup 1]",
-                "Lab",
-                "[~/.ssh/config 1]",
-                "alpha"
-            ]
+            ["[Production 2]", "DB", "Web", "[Tanpa grup 1]", "Lab"]
         );
-    }
-
-    #[test]
-    fn ssh_config_proxyjump_chain() {
-        let ssh = shelm_core::ssh_config::parse(
-            "Host edge\n  HostName 1.1.1.1\n  User e\nHost bastion\n  HostName 2.2.2.2\n  ProxyJump edge\n\
-             Host app\n  HostName 10.0.0.9\n  ProxyJump bastion,ops@3.3.3.3:2200\n",
-        );
-        let entries = build_entries(&HostsFile::default(), &IdentitiesFile::default(), &ssh);
-        let app = entries.iter().find(|e| e.host.name == "app").unwrap();
-        let hops: Vec<_> = app
-            .target
-            .jumps
-            .iter()
-            .map(|j| format!("{}@{}:{}", j.user, j.host, j.port))
-            .collect();
-        assert_eq!(hops[0], "e@1.1.1.1:22");
-        assert!(hops[1].ends_with("@2.2.2.2:22"));
-        assert_eq!(hops[2], "ops@3.3.3.3:2200");
-        assert!(app.error.is_none());
     }
 
     #[test]
     fn search_and_keep_selection() {
         let mut l = HostList::default();
-        l.set_entries(
-            build_entries(&file(), &IdentitiesFile::default(), &[]),
-            None,
-        );
+        l.set_entries(build_entries(&file(), &IdentitiesFile::default()), None);
         l.set_query("ngx");
         assert_eq!(l.visible_len(), 1);
         assert_eq!(l.selected_entry().unwrap().host.name, "Web");
@@ -395,10 +297,7 @@ address = "192.168.1.9"
         l.set_query("");
         l.move_by(2);
         assert_eq!(l.selected_entry().unwrap().host.name, "Lab");
-        l.set_entries(
-            build_entries(&file(), &IdentitiesFile::default(), &[]),
-            None,
-        );
+        l.set_entries(build_entries(&file(), &IdentitiesFile::default()), None);
         assert_eq!(l.selected_entry().unwrap().host.name, "Lab");
     }
 }

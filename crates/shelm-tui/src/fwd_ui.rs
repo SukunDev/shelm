@@ -54,10 +54,7 @@ fn spec_of(f: &Forward) -> Result<Spec, String> {
 }
 
 fn source_key(src: &Source) -> &str {
-    match src {
-        Source::Shelm(id) => id,
-        Source::SshConfig(alias) => alias,
-    }
+    src.id()
 }
 
 /// Lepas koneksi; putuskan bila tidak dipakai pane/forward lain.
@@ -84,13 +81,7 @@ impl App {
 
     /// Entri host untuk kunci di forwards.toml (id host shelm diutamakan).
     fn forward_entry(&self, key: &str) -> Option<&Entry> {
-        let es = &self.list.entries;
-        es.iter()
-            .find(|e| matches!(&e.source, Source::Shelm(id) if id == key))
-            .or_else(|| {
-                es.iter()
-                    .find(|e| matches!(&e.source, Source::SshConfig(a) if a == key))
-            })
+        self.list.entries.iter().find(|e| e.source.id() == key)
     }
 
     pub(crate) fn forward_host_name(&self, key: &str) -> String {

@@ -23,6 +23,8 @@ pub enum Prompt {
         retry: bool,
         vault_key: Option<String>,
     },
+    /// Private key dari keychain; dijawab otomatis dari vault (tanpa input).
+    VaultKey { name: String, vault_key: String },
 }
 
 impl Prompt {
@@ -32,6 +34,7 @@ impl Prompt {
             Prompt::Passphrase { vault_key, .. } | Prompt::Password { vault_key, .. } => {
                 vault_key.as_deref()
             }
+            Prompt::VaultKey { vault_key, .. } => Some(vault_key),
             Prompt::UnknownHostKey { .. } => None,
         }
     }

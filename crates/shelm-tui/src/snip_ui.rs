@@ -118,9 +118,7 @@ fn is_prod(e: &Entry) -> bool {
 }
 
 fn key_of(src: &Source) -> String {
-    match src {
-        Source::Shelm(id) | Source::SshConfig(id) => id.clone(),
-    }
+    src.id().to_string()
 }
 
 /// Buang escape sequence ANSI dan CR agar output enak dibaca.

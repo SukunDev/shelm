@@ -85,13 +85,10 @@ impl client::Handler for ClientHandler {
             }
         };
         let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
-        let openssh = Some(shelm_core::expand_tilde("~/.ssh/known_hosts"));
 
         let mut unknown = true;
-        for (label, path) in [
-            ("shelm", Some(self.known_hosts.clone())),
-            ("openssh", openssh),
-        ] {
+        // Hanya known_hosts milik shelm: terisolasi dari ~/.ssh/known_hosts.
+        for (label, path) in [("shelm", Some(self.known_hosts.clone()))] {
             match check(&self.host, self.port, &key, path) {
                 Check::Match => {
                     info!(host = %self.host, source = label, "host key cocok");

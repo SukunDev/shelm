@@ -17,12 +17,16 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `~/.config/shelm/identities.toml` | identitas (user + key) |
 | `~/.config/shelm/forwards.toml` | rule port forwarding |
 | `~/.config/shelm/snippets.toml` | snippet |
+| `~/.config/shelm/keys.toml` | keychain: nama, fingerprint, public key (tanpa private key) |
 | `~/.local/share/shelm/vault.shelm` | **rahasia terenkripsi** (password, passphrase) |
 | `~/.local/share/shelm/known_hosts` | host key yang diterima lewat shelm |
 | `~/.local/state/shelm/shelm.log` | log debug. Atur levelnya dengan `SHELM_LOG=debug shelm` |
 
 - Semua file TOML boleh diedit manual. Komentarmu tetap utuh walau ada perubahan dari aplikasi.
-- `~/.ssh/config` dan `~/.ssh/known_hosts` hanya **dibaca**, tidak pernah diubah. Remote Git (GitHub, GitLab, dan sejenisnya) disembunyikan dari daftar.
+- **Terisolasi dari SSH lokal:**
+  - `~/.ssh/config` tidak dibaca otomatis; host dari sana hanya masuk lewat **impor (`I`)**.
+  - `~/.ssh/known_hosts` dan ssh-agent sistem tidak dipakai.
+  - Private key disimpan di **keychain** (vault). Lihat [`12-isolasi-ssh.md`](12-isolasi-ssh.md).
 
 ## Daftar host
 | Tombol | Aksi |
@@ -34,7 +38,8 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `x` | snippet |
 | `/` | cari (nama, alamat, user, grup, tag) |
 | `n` `e` `d` | host baru / edit (host dari ssh config akan diimpor) / hapus |
-| `i` `m` | kelola identitas / grup |
+| `I` | impor dari `~/.ssh/config` (host, ProxyJump, key → keychain) |
+| `i` `m` | kelola identitas / grup / **keychain** (`m`, lalu `Tab`) |
 | `L` | kunci / buka / buat vault |
 | `j k g G ↑ ↓` | navigasi |
 | `1-9` `Tab` | buka tab sesi |
@@ -63,7 +68,8 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 Pane yang sesinya berakhir menampilkan pilihan: `r` sambung ulang, `x` tutup, `Esc` ke daftar host.
 
 ## Login & keamanan
-- Urutan login: **key file → ssh-agent → password**. Key dan user bisa diwariskan dari identitas, grup, atau `[defaults]`.
+- Urutan login: **private key (keychain atau file) → password**. ssh-agent sistem tidak dipakai. Key dan user bisa diwariskan dari identitas, grup, atau `[defaults]`.
+- **Keychain** (`m` → tab Keychain): `g` buat key ed25519, `i` impor key dari file, `c` salin public key. Di form, field **Key** diisi nama key keychain atau path file.
 - Host baru menampilkan fingerprint lebih dulu: `y` untuk percaya dan menyimpan, `o` hanya untuk sekali ini, `n` untuk menolak. Bila host key **berubah**, koneksi ditolak (peringatan MITM).
 - Password dan passphrase bisa disimpan ke **vault**. Centangnya ada di prompt (`Tab`), dan penyimpanan terjadi setelah login berhasil.
   - Master password diminta satu kali, hanya saat dibutuhkan.

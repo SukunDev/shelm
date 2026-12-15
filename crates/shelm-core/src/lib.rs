@@ -4,6 +4,7 @@
 pub mod forwards;
 pub mod hosts;
 pub mod identities;
+pub mod keys;
 pub mod paths;
 pub mod persist;
 pub mod snippets;
@@ -13,6 +14,7 @@ pub mod vault;
 pub use forwards::{Forward, ForwardKind, ForwardsFile};
 pub use hosts::{Defaults, Group, Host, HostsFile};
 pub use identities::{IdentitiesFile, Identity};
+pub use keys::{KeyMeta, KeyRef, KeysFile};
 pub use paths::Paths;
 pub use snippets::{Snippet, SnippetsFile};
 pub use vault::Vault;
@@ -25,7 +27,8 @@ pub struct HostTarget {
     pub host: String,
     pub port: u16,
     pub user: String,
-    pub identity_file: Option<PathBuf>,
+    /// Private key untuk login (file atau keychain).
+    pub key: Option<KeyRef>,
     pub startup: Option<String>,
     /// Identity yang berlaku (id), bila ada.
     pub identity: Option<String>,
