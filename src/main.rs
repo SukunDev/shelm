@@ -5,7 +5,8 @@ use std::io::stdout;
 use anyhow::Result;
 use crossterm::event::{
     DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
-    EnableFocusChange, EnableMouseCapture,
+    EnableFocusChange, EnableMouseCapture, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+    PushKeyboardEnhancementFlags,
 };
 use crossterm::execute;
 use shelm_core::Paths;
@@ -28,6 +29,7 @@ fn init_logging(paths: &Paths) -> Option<tracing_appender::non_blocking::WorkerG
 }
 
 fn disable_extras() {
+    let _ = execute!(stdout(), PopKeyboardEnhancementFlags);
     let _ = execute!(
         stdout(),
         DisableMouseCapture,
@@ -63,6 +65,14 @@ async fn main() -> Result<()> {
         EnableBracketedPaste,
         EnableFocusChange
     )?;
+    // Protokol keyboard kitty (kitty, foot, WezTerm, Ghostty, Alacritty):
+    // membedakan Ctrl+Backspace dari Ctrl+H, dan Esc dari Alt+…
+    if crossterm::terminal::supports_keyboard_enhancement().unwrap_or(false) {
+        execute!(
+            stdout(),
+            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+        )?;
+    }
 
     let result = app.run(&mut terminal).await;
 

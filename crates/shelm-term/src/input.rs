@@ -92,7 +92,10 @@ pub fn encode_key(ev: &KeyEvent, mode: &InputMode) -> Option<Vec<u8>> {
         } else {
             vec![b'\r']
         }),
-        KeyCode::Backspace => with_alt(vec![if ctrl { 0x08 } else { 0x7f }]),
+        // Ctrl+Backspace hanya sampai ke sini bila terminal memakai protokol
+        // keyboard kitty (legacy mengirim ^H = Ctrl+H). Dikirim sebagai ^W
+        // (hapus kata) yang dipahami bash, zsh, fish, vim, dan mode tty biasa.
+        KeyCode::Backspace => with_alt(vec![if ctrl { 0x17 } else { 0x7f }]),
         KeyCode::Tab if m.contains(KeyModifiers::SHIFT) => b"\x1b[Z".to_vec(),
         KeyCode::Tab => with_alt(vec![b'\t']),
         KeyCode::BackTab => b"\x1b[Z".to_vec(),
@@ -266,7 +269,9 @@ mod tests {
     fn editing_keys() {
         assert_eq!(enc(KeyCode::Enter, M::NONE), b"\r");
         assert_eq!(enc(KeyCode::Backspace, M::NONE), [0x7f]);
-        assert_eq!(enc(KeyCode::Backspace, M::CONTROL), [0x08]);
+        assert_eq!(enc(KeyCode::Backspace, M::CONTROL), [0x17]);
+        assert_eq!(enc(KeyCode::Backspace, M::ALT), [0x1b, 0x7f]);
+        assert_eq!(enc(KeyCode::Char('h'), M::CONTROL), [0x08]);
         assert_eq!(enc(KeyCode::Tab, M::NONE), b"\t");
         assert_eq!(enc(KeyCode::BackTab, M::SHIFT), b"\x1b[Z");
         assert_eq!(enc(KeyCode::Esc, M::NONE), b"\x1b");

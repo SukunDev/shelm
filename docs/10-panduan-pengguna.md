@@ -74,6 +74,11 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 - Clipboard diisi lewat OSC 52, plus `wl-copy` / `xclip` / `xsel` bila terpasang.
 - Tempel dengan tombol paste terminalmu (mis. `Ctrl+Shift+V`).
 
+### Mengetik
+- **Ctrl+Backspace** menghapus satu kata, di shell server maupun di kolom isian shelm. **Alt+Backspace** dan `Ctrl+W` juga.
+- Di shell server, ini butuh terminal dengan protokol keyboard kitty (kitty, foot, WezTerm, Ghostty, Alacritty). Terminal lain mengirim Ctrl+Backspace sama dengan Ctrl+H; pakai `Ctrl+W` di sana.
+- Di kolom isian shelm, `Ctrl+←` / `Ctrl+→` lompat per kata.
+
 Pane yang sesinya berakhir menampilkan pilihan: `r` sambung ulang, `x` tutup, `Esc` ke daftar host.
 
 ## Login & keamanan

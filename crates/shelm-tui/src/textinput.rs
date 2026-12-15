@@ -49,29 +49,61 @@ impl LineInput {
             .unwrap_or(self.text.len())
     }
 
+    /// Awal kata sebelum kursor (spasi di belakang kursor ikut dilewati).
+    fn word_start(&self) -> usize {
+        let chars: Vec<char> = self.text.chars().collect();
+        let mut i = self.cursor;
+        while i > 0 && chars[i - 1] == ' ' {
+            i -= 1;
+        }
+        while i > 0 && chars[i - 1] != ' ' {
+            i -= 1;
+        }
+        i
+    }
+
+    /// Akhir kata setelah kursor.
+    fn word_end(&self) -> usize {
+        let chars: Vec<char> = self.text.chars().collect();
+        let mut i = self.cursor;
+        while i < chars.len() && chars[i] == ' ' {
+            i += 1;
+        }
+        while i < chars.len() && chars[i] != ' ' {
+            i += 1;
+        }
+        i
+    }
+
+    fn delete_word_back(&mut self) {
+        let start = self.word_start();
+        let (a, b) = (self.byte_at(start), self.byte_at(self.cursor));
+        self.text.replace_range(a..b, "");
+        self.cursor = start;
+    }
+
     /// Proses tombol edit. `true` bila tombol dipakai.
     pub fn handle_key(&mut self, k: &KeyEvent) -> bool {
         let len = self.text.chars().count();
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = k.modifiers.contains(KeyModifiers::ALT);
         match k.code {
             KeyCode::Char('u') if ctrl => {
                 let b = self.byte_at(self.cursor);
                 self.text.replace_range(..b, "");
                 self.cursor = 0;
             }
-            KeyCode::Char('w') if ctrl => {
-                let chars: Vec<char> = self.text.chars().collect();
-                let mut start = self.cursor;
-                while start > 0 && chars[start - 1] == ' ' {
-                    start -= 1;
-                }
-                while start > 0 && chars[start - 1] != ' ' {
-                    start -= 1;
-                }
-                let (a, b) = (self.byte_at(start), self.byte_at(self.cursor));
+            // Hapus per kata. Ctrl+H ikut, karena banyak terminal mengirim
+            // Ctrl+Backspace sebagai ^H.
+            KeyCode::Char('w' | 'h') if ctrl => self.delete_word_back(),
+            KeyCode::Backspace if ctrl || alt => self.delete_word_back(),
+            KeyCode::Delete if ctrl => {
+                let end = self.word_end();
+                let (a, b) = (self.byte_at(self.cursor), self.byte_at(end));
                 self.text.replace_range(a..b, "");
-                self.cursor = start;
             }
+            KeyCode::Left if ctrl || alt => self.cursor = self.word_start(),
+            KeyCode::Right if ctrl || alt => self.cursor = self.word_end(),
             KeyCode::Char('a') if ctrl => self.cursor = 0,
             KeyCode::Char('e') if ctrl => self.cursor = len,
             KeyCode::Char(c) if !ctrl => {
@@ -150,4 +182,22 @@ mod tests {
         assert_eq!(i.view(4), ("•••".to_string(), 3));
         assert_eq!(i.text(), "secret");
     }
+}
+
+#[test]
+fn ctrl_backspace_deletes_words() {
+    let ctrl = |c| KeyEvent::new(c, KeyModifiers::CONTROL);
+    let mut i = LineInput::new("ssh deploy@vps  ");
+    i.handle_key(&ctrl(KeyCode::Backspace));
+    assert_eq!(i.text(), "ssh ");
+    i.handle_key(&ctrl(KeyCode::Char('h')));
+    assert_eq!(i.text(), "");
+    let mut i = LineInput::new("satu dua tiga");
+    i.handle_key(&ctrl(KeyCode::Left));
+    i.handle_key(&ctrl(KeyCode::Left));
+    i.handle_key(&ctrl(KeyCode::Delete));
+    assert_eq!(i.text(), "satu  tiga");
+    i.handle_key(&ctrl(KeyCode::Right));
+    i.handle_key(&KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT));
+    assert_eq!(i.text(), "satu  ");
 }

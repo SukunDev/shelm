@@ -19,6 +19,7 @@
 - [ ] Emoji dan teks CJK sejajar: `printf '你好|\n👍🏽|\n🇮🇩|\n'`
 - [ ] Resize jendela terminal saat vim atau htop berjalan
 - [ ] Latensi mengetik terasa normal di VPS jauh
+- [ ] `Ctrl+Backspace` menghapus satu kata di shell server dan di kolom isian shelm
 - [ ] Output deras (`cat` file besar / `yes | head -1000000`) tidak membuat UI macet, dan `Ctrl+C` cepat
 
 ## Host manager & keamanan (M1)
