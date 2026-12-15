@@ -96,6 +96,8 @@ pub struct App {
     pub(crate) next_id: PaneId,
     pub(crate) prompts: VecDeque<ActivePrompt>,
     pub(crate) modal: Option<Modal>,
+    /// Wizard host baru (di bawah modal, sehingga dialog vault bisa tampil di atasnya).
+    pub(crate) wizard: Option<crate::wizard::HostWizard>,
     pub(crate) prefix: Prefix,
     pub(crate) flash: Option<Flash>,
     /// Copy mode aktif (pane, kursor, seleksi).
@@ -147,6 +149,7 @@ impl App {
             next_id: 1,
             prompts: VecDeque::new(),
             modal: None,
+            wizard: None,
             prefix: Prefix::default(),
             flash: None,
             copy: None,
@@ -395,6 +398,8 @@ impl App {
         };
         if let Some(p) = self.prompts.front_mut() {
             insert(&mut p.input);
+        } else if self.modal.is_none() && self.wizard.is_some() {
+            self.wizard_paste(text);
         } else if let Some(Modal::Form(f)) = &mut self.modal {
             let focus = f.focus;
             insert(&mut f.fields[focus]);
@@ -442,6 +447,8 @@ impl App {
             self.prompt_key(k);
         } else if self.modal.is_some() {
             self.modal_key(k);
+        } else if self.wizard.is_some() {
+            self.wizard_key(k);
         } else {
             match self.view {
                 View::Hosts => self.hosts_key(k),
@@ -551,11 +558,7 @@ impl App {
                     self.sftp_in_new_tab(&entry);
                 }
             }
-            KeyCode::Char('n') => {
-                let form = Form::host(&Default::default(), &self.file, &self.ids, FormMode::New)
-                    .with_key_names(&self.keys);
-                self.modal = Some(Modal::Form(form));
-            }
+            KeyCode::Char('n') => self.open_wizard(),
             KeyCode::Char('i') => self.open_manager(ManageKind::Identities),
             KeyCode::Char('I') => self.open_import(),
             KeyCode::Char('f') => self.open_forwards(),
@@ -706,6 +709,10 @@ impl App {
             self.flash(w.clone(), false);
         }
         Some(entry)
+    }
+
+    pub(crate) fn connect_selected_pub(&mut self) {
+        self.connect_selected();
     }
 
     fn connect_selected(&mut self) {

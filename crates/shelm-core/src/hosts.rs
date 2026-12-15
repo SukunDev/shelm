@@ -72,6 +72,7 @@ pub struct Host {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HostsFile {
+    #[serde(skip_serializing_if = "Defaults::is_empty")]
     pub defaults: Defaults,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub groups: BTreeMap<String, Group>,
@@ -81,6 +82,12 @@ pub struct HostsFile {
 
 const HEADER: &str =
     "# Daftar host shelm. Boleh diedit manual; rahasia TIDAK disimpan di sini.\n\n";
+
+impl Defaults {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
 
 impl HostsFile {
     /// Baca file; file yang belum ada dianggap kosong.

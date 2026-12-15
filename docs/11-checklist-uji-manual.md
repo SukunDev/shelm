@@ -22,7 +22,8 @@
 - [ ] Output deras (`cat` file besar / `yes | head -1000000`) tidak membuat UI macet, dan `Ctrl+C` cepat
 
 ## Host manager & keamanan (M1)
-- [ ] Tambah, edit, dan hapus host
+- [ ] Wizard host baru (`n`): penjelasan tiap langkah mudah dipahami, dan "Buat key baru" + `p` + `c` langsung bisa login
+- [ ] Edit dan hapus host
 - [ ] Grup dan identitas (`m`, `i`): host mewarisi user dan key
 - [ ] Prompt fingerprint muncul sekali, lalu tidak lagi
 - [ ] Login dengan password, lalu simpan ke vault, lalu connect ulang tanpa ditanya password

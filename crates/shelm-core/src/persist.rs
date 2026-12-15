@@ -52,7 +52,7 @@ pub fn merge(old_src: &str, new_src: &str) -> Result<String> {
 /// Serialisasi `value` dan tulis atomik ke `path`, mempertahankan komentar.
 /// `header` hanya dipakai saat file belum ada.
 pub fn save_toml<T: Serialize>(path: &Path, value: &T, header: &str) -> Result<()> {
-    let new_src = toml::to_string_pretty(value)?;
+    let new_src = toml::to_string(value)?;
     let body = match std::fs::read_to_string(path) {
         Ok(old) => merge(&old, &new_src)?,
         Err(_) => format!("{header}{new_src}"),

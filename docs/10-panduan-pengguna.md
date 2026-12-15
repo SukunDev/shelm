@@ -37,7 +37,8 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `f` | port forwarding |
 | `x` | snippet |
 | `/` | cari (nama, alamat, user, grup, tag) |
-| `n` `e` `d` | host baru / edit (host dari ssh config akan diimpor) / hapus |
+| `n` | **host baru lewat wizard 5 langkah** (lihat [`13-wizard-host.md`](13-wizard-host.md)) |
+| `e` `d` | edit (form lengkap) / hapus |
 | `I` | impor dari `~/.ssh/config` (host, ProxyJump, key → keychain) |
 | `i` `m` | kelola identitas / grup / **keychain** (`m`, lalu `Tab`) |
 | `L` | kunci / buka / buat vault |
