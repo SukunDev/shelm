@@ -34,7 +34,7 @@
 
 ## Multi-sesi (M2)
 - [ ] Jump host / ProxyJump ke server di jaringan privat
-- [ ] Split `^a |` dan `^a -`, pindah pane, zoom, tutup pane
+- [ ] Split `^a v` (kiri-kanan) dan `^a -` (atas-bawah), pindah pane, zoom, tutup pane
 - [ ] Broadcast `^a b` ke beberapa server
 - [ ] Drag mouse di shell: teks masuk clipboard. Klik 2× kata, klik 3× baris
 - [ ] Di vim `mouse=a` atau htop: `Shift+drag` tetap bisa copy

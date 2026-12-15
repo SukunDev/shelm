@@ -256,7 +256,7 @@ impl App {
                     }
                     s.extend(hints(&[
                         ("^a w", "daftar host"),
-                        ("^a | -", "split"),
+                        ("^a v", "split"),
                         ("^a x", "tutup pane"),
                         ("^a ?", "bantuan"),
                     ]));
@@ -712,7 +712,7 @@ impl App {
                     ("Di dalam sesi (prefix Ctrl+a)", ""),
                     ("^a w / ^a 0", "ke daftar host"),
                     ("^a 1-9, ^a n/p", "pindah tab"),
-                    ("^a | / ^a -", "split kiri-kanan / atas-bawah"),
+                    ("^a v / ^a -", "split kiri-kanan / atas-bawah"),
                     ("^a h j k l", "pindah pane (atau panah)"),
                     ("^a z", "zoom pane"),
                     ("^a b", "broadcast ke semua pane"),

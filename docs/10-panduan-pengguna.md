@@ -52,7 +52,7 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 |---|---|
 | `^a w` / `^a 0` | daftar host (sesi tetap hidup) |
 | `^a 1-9`, `^a n` / `^a p` | pindah tab |
-| `^a \|` / `^a -` | split kiri-kanan / atas-bawah (koneksi sama, tanpa login ulang) |
+| `^a v` / `^a -` | split kiri-kanan / atas-bawah, koneksi sama tanpa login ulang. `^a \|` juga kiri-kanan |
 | `^a h j k l` / panah | pindah pane |
 | `^a z` | zoom pane |
 | `^a b` | broadcast ketikan ke semua pane di tab |
