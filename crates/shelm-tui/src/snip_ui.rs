@@ -1,0 +1,700 @@
+//! Snippet: palette (cari, tempel, jalankan), pemilih host, dan pane hasil
+//! eksekusi di banyak host.
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use crossterm::event::{KeyCode, KeyEvent};
+use shelm_core::{HostTarget, Snippet};
+use shelm_ssh::Connection;
+use shelm_term::input;
+
+use crate::app::{App, Modal, View};
+use crate::form::{Form, FormAction, FormMode};
+use crate::hostlist::{Entry, Source, fuzzy_match};
+use crate::layout::PaneId;
+use crate::session::AppEvent;
+use crate::tabs::PaneState;
+use crate::textinput::LineInput;
+
+/// Maksimum host yang dieksekusi bersamaan.
+pub const PARALLEL: usize = 8;
+
+pub struct HostPicker {
+    pub sid: String,
+    pub selected: usize,
+    /// Kunci host yang dicentang.
+    pub checked: BTreeSet<String>,
+    /// Menunggu konfirmasi host produksi.
+    pub confirm_prod: Option<usize>,
+}
+
+pub struct SnipPanel {
+    pub filter: LineInput,
+    pub filtering: bool,
+    pub selected: usize,
+    pub form: Option<Form>,
+    pub confirm_delete: Option<String>,
+    pub picker: Option<HostPicker>,
+    /// Dibuka dari tab sesi: mode tempel/jalan di pane tersedia.
+    pub in_tab: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunState {
+    Waiting,
+    Connecting,
+    Running,
+    Done(Option<u32>),
+    Failed(String),
+}
+
+pub struct HostRun {
+    pub label: String,
+    target: HostTarget,
+    source: Source,
+    pub output: Arc<Mutex<Vec<u8>>>,
+    pub state: RunState,
+    started: Option<Instant>,
+    pub elapsed: Option<Duration>,
+}
+
+impl HostRun {
+    pub fn ok(&self) -> bool {
+        self.state == RunState::Done(Some(0))
+    }
+}
+
+pub struct SnippetRun {
+    pub name: String,
+    pub script: String,
+    pub hosts: Vec<HostRun>,
+    pub selected: usize,
+    /// Baris output yang digulir dari bawah (0 = paling bawah).
+    pub scroll: u16,
+}
+
+impl SnippetRun {
+    pub fn running(&self) -> bool {
+        self.hosts.iter().any(|h| {
+            matches!(
+                h.state,
+                RunState::Waiting | RunState::Connecting | RunState::Running
+            )
+        })
+    }
+
+    pub fn summary(&self) -> (usize, usize, usize) {
+        let ok = self.hosts.iter().filter(|h| h.ok()).count();
+        let failed = self
+            .hosts
+            .iter()
+            .filter(|h| {
+                matches!(h.state, RunState::Failed(_))
+                    || matches!(h.state, RunState::Done(c) if c != Some(0))
+            })
+            .count();
+        (ok, failed, self.hosts.len())
+    }
+}
+
+/// (indeks host, target, buffer output, script).
+type Job = (usize, HostTarget, Arc<Mutex<Vec<u8>>>, String);
+
+pub struct SnipEvent {
+    pub idx: usize,
+    pub state: RunState,
+    pub ctx: Option<PaneId>,
+}
+
+/// Host yang dianggap produksi: tag atau grup mengandung "prod".
+fn is_prod(e: &Entry) -> bool {
+    e.host
+        .tags
+        .iter()
+        .any(|t| t.to_lowercase().contains("prod"))
+        || e.group_label.to_lowercase().contains("prod")
+}
+
+fn key_of(src: &Source) -> String {
+    match src {
+        Source::Shelm(id) | Source::SshConfig(id) => id.clone(),
+    }
+}
+
+/// Buang escape sequence ANSI dan CR agar output enak dibaca.
+pub fn strip_ansi(bytes: &[u8]) -> String {
+    let s = String::from_utf8_lossy(bytes);
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        match c {
+            '\x1b' => match it.next() {
+                Some('[') => {
+                    for n in it.by_ref() {
+                        if ('@'..='~').contains(&n) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    while let Some(n) = it.next() {
+                        if n == '\x07' || (n == '\x1b' && it.next_if_eq(&'\\').is_some()) {
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            },
+            '\r' => {
+                if it.peek() != Some(&'\n') {
+                    // CR tunggal (progress bar): mulai ulang baris.
+                    if let Some(pos) = out.rfind('\n') {
+                        out.truncate(pos + 1);
+                    } else {
+                        out.clear();
+                    }
+                }
+            }
+            c if c.is_control() && c != '\n' && c != '\t' => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+impl App {
+    pub(crate) fn snippet_ids(&self, filter: &str) -> Vec<String> {
+        let q = filter.to_lowercase();
+        let mut ids: Vec<String> = self
+            .snippets
+            .snippets
+            .iter()
+            .filter(|(_, s)| {
+                q.trim().is_empty()
+                    || fuzzy_match(
+                        &q,
+                        &format!("{} {} {}", s.name, s.tags.join(" "), s.script).to_lowercase(),
+                    )
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        ids.sort_by_key(|id| self.snippets.snippets[id].name.to_lowercase());
+        ids
+    }
+
+    pub(crate) fn open_snippets(&mut self) {
+        let in_tab = self.live_session().is_some();
+        self.modal = Some(Modal::Snippets(SnipPanel {
+            filter: LineInput::default(),
+            filtering: false,
+            selected: 0,
+            form: None,
+            confirm_delete: None,
+            picker: None,
+            in_tab,
+        }));
+    }
+
+    fn host_names(&self, keys: &[String]) -> Vec<String> {
+        keys.iter()
+            .map(|k| {
+                self.list
+                    .entries
+                    .iter()
+                    .find(|e| key_of(&e.source) == *k)
+                    .map(|e| e.host.name.clone())
+                    .unwrap_or_else(|| k.clone())
+            })
+            .collect()
+    }
+
+    fn find_host_by_name(&self, n: &str) -> Option<String> {
+        let n = n.trim();
+        self.list
+            .entries
+            .iter()
+            .find(|e| {
+                e.host.name.eq_ignore_ascii_case(n) || key_of(&e.source).eq_ignore_ascii_case(n)
+            })
+            .map(|e| key_of(&e.source))
+    }
+
+    /// Entri host yang bisa dipilih untuk eksekusi (tanpa error konfigurasi).
+    pub(crate) fn pickable_hosts(&self) -> Vec<&Entry> {
+        self.list
+            .entries
+            .iter()
+            .filter(|e| e.error.is_none())
+            .collect()
+    }
+
+    pub(crate) fn snippets_key(&mut self, k: KeyEvent) {
+        let ids = match &self.modal {
+            Some(Modal::Snippets(p)) => self.snippet_ids(p.filter.text()),
+            _ => return,
+        };
+        let Some(Modal::Snippets(p)) = &mut self.modal else {
+            return;
+        };
+
+        if let Some(form) = &mut p.form {
+            match form.handle_key(&k) {
+                FormAction::Submit => self.save_snippet_form(),
+                FormAction::Cancel => p.form = None,
+                FormAction::None => {}
+            }
+            return;
+        }
+        if p.picker.is_some() {
+            self.picker_key(k);
+            return;
+        }
+        if let Some(sid) = p.confirm_delete.take() {
+            if matches!(k.code, KeyCode::Char('y') | KeyCode::Enter) {
+                let mut file = self.snippets.clone();
+                file.snippets.remove(&sid);
+                match file.save(&self.paths.snippets_file()) {
+                    Ok(()) => {
+                        self.snippets = file;
+                        self.flash("Snippet dihapus", false);
+                    }
+                    Err(e) => self.flash(format!("Gagal menyimpan: {e:#}"), true),
+                }
+            }
+            return;
+        }
+        if p.filtering {
+            match k.code {
+                KeyCode::Esc => {
+                    p.filter.clear();
+                    p.filtering = false;
+                }
+                KeyCode::Enter | KeyCode::Down => p.filtering = false,
+                _ => {
+                    p.filter.handle_key(&k);
+                    p.selected = 0;
+                }
+            }
+            return;
+        }
+
+        let len = ids.len();
+        let sel = ids.get(p.selected).cloned();
+        let in_tab = p.in_tab;
+        match k.code {
+            KeyCode::Esc | KeyCode::Char('q') => self.modal = None,
+            KeyCode::Char('/') => p.filtering = true,
+            KeyCode::Char('j') | KeyCode::Down if len > 0 => {
+                p.selected = (p.selected + 1).min(len - 1)
+            }
+            KeyCode::Char('k') | KeyCode::Up => p.selected = p.selected.saturating_sub(1),
+            KeyCode::Char('n') => {
+                p.form = Some(Form::snippet(&Snippet::default(), &[], FormMode::New))
+            }
+            KeyCode::Char('e') => {
+                if let Some(sid) = sel {
+                    let sn = self.snippets.snippets[&sid].clone();
+                    let names = self.host_names(&sn.hosts);
+                    if let Some(Modal::Snippets(p)) = &mut self.modal {
+                        p.form = Some(Form::snippet(&sn, &names, FormMode::Edit(sid)));
+                    }
+                }
+            }
+            KeyCode::Char('d') | KeyCode::Delete => p.confirm_delete = sel,
+            KeyCode::Char('p') if in_tab => {
+                if let Some(sid) = sel {
+                    self.run_in_panes(&sid, false, false);
+                }
+            }
+            KeyCode::Enter if in_tab => {
+                if let Some(sid) = sel {
+                    self.run_in_panes(&sid, true, false);
+                }
+            }
+            KeyCode::Char('a') if in_tab => {
+                if let Some(sid) = sel {
+                    self.run_in_panes(&sid, true, true);
+                }
+            }
+            KeyCode::Enter | KeyCode::Char('m') => {
+                if let Some(sid) = sel {
+                    self.open_picker(&sid);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Tempel (`execute = false`) atau jalankan snippet di pane aktif / semua pane tab.
+    fn run_in_panes(&mut self, sid: &str, execute: bool, all: bool) {
+        let Some(sn) = self.snippets.snippets.get(sid).cloned() else {
+            return;
+        };
+        let Some(tab) = self.active_tab() else { return };
+        let targets: Vec<_> = if all {
+            tab.panes.iter().filter_map(|p| p.session()).collect()
+        } else {
+            tab.focused()
+                .and_then(|p| p.session())
+                .into_iter()
+                .collect()
+        };
+        let n = targets.len();
+        for s in targets {
+            s.backend.scroll(0);
+            let bytes = if execute {
+                format!("{}\r", sn.as_typed()).into_bytes()
+            } else {
+                input::encode_paste(sn.script.trim_end_matches('\n'), &s.backend.input_mode())
+            };
+            s.send_input(bytes);
+        }
+        self.modal = None;
+        let what = match (execute, all) {
+            (false, _) => "ditempel".to_string(),
+            (true, false) => "dijalankan".to_string(),
+            (true, true) => format!("dijalankan di {n} pane"),
+        };
+        self.flash(format!("Snippet \"{}\" {what}", sn.name), false);
+    }
+
+    fn open_picker(&mut self, sid: &str) {
+        let Some(sn) = self.snippets.snippets.get(sid) else {
+            return;
+        };
+        let mut checked: BTreeSet<String> = sn.hosts.iter().cloned().collect();
+        if checked.is_empty() {
+            // Default: host terpilih di daftar, atau host pane aktif.
+            let current = match self.view {
+                View::Hosts => self.list.selected_entry().map(|e| key_of(&e.source)),
+                View::Tab(_) => self
+                    .active_tab()
+                    .and_then(|t| t.focused())
+                    .map(|p| key_of(&p.source)),
+            };
+            checked.extend(current);
+        }
+        if let Some(Modal::Snippets(p)) = &mut self.modal {
+            p.picker = Some(HostPicker {
+                sid: sid.to_string(),
+                selected: 0,
+                checked,
+                confirm_prod: None,
+            });
+        }
+    }
+
+    fn picker_key(&mut self, k: KeyEvent) {
+        let hosts: Vec<(String, bool)> = self
+            .pickable_hosts()
+            .iter()
+            .map(|e| (key_of(&e.source), is_prod(e)))
+            .collect();
+        let Some(Modal::Snippets(p)) = &mut self.modal else {
+            return;
+        };
+        let Some(pk) = &mut p.picker else { return };
+        if pk.confirm_prod.is_some() {
+            pk.confirm_prod = None;
+            if matches!(k.code, KeyCode::Char('y')) {
+                self.launch_picker();
+            }
+            return;
+        }
+        let len = hosts.len();
+        match k.code {
+            KeyCode::Esc => p.picker = None,
+            KeyCode::Char('j') | KeyCode::Down if len > 0 => {
+                pk.selected = (pk.selected + 1).min(len - 1)
+            }
+            KeyCode::Char('k') | KeyCode::Up => pk.selected = pk.selected.saturating_sub(1),
+            KeyCode::Char(' ') => {
+                if let Some((key, _)) = hosts.get(pk.selected) {
+                    if !pk.checked.remove(key) {
+                        pk.checked.insert(key.clone());
+                    }
+                    pk.selected = (pk.selected + 1).min(len.saturating_sub(1));
+                }
+            }
+            KeyCode::Char('a') => {
+                if pk.checked.len() == len {
+                    pk.checked.clear();
+                } else {
+                    pk.checked = hosts.iter().map(|(k, _)| k.clone()).collect();
+                }
+            }
+            KeyCode::Enter => {
+                let prod = hosts
+                    .iter()
+                    .filter(|(k, prod)| *prod && pk.checked.contains(k))
+                    .count();
+                if pk.checked.is_empty() {
+                } else if prod > 0 {
+                    pk.confirm_prod = Some(prod);
+                } else {
+                    self.launch_picker();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Jalankan snippet di host yang dicentang, di tab hasil baru.
+    fn launch_picker(&mut self) {
+        let Some(Modal::Snippets(p)) = &mut self.modal else {
+            return;
+        };
+        let Some(pk) = p.picker.take() else { return };
+        let Some(sn) = self.snippets.snippets.get(&pk.sid).cloned() else {
+            return;
+        };
+        self.modal = None;
+        let hosts: Vec<HostRun> = self
+            .list
+            .entries
+            .iter()
+            .filter(|e| e.error.is_none() && pk.checked.contains(&key_of(&e.source)))
+            .map(|e| HostRun {
+                label: e.host.name.clone(),
+                target: e.target.clone(),
+                source: e.source.clone(),
+                output: Arc::default(),
+                state: RunState::Waiting,
+                started: None,
+                elapsed: None,
+            })
+            .collect();
+        let run = SnippetRun {
+            name: sn.name.clone(),
+            script: sn.script.clone(),
+            hosts,
+            selected: 0,
+            scroll: 0,
+        };
+        let id = self.open_result_pane(run);
+        self.start_snippet_hosts(id, None);
+    }
+
+    /// Mulai eksekusi untuk host (semua, atau hanya indeks tertentu).
+    pub(crate) fn start_snippet_hosts(&mut self, pane: PaneId, only: Option<Vec<usize>>) {
+        let shared: Vec<Option<Arc<Connection>>>;
+        let jobs: Vec<Job>;
+        {
+            let Some(run) = self.snippet_run(pane) else {
+                return;
+            };
+            let idxs: Vec<usize> = only.unwrap_or_else(|| (0..run.hosts.len()).collect());
+            jobs = idxs
+                .iter()
+                .map(|&i| {
+                    let h = &run.hosts[i];
+                    (i, h.target.clone(), h.output.clone(), run.script.clone())
+                })
+                .collect();
+            let sources: Vec<Source> = idxs.iter().map(|&i| run.hosts[i].source.clone()).collect();
+            shared = sources.iter().map(|s| self.shared_conn_for(s)).collect();
+        }
+        if let Some(run) = self.snippet_run_mut(pane) {
+            for (i, ..) in &jobs {
+                let h = &mut run.hosts[*i];
+                h.state = RunState::Waiting;
+                h.output.lock().unwrap().clear();
+                h.elapsed = None;
+                h.started = None;
+            }
+        }
+        let sem = Arc::new(tokio::sync::Semaphore::new(PARALLEL));
+        for ((idx, target, out, script), conn) in jobs.into_iter().zip(shared) {
+            let ctx = self.next_id;
+            self.next_id += 1;
+            let prompter = self.prompter.with_context(ctx);
+            let known_hosts = self.paths.known_hosts();
+            let tx = self.tx.clone();
+            let sem = sem.clone();
+            tokio::spawn(async move {
+                let _permit = sem.acquire().await;
+                let send = |state: RunState, ctx: Option<PaneId>| {
+                    let tx = tx.clone();
+                    async move {
+                        let _ = tx
+                            .send(AppEvent::Snippet(pane, SnipEvent { idx, state, ctx }))
+                            .await;
+                    }
+                };
+                let conn = match conn {
+                    Some(c) => c,
+                    None => {
+                        send(RunState::Connecting, None).await;
+                        match shelm_ssh::connect(&target, known_hosts, prompter).await {
+                            Ok(c) => Arc::new(c),
+                            Err(e) => return send(RunState::Failed(format!("{e:#}")), None).await,
+                        }
+                    }
+                };
+                send(RunState::Running, Some(ctx)).await;
+                let state = match shelm_ssh::exec::exec(&conn, &script, out).await {
+                    Ok(status) => RunState::Done(status),
+                    Err(e) => RunState::Failed(format!("{e:#}")),
+                };
+                send(state, None).await;
+                if Arc::strong_count(&conn) == 1 {
+                    shelm_ssh::disconnect(&conn).await;
+                }
+            });
+        }
+    }
+
+    fn shared_conn_for(&self, src: &Source) -> Option<Arc<Connection>> {
+        self.tabs
+            .iter()
+            .flat_map(|t| &t.panes)
+            .filter(|p| &p.source == src)
+            .find_map(|p| p.state.conn().filter(|c| !c.is_closed()).cloned())
+    }
+
+    fn snippet_run(&self, id: PaneId) -> Option<&SnippetRun> {
+        let (ti, pi) = self.locate(id)?;
+        match &self.tabs[ti].panes[pi].state {
+            PaneState::Snippet(r) => Some(r),
+            _ => None,
+        }
+    }
+
+    fn snippet_run_mut(&mut self, id: PaneId) -> Option<&mut SnippetRun> {
+        match &mut self.pane_mut(id)?.state {
+            PaneState::Snippet(r) => Some(r),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn any_snippet_running(&self) -> bool {
+        self.tabs
+            .iter()
+            .flat_map(|t| &t.panes)
+            .any(|p| matches!(&p.state, PaneState::Snippet(r) if r.running()))
+    }
+
+    pub(crate) fn on_snippet_event(&mut self, pane: PaneId, ev: SnipEvent) {
+        let mut flash = None;
+        if let Some(run) = self.snippet_run_mut(pane)
+            && let Some(h) = run.hosts.get_mut(ev.idx)
+        {
+            if ev.state == RunState::Running {
+                h.started = Some(Instant::now());
+            }
+            if matches!(ev.state, RunState::Done(_) | RunState::Failed(_)) {
+                h.elapsed = h.started.map(|s| s.elapsed());
+            }
+            h.state = ev.state;
+            if !run.running() {
+                let (ok, failed, total) = run.summary();
+                flash = Some((
+                    format!(
+                        "Snippet \"{}\": {ok}/{total} sukses, {failed} gagal",
+                        run.name
+                    ),
+                    failed > 0,
+                ));
+            }
+        }
+        if let Some(ctx) = ev.ctx {
+            self.save_pending_for(ctx);
+        }
+        if let Some((m, e)) = flash {
+            self.flash(m, e);
+        }
+    }
+
+    pub(crate) fn snippet_pane_key(&mut self, pane: PaneId, k: KeyEvent) {
+        let mut rerun = None;
+        {
+            let Some(run) = self.snippet_run_mut(pane) else {
+                return;
+            };
+            let n = run.hosts.len();
+            match k.code {
+                KeyCode::Char('j') | KeyCode::Down if n > 0 => {
+                    run.selected = (run.selected + 1).min(n - 1);
+                    run.scroll = 0;
+                }
+                KeyCode::Char('k') | KeyCode::Up => {
+                    run.selected = run.selected.saturating_sub(1);
+                    run.scroll = 0;
+                }
+                KeyCode::PageUp => run.scroll = run.scroll.saturating_add(10),
+                KeyCode::PageDown => run.scroll = run.scroll.saturating_sub(10),
+                KeyCode::Char('g') => run.scroll = u16::MAX,
+                KeyCode::Char('G') => run.scroll = 0,
+                KeyCode::Char('R') if !run.running() => {
+                    let failed: Vec<usize> = (0..n).filter(|&i| !run.hosts[i].ok()).collect();
+                    if !failed.is_empty() {
+                        rerun = Some(failed);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(idxs) = rerun {
+            self.start_snippet_hosts(pane, Some(idxs));
+        }
+    }
+
+    fn save_snippet_form(&mut self) {
+        let built = {
+            let Some(Modal::Snippets(p)) = &self.modal else {
+                return;
+            };
+            let Some(form) = &p.form else { return };
+            form.build_snippet(|n| self.find_host_by_name(n))
+                .map(|s| (s, form.mode.clone()))
+        };
+        let Some(Modal::Snippets(p)) = &mut self.modal else {
+            return;
+        };
+        let (sn, mode) = match built {
+            Ok(x) => x,
+            Err(e) => {
+                if let Some(f) = &mut p.form {
+                    f.error = Some(e);
+                }
+                return;
+            }
+        };
+        let mut file = self.snippets.clone();
+        let sid = match &mode {
+            FormMode::Edit(id) => id.clone(),
+            _ => file.new_id(&sn.name),
+        };
+        file.snippets.insert(sid.clone(), sn);
+        if let Err(e) = file.save(&self.paths.snippets_file()) {
+            if let Some(f) = &mut p.form {
+                f.error = Some(format!("Gagal menyimpan: {e:#}"));
+            }
+            return;
+        }
+        p.form = None;
+        p.filter.clear();
+        self.snippets = file;
+        if let Some(pos) = self.snippet_ids("").iter().position(|i| i == &sid)
+            && let Some(Modal::Snippets(p)) = &mut self.modal
+        {
+            p.selected = pos;
+        }
+        self.flash("Snippet tersimpan", false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strip_ansi_sequences() {
+        assert_eq!(strip_ansi(b"\x1b[1;31mERR\x1b[0m ok\r\n"), "ERR ok\n");
+        assert_eq!(strip_ansi(b"\x1b]0;title\x07x"), "x");
+        assert_eq!(strip_ansi(b"10%\r50%\r100%\ndone"), "100%\ndone");
+        assert_eq!(strip_ansi(b"a\tb\x08c"), "a\tbc");
+    }
+}

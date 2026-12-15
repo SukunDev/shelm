@@ -6,6 +6,7 @@ pub mod hosts;
 pub mod identities;
 pub mod paths;
 pub mod persist;
+pub mod snippets;
 pub mod ssh_config;
 pub mod vault;
 
@@ -13,12 +14,13 @@ pub use forwards::{Forward, ForwardKind, ForwardsFile};
 pub use hosts::{Defaults, Group, Host, HostsFile};
 pub use identities::{IdentitiesFile, Identity};
 pub use paths::Paths;
+pub use snippets::{Snippet, SnippetsFile};
 pub use vault::Vault;
 
 use std::path::PathBuf;
 
 /// Target koneksi SSH hasil resolusi pewarisan.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HostTarget {
     pub host: String,
     pub port: u16,

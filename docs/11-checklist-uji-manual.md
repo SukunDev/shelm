@@ -1,0 +1,68 @@
+# Checklist Uji Manual (MVP)
+
+> Untuk diisi user saat menguji di VPS sungguhan. Semua yang di bawah ini sudah lulus pengujian otomatis terhadap container Docker lokal. Yang belum bisa diuji otomatis adalah **tampilan**, **rasa**, dan **kondisi jaringan nyata**.
+>
+> Tandai `[x]` bila oke. Tulis temuan di bagian paling bawah.
+
+## Persiapan
+- [ ] `cargo install --path .` berhasil, lalu `shelm` terbuka
+- [ ] 8 host dari `~/.ssh/config` muncul, dan remote Git tersembunyi
+
+## Terminal (M0)
+- [ ] `htop`: tombol F, klik header kolom dengan mouse
+- [ ] `vim`: insert, panah, `:set mouse=a` klik, `:set termguicolors` dengan colorscheme
+- [ ] `tmux` di server: split, status bar, mouse. Di tmux, prefix shelm `^a` bisa bentrok bila prefix tmux juga `C-a`
+- [ ] `less` / `man`: scroll dengan roda mouse
+- [ ] Gradien true color: `awk 'BEGIN{for(i=0;i<77;i++){printf "\033[48;2;%d;%d;%dm \033[0m",255-i*3,i*3,128};print ""}'`
+- [ ] Emoji dan teks CJK sejajar: `printf '你好|\n👍🏽|\n🇮🇩|\n'`
+- [ ] Resize jendela terminal saat vim atau htop berjalan
+- [ ] Latensi mengetik terasa normal di VPS jauh
+- [ ] Output deras (`cat` file besar / `yes | head -1000000`) tidak membuat UI macet, dan `Ctrl+C` cepat
+
+## Host manager & keamanan (M1)
+- [ ] Tambah, edit, dan hapus host. Impor host dari ssh config dengan `e`
+- [ ] Grup dan identitas (`m`, `i`): host mewarisi user dan key
+- [ ] Prompt fingerprint muncul sekali, lalu tidak lagi
+- [ ] Login dengan password, lalu simpan ke vault, lalu connect ulang tanpa ditanya password
+- [ ] Vault: `L` mengunci, connect ulang meminta master password
+- [ ] Login dengan ssh-agent
+- [ ] Komentar di `hosts.toml` tetap ada setelah mengedit dari aplikasi
+
+## Multi-sesi (M2)
+- [ ] Jump host / ProxyJump ke server di jaringan privat
+- [ ] Split `^a |` dan `^a -`, pindah pane, zoom, tutup pane
+- [ ] Broadcast `^a b` ke beberapa server
+- [ ] Copy mode `^a [`, lalu `y`: teks masuk ke clipboard komputer
+- [ ] Copy dari vim atau tmux di server (OSC 52) masuk ke clipboard komputer
+- [ ] Klik mouse untuk memindah fokus pane
+- [ ] Koneksi putus (matikan wifi sebentar), lalu tekan `r` untuk sambung ulang
+
+## SFTP (M3)
+- [ ] Upload dan download file besar lewat internet: kecepatan wajar, progress bergerak
+- [ ] Upload folder berisi banyak file kecil
+- [ ] Rename, mkdir, hapus, dan konfirmasi timpa
+- [ ] `^a s` di samping terminal
+
+## Port forwarding (M4)
+- [ ] L: akses database atau panel admin di server lewat `localhost`
+- [ ] D: browser diarahkan ke SOCKS5 `127.0.0.1:PORT` dan bisa membuka web
+- [ ] R: dev server lokal diakses dari server
+- [ ] Auto-start berjalan saat shelm dibuka
+
+## Snippets (M5)
+- [ ] Buat snippet, lalu jalankan di pane, tempel, dan jalankan di semua pane
+- [ ] Jalankan di banyak VPS sekaligus. Hasil per host dan exit code benar
+- [ ] Host bertag prod meminta konfirmasi
+
+---
+
+## Temuan / permintaan perbaikan
+> Tulis di sini: apa yang terjadi, apa yang diharapkan, dan langkah untuk mereproduksi.
+
+1.
+2.
+3.
+
+## Ide tambahan
+1.
+2.

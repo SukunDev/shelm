@@ -11,7 +11,9 @@ use futures::StreamExt;
 use ratatui::DefaultTerminal;
 use ratatui::layout::Rect;
 use shelm_core::ssh_config::{self, SshConfigHost};
-use shelm_core::{ForwardsFile, HostsFile, IdentitiesFile, Paths, Vault, expand_tilde};
+use shelm_core::{
+    ForwardsFile, HostsFile, IdentitiesFile, Paths, SnippetsFile, Vault, expand_tilde,
+};
 use shelm_ssh::{Prompt, PromptReply, PromptRequest, Prompter};
 use shelm_term::TermEvent;
 use shelm_term::input::{self, MouseAction};
@@ -26,6 +28,7 @@ use crate::layout::PaneId;
 use crate::manage::{ManageKind, Manager};
 use crate::prefix::{KeyOutcome, Prefix};
 use crate::session::AppEvent;
+use crate::snip_ui::SnipPanel;
 use crate::tabs::{PaneState, Tab};
 use crate::textinput::LineInput;
 use crate::vault_ui::{PendingSecret, PromptStage, VaultModal};
@@ -66,6 +69,7 @@ pub enum Modal {
     Help,
     Vault(VaultModal),
     Forwards(FwdPanel),
+    Snippets(SnipPanel),
 }
 
 pub struct Flash {
@@ -79,6 +83,7 @@ pub struct App {
     pub(crate) file: HostsFile,
     pub(crate) ids: IdentitiesFile,
     pub(crate) forwards: ForwardsFile,
+    pub(crate) snippets: SnippetsFile,
     /// Status forward yang sedang/pernah dijalankan (per id rule).
     pub(crate) fwd_rt: HashMap<String, FwdRuntime>,
     ssh_hosts: Vec<SshConfigHost>,
@@ -122,6 +127,7 @@ impl App {
         let vault = Vault::open(&paths.vault_file())?;
         let ids = IdentitiesFile::load(&paths.identities_file())?;
         let forwards = ForwardsFile::load(&paths.forwards_file())?;
+        let snippets = SnippetsFile::load(&paths.snippets_file())?;
         let (git_remotes, ssh_hosts): (Vec<_>, Vec<_>) =
             ssh_config::load(&expand_tilde("~/.ssh/config"))
                 .into_iter()
@@ -133,6 +139,7 @@ impl App {
             file,
             ids,
             forwards,
+            snippets,
             fwd_rt: HashMap::new(),
             ssh_hosts,
             list: HostList::default(),
@@ -207,7 +214,7 @@ impl App {
                     self.on_prompt_request(req);
                     self.schedule();
                 }
-                _ = transfer_tick.tick(), if self.any_transfer_running() => {
+                _ = transfer_tick.tick(), if self.any_transfer_running() || self.any_snippet_running() => {
                     if self.active_tab().is_some() {
                         self.schedule();
                     }
@@ -288,6 +295,10 @@ impl App {
             }
             AppEvent::Sftp(id, ev) => {
                 self.on_sftp_event(id, ev);
+                self.schedule();
+            }
+            AppEvent::Snippet(id, ev) => {
+                self.on_snippet_event(id, ev);
                 self.schedule();
             }
             AppEvent::Forward(fid, res) => {
@@ -398,6 +409,15 @@ impl App {
         } else if let Some(Modal::Forwards(FwdPanel { form: Some(f), .. })) = &mut self.modal {
             let focus = f.focus;
             insert(&mut f.fields[focus]);
+        } else if let Some(Modal::Snippets(p)) = &mut self.modal {
+            match &mut p.form {
+                Some(f) => {
+                    let focus = f.focus;
+                    insert(&mut f.fields[focus]);
+                }
+                None if p.filtering => insert(&mut p.filter),
+                None => {}
+            }
         } else if let Some(Modal::Vault(m)) = &mut self.modal {
             let field = if m.focus == 0 {
                 &mut m.master
@@ -479,6 +499,7 @@ impl App {
             Some(Modal::Vault(_)) => self.vault_modal_key(k),
             Some(Modal::Manager(_)) => self.manager_key(k),
             Some(Modal::Forwards(_)) => self.forwards_key(k),
+            Some(Modal::Snippets(_)) => self.snippets_key(k),
             None => {}
         }
     }
@@ -533,6 +554,7 @@ impl App {
             }
             KeyCode::Char('i') => self.open_manager(ManageKind::Identities),
             KeyCode::Char('f') => self.open_forwards(),
+            KeyCode::Char('x') => self.open_snippets(),
             KeyCode::Char('m') => self.open_manager(ManageKind::Groups),
             KeyCode::Char('e') => self.edit_selected(),
             KeyCode::Char('d') | KeyCode::Delete => self.confirm_delete(),
@@ -573,6 +595,7 @@ impl App {
             KeyOutcome::CopyMode => self.enter_copy_mode(),
             KeyOutcome::Sftp => self.sftp_beside(),
             KeyOutcome::Forwards => self.open_forwards(),
+            KeyOutcome::Snippets => self.open_snippets(),
             KeyOutcome::Help => self.modal = Some(Modal::Help),
             KeyOutcome::ScrollPageUp | KeyOutcome::ScrollPageDown => {
                 if let Some(s) = self.live_session() {
@@ -616,6 +639,7 @@ impl App {
                 }
             }
             PaneState::Sftp(_) => self.sftp_key(id, k),
+            PaneState::Snippet(_) => self.snippet_pane_key(id, k),
             PaneState::Ended(_) => match k.code {
                 KeyCode::Char('r') => self.reconnect(id),
                 KeyCode::Char('x') | KeyCode::Enter => self.close_pane(i, id),

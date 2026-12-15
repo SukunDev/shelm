@@ -31,6 +31,8 @@ pub enum AppEvent {
     SftpReady(PaneId, Box<crate::sftp_ui::SftpReady>),
     /// Hasil operasi async SFTP (daftar isi, mkdir, transfer, ...).
     Sftp(PaneId, crate::sftp_ui::SftpEvent),
+    /// Perubahan status eksekusi snippet di satu host.
+    Snippet(PaneId, crate::snip_ui::SnipEvent),
     /// Hasil memulai port forward (id rule).
     Forward(String, Box<crate::fwd_ui::FwdResult>),
     /// Hasil derivasi kunci vault (dijalankan di thread terpisah).

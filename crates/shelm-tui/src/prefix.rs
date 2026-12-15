@@ -29,6 +29,8 @@ pub enum KeyOutcome {
     Sftp,
     /// Panel port forwarding.
     Forwards,
+    /// Palette snippet.
+    Snippets,
     Help,
     ScrollPageUp,
     ScrollPageDown,
@@ -85,6 +87,7 @@ impl Prefix {
             KeyCode::Char('[') => KeyOutcome::CopyMode,
             KeyCode::Char('s') => KeyOutcome::Sftp,
             KeyCode::Char('f') => KeyOutcome::Forwards,
+            KeyCode::Char('e') => KeyOutcome::Snippets,
             KeyCode::Char('?') => KeyOutcome::Help,
             KeyCode::PageUp => KeyOutcome::ScrollPageUp,
             KeyCode::Char(']') | KeyCode::PageDown => KeyOutcome::ScrollPageDown,

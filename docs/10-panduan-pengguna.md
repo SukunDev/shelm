@@ -1,0 +1,104 @@
+# Panduan Pengguna shelm
+
+**shelm** adalah SSH workspace untuk terminal: host manager, terminal multi-tab dan split, SFTP, port forwarding, dan snippet dalam satu aplikasi TUI.
+
+## Instalasi
+```bash
+cd ~/Documents/theme/termius-rust
+cargo install --path .        # binary: ~/.cargo/bin/shelm
+shelm                         # langsung membuka daftar host
+```
+Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Terminal yang mendukung true color dan OSC 52 (clipboard) disarankan, misalnya kitty, Alacritty, WezTerm, foot, Konsole, atau GNOME Terminal versi baru.
+
+## Lokasi file
+| File | Isi |
+|---|---|
+| `~/.config/shelm/hosts.toml` | defaults, grup, host |
+| `~/.config/shelm/identities.toml` | identitas (user + key) |
+| `~/.config/shelm/forwards.toml` | rule port forwarding |
+| `~/.config/shelm/snippets.toml` | snippet |
+| `~/.local/share/shelm/vault.shelm` | **rahasia terenkripsi** (password, passphrase) |
+| `~/.local/share/shelm/known_hosts` | host key yang diterima lewat shelm |
+| `~/.local/state/shelm/shelm.log` | log debug. Atur levelnya dengan `SHELM_LOG=debug shelm` |
+
+- Semua file TOML boleh diedit manual. Komentarmu tetap utuh walau ada perubahan dari aplikasi.
+- `~/.ssh/config` dan `~/.ssh/known_hosts` hanya **dibaca**, tidak pernah diubah. Remote Git (GitHub, GitLab, dan sejenisnya) disembunyikan dari daftar.
+
+## Daftar host
+| Tombol | Aksi |
+|---|---|
+| `Enter` | connect di tab baru |
+| `v` | connect sebagai split di tab terakhir |
+| `s` | SFTP ke host terpilih |
+| `f` | port forwarding |
+| `x` | snippet |
+| `/` | cari (nama, alamat, user, grup, tag) |
+| `n` `e` `d` | host baru / edit (host dari ssh config akan diimpor) / hapus |
+| `i` `m` | kelola identitas / grup |
+| `L` | kunci / buka / buat vault |
+| `j k g G ↑ ↓` | navigasi |
+| `1-9` `Tab` | buka tab sesi |
+| `?` | bantuan |
+| `q` | keluar |
+
+## Di dalam sesi: prefix `Ctrl+a`
+| Tombol | Aksi |
+|---|---|
+| `^a w` / `^a 0` | daftar host (sesi tetap hidup) |
+| `^a 1-9`, `^a n` / `^a p` | pindah tab |
+| `^a \|` / `^a -` | split kiri-kanan / atas-bawah (koneksi sama, tanpa login ulang) |
+| `^a h j k l` / panah | pindah pane |
+| `^a z` | zoom pane |
+| `^a b` | broadcast ketikan ke semua pane di tab |
+| `^a [` | copy mode: `hjkl`, `v`/`V` pilih, `y` salin ke clipboard |
+| `^a s` | SFTP di samping pane |
+| `^a f` | port forwarding |
+| `^a e` | snippet |
+| `^a PgUp` / `^a PgDn` | scroll history |
+| `^a x` / `^a &` | tutup pane / tutup tab |
+| `^a ^a` | kirim `Ctrl+a` ke server |
+| `^a ?` | bantuan |
+| `^a q` | keluar |
+
+Pane yang sesinya berakhir menampilkan pilihan: `r` sambung ulang, `x` tutup, `Esc` ke daftar host.
+
+## Login & keamanan
+- Urutan login: **key file → ssh-agent → password**. Key dan user bisa diwariskan dari identitas, grup, atau `[defaults]`.
+- Host baru menampilkan fingerprint lebih dulu: `y` untuk percaya dan menyimpan, `o` hanya untuk sekali ini, `n` untuk menolak. Bila host key **berubah**, koneksi ditolak (peringatan MITM).
+- Password dan passphrase bisa disimpan ke **vault**. Centangnya ada di prompt (`Tab`), dan penyimpanan terjadi setelah login berhasil.
+  - Master password diminta satu kali, hanya saat dibutuhkan.
+  - Vault terkunci otomatis setelah 15 menit tidak dipakai.
+  - **Master password tidak bisa dipulihkan bila lupa.**
+- **Jump host:** isi field "Jump host" di host atau grup, atau pakai `ProxyJump` di ssh config.
+
+## SFTP
+`Tab` pindah panel · `Enter`/`⌫` masuk atau naik · `Space` tandai · `c` salin ke panel seberang · `r` rename · `m` mkdir · `D` hapus · `/` filter · `.` file tersembunyi · `C` batalkan transfer.
+
+## Port forwarding
+Jenis **L** (lokal ke server), **R** (server ke lokal), dan **D** (SOCKS5). `Enter` start/stop, `a` auto-start saat shelm dibuka. Forward aktif ditampilkan sebagai `⇄ N forward` di tab bar.
+
+## Snippet
+`Enter` jalankan di pane · `p` tempel · `a` semua pane · `m` banyak host (paralel, host PROD meminta konfirmasi) · `R` di tab hasil untuk menjalankan ulang yang gagal.
+
+## Contoh `hosts.toml`
+```toml
+[defaults]
+identity = "personal"
+
+[groups.production]
+name = "Production"
+jump = "bastion"
+tags = ["prod"]
+
+[hosts.bastion]
+name = "Bastion"
+address = "bastion.example.com"
+group = "production"
+jump = "-"            # bastion tidak lewat dirinya sendiri
+
+[hosts.web-prod]
+name = "Web Prod"
+address = "10.0.1.10"
+group = "production"
+startup = "cd /var/www/app"
+```

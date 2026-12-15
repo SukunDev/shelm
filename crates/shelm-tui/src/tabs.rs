@@ -13,6 +13,7 @@ use crate::hostlist::{Entry, Source};
 use crate::layout::{Dir, Node, PaneId, SplitDir, neighbor};
 use crate::session::{AppEvent, Connected, SessionHandle, spawn_session};
 use crate::sftp_ui::{SftpReady, SftpView};
+use crate::snip_ui::SnippetRun;
 
 pub enum PaneState {
     Connecting,
@@ -22,6 +23,8 @@ pub enum PaneState {
     },
     /// Browser SFTP dua panel.
     Sftp(Box<SftpView>),
+    /// Hasil snippet di banyak host.
+    Snippet(Box<SnippetRun>),
     Ended(String),
 }
 
@@ -36,7 +39,10 @@ impl PaneState {
     }
 
     pub fn is_live(&self) -> bool {
-        matches!(self, PaneState::Live { .. } | PaneState::Sftp(_))
+        matches!(
+            self,
+            PaneState::Live { .. } | PaneState::Sftp(_) | PaneState::Snippet(_)
+        )
     }
 }
 
@@ -44,6 +50,7 @@ impl PaneState {
 pub enum PaneKind {
     Terminal,
     Sftp,
+    Snippet,
 }
 
 pub struct Pane {
@@ -74,6 +81,7 @@ impl Pane {
         match self.kind {
             PaneKind::Terminal => self.name.clone(),
             PaneKind::Sftp => format!("SFTP {}", self.name),
+            PaneKind::Snippet => self.name.clone(),
         }
     }
 
@@ -242,6 +250,24 @@ impl App {
     /// Buka SFTP ke host `entry` di tab baru.
     pub(crate) fn sftp_in_new_tab(&mut self, entry: &Entry) {
         self.open_in_new_tab(entry, PaneKind::Sftp);
+    }
+
+    /// Tab baru berisi pane hasil snippet.
+    pub(crate) fn open_result_pane(&mut self, run: SnippetRun) -> PaneId {
+        let id = self.new_pane_id();
+        let pane = Pane {
+            id,
+            name: format!("▶ {}", run.name),
+            source: Source::Shelm(String::new()),
+            target: HostTarget::default(),
+            state: PaneState::Snippet(Box::new(run)),
+            title: None,
+            kind: PaneKind::Snippet,
+        };
+        self.tabs.push(Tab::new(pane));
+        self.view = View::Tab(self.tabs.len() - 1);
+        self.last_tab = self.tabs.len() - 1;
+        id
     }
 
     fn open_in_new_tab(&mut self, entry: &Entry, kind: PaneKind) {
@@ -433,7 +459,12 @@ impl App {
         self.tabs
             .iter()
             .flat_map(|t| &t.panes)
-            .filter(|p| !matches!(p.state, PaneState::Ended(_)))
+            .filter(|p| {
+                matches!(
+                    p.state,
+                    PaneState::Connecting | PaneState::Live { .. } | PaneState::Sftp(_)
+                )
+            })
             .count()
     }
 
@@ -579,6 +610,9 @@ async fn open_pane(
             }
             Err(e) => AppEvent::ConnectFailed(id, format!("gagal membuka SFTP: {e:#}")),
         },
+        PaneKind::Snippet => {
+            AppEvent::ConnectFailed(id, "pane hasil snippet tidak membuka koneksi".into())
+        }
     }
 }
 

@@ -1,7 +1,7 @@
 //! Form generik + builder untuk host, grup, dan identity.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use shelm_core::{Forward, ForwardKind, Group, Host, HostsFile, IdentitiesFile, Identity};
+use shelm_core::{Forward, ForwardKind, Group, Host, HostsFile, IdentitiesFile, Identity, Snippet};
 
 use crate::textinput::LineInput;
 
@@ -19,6 +19,7 @@ pub enum FormKind {
     Group,
     Identity,
     Forward,
+    Snippet,
 }
 
 pub enum FormAction {
@@ -89,6 +90,13 @@ const FORWARD_HINTS: &[&str] = &[
     "host:port tujuan, mis. 10.0.0.5:5432 (kosong untuk D)",
     "y / n",
 ];
+const SNIPPET_LABELS: &[&str] = &["Nama", "Tag", "Script", "Host default"];
+const SNIPPET_HINTS: &[&str] = &[
+    "mis. Cek disk",
+    "pisahkan dengan koma",
+    "perintah; pakai \\n untuk baris baru",
+    "nama host, pisahkan koma (untuk jalan di banyak host)",
+];
 const IDENTITY_LABELS: &[&str] = &["Nama", "User", "Key file"];
 const IDENTITY_HINTS: &[&str] = &[
     "mis. Deploy",
@@ -127,6 +135,7 @@ impl Form {
             FormKind::Group => (GROUP_LABELS, GROUP_HINTS),
             FormKind::Identity => (IDENTITY_LABELS, IDENTITY_HINTS),
             FormKind::Forward => (FORWARD_LABELS, FORWARD_HINTS),
+            FormKind::Snippet => (SNIPPET_LABELS, SNIPPET_HINTS),
         };
         debug_assert_eq!(values.len(), labels.len());
         Self {
@@ -252,6 +261,74 @@ impl Form {
         Ok(f)
     }
 
+    /// `host_names` = nama tampilan host default.
+    pub fn snippet(sn: &Snippet, host_names: &[String], mode: FormMode) -> Self {
+        let script = sn
+            .script
+            .trim_end_matches('\n')
+            .replace('\\', "\\\\")
+            .replace('\n', "\\n");
+        Self::new(
+            FormKind::Snippet,
+            mode,
+            vec![
+                sn.name.clone(),
+                sn.tags.join(", "),
+                script,
+                host_names.join(", "),
+            ],
+        )
+    }
+
+    /// Validasi form snippet. `find_host` memetakan nama ke kunci host.
+    pub fn build_snippet(
+        &self,
+        find_host: impl Fn(&str) -> Option<String>,
+    ) -> Result<Snippet, String> {
+        let name = self.val(0).ok_or("Nama wajib diisi")?;
+        let raw = self.val(2).ok_or("Script wajib diisi")?;
+        // Kebalikan dari escape di `snippet()`: \n → baris baru, \\ → \.
+        let mut script = String::new();
+        let mut chars = raw.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '\\' {
+                match chars.peek() {
+                    Some('n') => {
+                        chars.next();
+                        script.push('\n');
+                        continue;
+                    }
+                    Some('\\') => {
+                        chars.next();
+                        script.push('\\');
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            script.push(c);
+        }
+        let split = |i: usize| -> Vec<String> {
+            self.fields[i]
+                .text()
+                .split(',')
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty())
+                .collect()
+        };
+        let mut hosts = Vec::new();
+        for h in split(3) {
+            hosts.push(find_host(&h).ok_or_else(|| format!("Host \"{h}\" tidak ada di daftar"))?);
+        }
+        script.push('\n');
+        Ok(Snippet {
+            name,
+            tags: split(1),
+            script,
+            hosts,
+        })
+    }
+
     pub fn title(&self) -> &'static str {
         match (self.kind, &self.mode) {
             (FormKind::Host, FormMode::New) => " Host baru ",
@@ -263,6 +340,8 @@ impl Form {
             (FormKind::Identity, _) => " Identitas baru ",
             (FormKind::Forward, FormMode::Edit(_)) => " Edit port forward ",
             (FormKind::Forward, _) => " Port forward baru ",
+            (FormKind::Snippet, FormMode::Edit(_)) => " Edit snippet ",
+            (FormKind::Snippet, _) => " Snippet baru ",
         }
     }
 
@@ -558,6 +637,31 @@ mod tests {
         set(&mut form, 1, "R");
         set(&mut form, 2, "nope");
         assert!(form.build_forward(find).unwrap_err().contains("tidak ada"));
+    }
+
+    #[test]
+    fn snippet_form_roundtrip() {
+        let sn = Snippet {
+            name: "Up".into(),
+            script: "apt update\napt -y upgrade\necho a\\b\n".into(),
+            ..Default::default()
+        };
+        let form = Form::snippet(&sn, &[], FormMode::New);
+        assert_eq!(
+            form.fields[2].text(),
+            "apt update\\napt -y upgrade\\necho a\\\\b"
+        );
+        let back = form.build_snippet(|_| None).unwrap();
+        assert_eq!(back.script, sn.script);
+        let mut f2 = Form::snippet(&Snippet::default(), &[], FormMode::New);
+        set(&mut f2, 0, "x");
+        set(&mut f2, 2, "ls");
+        set(&mut f2, 3, "web, db");
+        assert!(
+            f2.build_snippet(|n| (n == "web").then(|| "web".into()))
+                .unwrap_err()
+                .contains("db")
+        );
     }
 
     #[test]
