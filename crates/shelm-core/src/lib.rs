@@ -1,5 +1,6 @@
 //! Core model shelm: lokasi file, daftar host (`hosts.toml`) dengan pewarisan
-//! setting dari group, dan pembaca `~/.ssh/config` (read-only).
+//! setting dari group, identitas, keychain, vault, forward, snippet, dan
+//! parser `~/.ssh/config` untuk impor eksplisit.
 
 pub mod forwards;
 pub mod hosts;

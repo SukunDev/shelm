@@ -90,7 +90,7 @@ impl App {
             .unwrap_or_else(|| key.to_string())
     }
 
-    /// Cari host dari nama/id/alias yang diketik user.
+    /// Cari host dari nama atau id yang diketik user.
     fn find_host_key(&self, name: &str) -> Option<String> {
         let n = name.trim();
         self.list

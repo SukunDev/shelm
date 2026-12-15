@@ -29,7 +29,7 @@ impl Paths {
         self.config_dir.join("hosts.toml")
     }
 
-    /// known_hosts milik shelm (OpenSSH `~/.ssh/known_hosts` hanya dibaca).
+    /// known_hosts milik shelm. `~/.ssh/known_hosts` tidak dibaca.
     pub fn known_hosts(&self) -> PathBuf {
         self.data_dir.join("known_hosts")
     }

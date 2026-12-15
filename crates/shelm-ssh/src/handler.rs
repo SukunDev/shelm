@@ -7,8 +7,9 @@ use tracing::{info, warn};
 use crate::forward::RemoteRegistry;
 use crate::prompt::{Prompt, PromptReply, Prompter};
 
-/// Handler russh: memverifikasi host key terhadap known_hosts OpenSSH
-/// (read-only) dan known_hosts milik shelm.
+/// Handler russh: memverifikasi host key hanya terhadap known_hosts milik
+/// shelm (terisolasi dari `~/.ssh/known_hosts`), dan menerima channel remote
+/// forward.
 pub struct ClientHandler {
     host: String,
     port: u16,

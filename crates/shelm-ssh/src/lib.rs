@@ -68,7 +68,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// (fingerprint, passphrase, password) lewat `prompter`.
 ///
 /// `known_hosts` = file milik shelm (dibaca + ditulis). `~/.ssh/known_hosts`
-/// juga dibaca, tetapi tidak pernah diubah.
+/// tidak dipakai sama sekali.
 pub async fn connect(
     target: &HostTarget,
     known_hosts: PathBuf,

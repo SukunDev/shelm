@@ -1,5 +1,6 @@
-//! Pembaca `~/.ssh/config` sederhana (read-only). Didukung: Host, HostName,
-//! User, Port, IdentityFile, ProxyJump. Pola wildcard dipakai sebagai default.
+//! Pembaca `~/.ssh/config` sederhana, hanya dipakai saat impor (`I`); shelm
+//! tidak membacanya otomatis. Didukung: Host, HostName, User, Port,
+//! IdentityFile, ProxyJump. Pola wildcard dipakai sebagai default.
 
 use std::path::Path;
 

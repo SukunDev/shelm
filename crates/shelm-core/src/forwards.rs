@@ -44,7 +44,7 @@ impl ForwardKind {
 pub struct Forward {
     pub name: String,
     pub kind: ForwardKind,
-    /// Host SSH yang dipakai (id host shelm atau alias ~/.ssh/config).
+    /// Host SSH yang dipakai (id host shelm).
     pub host: String,
     /// `alamat:port` yang dibuka (lokal untuk L/D, di server untuk R).
     pub bind: String,

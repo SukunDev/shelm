@@ -16,7 +16,7 @@ pub struct Snippet {
     pub tags: Vec<String>,
     /// Script shell; boleh beberapa baris.
     pub script: String,
-    /// Target default untuk "jalankan di banyak host" (id host / alias ssh config).
+    /// Target default untuk "jalankan di banyak host" (id host shelm).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hosts: Vec<String>,
 }
