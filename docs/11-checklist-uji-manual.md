@@ -52,6 +52,9 @@
 - [ ] Upload dan download file besar lewat internet: kecepatan wajar, progress bergerak
 - [ ] Upload folder berisi banyak file kecil
 - [ ] Rename, mkdir, hapus, dan konfirmasi timpa
+- [ ] Folder berisi banyak file: baris transfer menampilkan `nama +3` (paralel) (M9)
+- [ ] Batalkan download besar (`C`), lalu `c` → `l`: transfer melanjutkan, file utuh (M9)
+- [ ] `p` → `600` pada file remote, lalu `ls -l` di server (M9)
 - [ ] `^a s` di samping terminal
 
 ## Port forwarding (M4)

@@ -96,7 +96,9 @@ Bila **koneksi SSH putus**, pane tidak langsung berakhir. Muncul hitungan mundur
 - **Jump host:** isi field "Jump host" di host atau grup, atau pakai `ProxyJump` di ssh config.
 
 ## SFTP
-`Tab` pindah panel · `Enter`/`⌫` masuk atau naik · `Space` tandai · `c` salin ke panel seberang · `r` rename · `m` mkdir · `D` hapus · `/` filter · `.` file tersembunyi · `C` batalkan transfer.
+`Tab` pindah panel · `Enter`/`⌫` masuk atau naik · `Space` tandai · `c` salin ke panel seberang · `r` rename · `m` mkdir · `D` hapus · `p` chmod · `/` filter · `.` file tersembunyi · `C` batalkan transfer.
+
+Transfer menyalin hingga 4 file bersamaan. Bila nama file sudah ada di tujuan, pilih `t` untuk menimpa atau `l` untuk melanjutkan transfer yang sempat terputus atau dibatalkan.
 
 ## Port forwarding
 Jenis **L** (lokal ke server), **R** (server ke lokal), dan **D** (SOCKS5). `Enter` start/stop, `a` auto-start saat shelm dibuka. Forward aktif ditampilkan sebagai `⇄ N forward` di tab bar.

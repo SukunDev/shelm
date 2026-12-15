@@ -1330,20 +1330,24 @@ impl App {
                     let w = 20usize;
                     let fill = (pct as usize * w / 100).min(w);
                     let secs = t.started.elapsed().as_secs_f64().max(0.1);
-                    let speed = human_size((done as f64 / secs) as u64);
-                    let cur = t
-                        .progress
-                        .current
-                        .lock()
-                        .map(|c| c.clone())
-                        .unwrap_or_default();
+                    let moved =
+                        done.saturating_sub(t.progress.skipped_bytes.load(Ordering::Relaxed));
+                    let speed = human_size((moved as f64 / secs) as u64);
+                    let active = t.progress.active_files();
+                    let cur = match active.len() {
+                        0 => String::new(),
+                        1 => active[0].clone(),
+                        n => format!("{} +{}", active[0], n - 1),
+                    };
                     spans.push(Span::styled(
                         "█".repeat(fill),
                         Style::new().fg(Color::Green),
                     ));
                     spans.push(Span::styled("░".repeat(w - fill), DIM));
                     spans.push(Span::raw(format!(" {pct:>3}%  {speed}/s  ")));
-                    spans.push(Span::styled(cur, DIM));
+                    if !cur.is_empty() {
+                        spans.push(Span::styled(format!("{cur} · "), DIM));
+                    }
                 }
                 TransferState::Done => {
                     let files = t.progress.done_files.load(Ordering::Relaxed);
@@ -1366,10 +1370,12 @@ impl App {
         let line = match &v.input {
             Some(SftpInput::Mkdir(i))
             | Some(SftpInput::Filter(i))
-            | Some(SftpInput::Rename { input: i, .. }) => {
+            | Some(SftpInput::Rename { input: i, .. })
+            | Some(SftpInput::Chmod { input: i, .. }) => {
                 let label = match &v.input {
                     Some(SftpInput::Mkdir(_)) => " Direktori baru: ",
                     Some(SftpInput::Filter(_)) => " Filter: ",
+                    Some(SftpInput::Chmod { .. }) => " chmod (oktal): ",
                     _ => " Nama baru: ",
                 };
                 let (text, cur) =
@@ -1395,12 +1401,14 @@ impl App {
             ]),
             Some(SftpInput::ConfirmOverwrite { clash, .. }) => Line::from(vec![
                 Span::styled(
-                    format!(" {clash} item sudah ada di tujuan. Timpa? "),
+                    format!(" {clash} item sudah ada di tujuan. "),
                     Style::new().fg(Color::Yellow).bold(),
                 ),
-                key("y"),
-                Span::raw(" ya  "),
-                key("n"),
+                key("t"),
+                Span::raw(" timpa  "),
+                key("l"),
+                Span::raw(" lanjutkan (resume)  "),
+                key("Esc"),
                 Span::raw(" batal"),
             ]),
             None => Line::from(hints(&[
@@ -1411,6 +1419,7 @@ impl App {
                 ("r", "ganti nama"),
                 ("m", "direktori baru"),
                 ("D", "hapus"),
+                ("p", "chmod"),
                 ("/", "filter"),
                 (".", "tersembunyi"),
                 ("C", "batal transfer"),

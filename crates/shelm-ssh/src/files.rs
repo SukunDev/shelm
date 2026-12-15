@@ -6,8 +6,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use anyhow::{Context, Result, bail};
+use futures::TryStreamExt;
 pub use russh_sftp::client::SftpSession;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use russh_sftp::protocol::{FileAttributes, OpenFlags};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 
 use crate::Connection;
 
@@ -240,33 +242,98 @@ impl Fs {
         }
     }
 
-    async fn open_read(&self, path: &str) -> Result<Reader> {
+    /// Ubah permission (bit `0o7777`; jenis file tidak tersentuh).
+    pub async fn chmod(&self, path: &str, mode: u32) -> Result<()> {
+        let mode = mode & 0o7777;
+        match self {
+            #[cfg(unix)]
+            Fs::Local => {
+                use std::os::unix::fs::PermissionsExt;
+                tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+                    .await
+                    .with_context(|| format!("gagal mengubah permission {path}"))
+            }
+            #[cfg(not(unix))]
+            Fs::Local => bail!("chmod lokal tidak didukung di sistem ini"),
+            Fs::Remote(s) => {
+                let attrs = FileAttributes {
+                    permissions: Some(mode),
+                    ..FileAttributes::empty()
+                };
+                s.set_metadata(path, attrs)
+                    .await
+                    .with_context(|| format!("gagal mengubah permission {path}"))
+            }
+        }
+    }
+
+    /// Ukuran file biasa di `path`; `None` bila tidak ada atau bukan file.
+    pub async fn file_size(&self, path: &str) -> Option<u64> {
+        match self {
+            Fs::Local => {
+                let m = tokio::fs::metadata(path).await.ok()?;
+                m.is_file().then_some(m.len())
+            }
+            Fs::Remote(s) => {
+                let m = s.metadata(path).await.ok()?;
+                (!m.file_type().is_dir()).then(|| m.size.unwrap_or(0))
+            }
+        }
+    }
+
+    /// Buka untuk dibaca, mulai dari byte `offset`.
+    async fn open_read_at(&self, path: &str, offset: u64) -> Result<Reader> {
+        let ctx = || format!("gagal membaca {path}");
         Ok(match self {
-            Fs::Local => Box::pin(
-                tokio::fs::File::open(path)
-                    .await
-                    .with_context(|| format!("gagal membaca {path}"))?,
-            ),
-            Fs::Remote(s) => Box::pin(
-                s.open(path)
-                    .await
-                    .with_context(|| format!("gagal membaca {path}"))?,
-            ),
+            Fs::Local => {
+                let mut f = tokio::fs::File::open(path).await.with_context(ctx)?;
+                if offset > 0 {
+                    f.seek(std::io::SeekFrom::Start(offset))
+                        .await
+                        .with_context(ctx)?;
+                }
+                Box::pin(f)
+            }
+            Fs::Remote(s) => {
+                let mut f = s.open(path).await.with_context(ctx)?;
+                if offset > 0 {
+                    f.seek(std::io::SeekFrom::Start(offset))
+                        .await
+                        .with_context(ctx)?;
+                }
+                Box::pin(f)
+            }
         })
     }
 
-    async fn create_write(&self, path: &str) -> Result<Writer> {
-        Ok(match self {
-            Fs::Local => Box::pin(
-                tokio::fs::File::create(path)
+    /// Buka untuk ditulis: `None` = buat baru/kosongkan, `Some(off)` =
+    /// lanjutkan file yang ada mulai byte `off`.
+    async fn open_write(&self, path: &str, offset: Option<u64>) -> Result<Writer> {
+        let ctx = || format!("gagal menulis {path}");
+        Ok(match (self, offset) {
+            (Fs::Local, None) => Box::pin(tokio::fs::File::create(path).await.with_context(ctx)?),
+            (Fs::Local, Some(off)) => {
+                let mut f = tokio::fs::OpenOptions::new()
+                    .write(true)
+                    .open(path)
                     .await
-                    .with_context(|| format!("gagal menulis {path}"))?,
-            ),
-            Fs::Remote(s) => Box::pin(
-                s.create(path)
+                    .with_context(ctx)?;
+                f.seek(std::io::SeekFrom::Start(off))
                     .await
-                    .with_context(|| format!("gagal menulis {path}"))?,
-            ),
+                    .with_context(ctx)?;
+                Box::pin(f)
+            }
+            (Fs::Remote(s), None) => Box::pin(s.create(path).await.with_context(ctx)?),
+            (Fs::Remote(s), Some(off)) => {
+                let mut f = s
+                    .open_with_flags(path, OpenFlags::WRITE)
+                    .await
+                    .with_context(ctx)?;
+                f.seek(std::io::SeekFrom::Start(off))
+                    .await
+                    .with_context(ctx)?;
+                Box::pin(f)
+            }
         })
     }
 }
@@ -295,10 +362,14 @@ fn mtime_of(m: &std::fs::Metadata) -> Option<u64> {
 pub struct Progress {
     pub total_bytes: AtomicU64,
     pub done_bytes: AtomicU64,
+    /// Bagian `done_bytes` yang sudah ada di tujuan (resume), tidak ikut
+    /// dihitung untuk kecepatan.
+    pub skipped_bytes: AtomicU64,
     pub total_files: AtomicU64,
     pub done_files: AtomicU64,
     pub cancelled: AtomicBool,
-    pub current: std::sync::Mutex<String>,
+    /// Nama file yang sedang disalin (bisa beberapa, transfer paralel).
+    pub current: std::sync::Mutex<Vec<String>>,
 }
 
 impl Progress {
@@ -309,7 +380,40 @@ impl Progress {
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Relaxed)
     }
+
+    /// Salinan daftar file yang sedang aktif.
+    pub fn active_files(&self) -> Vec<String> {
+        self.current.lock().map(|v| v.clone()).unwrap_or_default()
+    }
+
+    fn begin_file(&self, name: &str) {
+        if let Ok(mut v) = self.current.lock() {
+            v.push(name.to_string());
+        }
+    }
+
+    fn end_file(&self, name: &str) {
+        if let Ok(mut v) = self.current.lock()
+            && let Some(i) = v.iter().position(|n| n == name)
+        {
+            v.remove(i);
+        }
+    }
 }
+
+/// Perlakuan terhadap file yang sudah ada di tujuan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CopyMode {
+    /// Timpa dari awal.
+    #[default]
+    Overwrite,
+    /// Lanjutkan file tujuan yang lebih kecil dari sumber; lewati yang
+    /// ukurannya sudah sama. Yang lebih besar ditimpa.
+    Resume,
+}
+
+/// Jumlah file yang disalin bersamaan.
+pub const PARALLEL: usize = 4;
 
 /// Item sumber transfer.
 #[derive(Debug, Clone)]
@@ -322,13 +426,16 @@ pub struct Item {
 const BUF: usize = 256 * 1024;
 
 /// Salin `items` dari `src` ke direktori `dst_dir` di `dst`. Direktori
-/// disalin rekursif; file yang sudah ada ditimpa.
+/// disalin rekursif, hingga [`PARALLEL`] file sekaligus. File yang gagal atau
+/// dibatalkan dibiarkan apa adanya (parsial) sehingga bisa dilanjutkan
+/// dengan [`CopyMode::Resume`].
 pub async fn copy(
     src: &Fs,
     dst: &Fs,
     items: &[Item],
     dst_dir: &str,
     progress: &Progress,
+    mode: CopyMode,
 ) -> Result<()> {
     // Rencana: (sumber, tujuan, ukuran) untuk file; direktori dibuat lebih dulu.
     let mut files: Vec<(String, String, u64)> = Vec::new();
@@ -366,36 +473,74 @@ pub async fn copy(
     for d in &dirs {
         dst.mkdir_if_missing(d).await?;
     }
+
+    // Tentukan offset tiap file (resume), lalu salin paralel.
+    let mut plan: Vec<(String, String, Option<u64>)> = Vec::with_capacity(files.len());
+    for (s, d, size) in files {
+        let offset = match mode {
+            CopyMode::Overwrite => None,
+            CopyMode::Resume => match dst.file_size(&d).await {
+                Some(have) if have == size => {
+                    progress.done_bytes.fetch_add(size, Ordering::Relaxed);
+                    progress.skipped_bytes.fetch_add(size, Ordering::Relaxed);
+                    progress.done_files.fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
+                Some(have) if have > 0 && have < size => Some(have),
+                _ => None,
+            },
+        };
+        plan.push((s, d, offset));
+    }
+    futures::stream::iter(plan.into_iter().map(Ok::<_, anyhow::Error>))
+        .try_for_each_concurrent(PARALLEL, |(s, d, off)| async move {
+            let name = file_name(&s).to_string();
+            progress.begin_file(&name);
+            let r = copy_one(src, dst, &s, &d, off, progress).await;
+            progress.end_file(&name);
+            r
+        })
+        .await
+}
+
+async fn copy_one(
+    src: &Fs,
+    dst: &Fs,
+    s: &str,
+    d: &str,
+    offset: Option<u64>,
+    progress: &Progress,
+) -> Result<()> {
+    if progress.is_cancelled() {
+        bail!("dibatalkan");
+    }
+    let start = offset.unwrap_or(0);
+    let mut r = src.open_read_at(s, start).await?;
+    let mut w = dst.open_write(d, offset).await?;
+    progress.done_bytes.fetch_add(start, Ordering::Relaxed);
+    progress.skipped_bytes.fetch_add(start, Ordering::Relaxed);
     let mut buf = vec![0u8; BUF];
-    for (s, d, _) in &files {
+    loop {
         if progress.is_cancelled() {
+            let _ = w.shutdown().await;
             bail!("dibatalkan");
         }
-        *progress.current.lock().unwrap() = file_name(s).to_string();
-        let mut r = src.open_read(s).await?;
-        let mut w = dst.create_write(d).await?;
-        loop {
-            if progress.is_cancelled() {
-                let _ = w.shutdown().await;
-                bail!("dibatalkan");
-            }
-            let n = r
-                .read(&mut buf)
-                .await
-                .with_context(|| format!("gagal membaca {s}"))?;
-            if n == 0 {
-                break;
-            }
-            w.write_all(&buf[..n])
-                .await
-                .with_context(|| format!("gagal menulis {d}"))?;
-            progress.done_bytes.fetch_add(n as u64, Ordering::Relaxed);
-        }
-        w.shutdown()
+        let n = r
+            .read(&mut buf)
             .await
-            .with_context(|| format!("gagal menutup {d}"))?;
-        progress.done_files.fetch_add(1, Ordering::Relaxed);
+            .with_context(|| format!("gagal membaca {s}"))?;
+        if n == 0 {
+            break;
+        }
+        w.write_all(&buf[..n])
+            .await
+            .with_context(|| format!("gagal menulis {d}"))?;
+        progress.done_bytes.fetch_add(n as u64, Ordering::Relaxed);
     }
+    w.shutdown()
+        .await
+        .with_context(|| format!("gagal menutup {d}"))?;
+    progress.done_files.fetch_add(1, Ordering::Relaxed);
     Ok(())
 }
 
@@ -438,7 +583,9 @@ mod tests {
             is_dir: true,
             size: 0,
         }];
-        copy(&fs, &fs, &items, &dst, &p).await.unwrap();
+        copy(&fs, &fs, &items, &dst, &p, CopyMode::Overwrite)
+            .await
+            .unwrap();
         assert_eq!(std::fs::read(format!("{dst}/src/a.txt")).unwrap(), b"halo");
         assert_eq!(
             std::fs::read(format!("{dst}/src/sub/deep/b.bin"))
@@ -476,9 +623,146 @@ mod tests {
             size: 1,
         }];
         assert!(
-            copy(&Fs::Local, &Fs::Local, &items, &format!("{root}/out"), &p)
-                .await
-                .is_err()
+            copy(
+                &Fs::Local,
+                &Fs::Local,
+                &items,
+                &format!("{root}/out"),
+                &p,
+                CopyMode::Overwrite
+            )
+            .await
+            .is_err()
+        );
+    }
+
+    fn data(n: usize, seed: u8) -> Vec<u8> {
+        (0..n)
+            .map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn parallel_copy_many_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_str().unwrap();
+        let src = join(root, "many");
+        std::fs::create_dir_all(format!("{src}/sub")).unwrap();
+        let mut total = 0u64;
+        for i in 0..40usize {
+            let n = (i * 7919) % 200_000 + i;
+            total += n as u64;
+            let sub = if i % 3 == 0 { "sub/" } else { "" };
+            std::fs::write(format!("{src}/{sub}f{i}"), data(n, i as u8)).unwrap();
+        }
+        let out = join(root, "out");
+        std::fs::create_dir(&out).unwrap();
+        let p = Progress::default();
+        let items = vec![Item {
+            path: src.clone(),
+            is_dir: true,
+            size: 0,
+        }];
+        copy(
+            &Fs::Local,
+            &Fs::Local,
+            &items,
+            &out,
+            &p,
+            CopyMode::Overwrite,
+        )
+        .await
+        .unwrap();
+        for i in 0..40usize {
+            let n = (i * 7919) % 200_000 + i;
+            let sub = if i % 3 == 0 { "sub/" } else { "" };
+            assert_eq!(
+                std::fs::read(format!("{out}/many/{sub}f{i}")).unwrap(),
+                data(n, i as u8)
+            );
+        }
+        assert_eq!(p.done_bytes.load(Ordering::Relaxed), total);
+        assert_eq!(p.done_files.load(Ordering::Relaxed), 40);
+        assert!(p.active_files().is_empty());
+    }
+
+    #[tokio::test]
+    async fn resume_continues_skips_and_overwrites() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_str().unwrap();
+        let (src, out) = (join(root, "src"), join(root, "out"));
+        std::fs::create_dir(&src).unwrap();
+        std::fs::create_dir(&out).unwrap();
+        let big = data(300_000, 1);
+        let done = data(5_000, 2);
+        let small = data(1_000, 3);
+        std::fs::write(format!("{src}/big"), &big).unwrap();
+        std::fs::write(format!("{src}/done"), &done).unwrap();
+        std::fs::write(format!("{src}/small"), &small).unwrap();
+        // Parsial, sudah lengkap, dan lebih besar dari sumber.
+        std::fs::write(format!("{out}/big"), &big[..100_000]).unwrap();
+        std::fs::write(format!("{out}/done"), &done).unwrap();
+        std::fs::write(format!("{out}/small"), data(9_000, 9)).unwrap();
+        let before = std::fs::metadata(format!("{out}/done"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+
+        let items: Vec<Item> = ["big", "done", "small"]
+            .iter()
+            .map(|n| Item {
+                path: format!("{src}/{n}"),
+                is_dir: false,
+                size: std::fs::metadata(format!("{src}/{n}")).unwrap().len(),
+            })
+            .collect();
+        let p = Progress::default();
+        copy(&Fs::Local, &Fs::Local, &items, &out, &p, CopyMode::Resume)
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(format!("{out}/big")).unwrap(), big);
+        assert_eq!(std::fs::read(format!("{out}/done")).unwrap(), done);
+        assert_eq!(std::fs::read(format!("{out}/small")).unwrap(), small);
+        let after = std::fs::metadata(format!("{out}/done"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        assert_eq!(before, after, "file lengkap tidak disentuh");
+        assert_eq!(p.done_bytes.load(Ordering::Relaxed), 306_000);
+        assert_eq!(p.skipped_bytes.load(Ordering::Relaxed), 105_000);
+        assert_eq!(p.done_files.load(Ordering::Relaxed), 3);
+
+        // Overwrite tetap menimpa dari awal.
+        std::fs::write(format!("{out}/big"), b"rusak").unwrap();
+        let p = Progress::default();
+        copy(
+            &Fs::Local,
+            &Fs::Local,
+            &items[..1],
+            &out,
+            &p,
+            CopyMode::Overwrite,
+        )
+        .await
+        .unwrap();
+        assert_eq!(std::fs::read(format!("{out}/big")).unwrap(), big);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn local_chmod() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let f = format!("{}/x", dir.path().to_str().unwrap());
+        std::fs::write(&f, b"1").unwrap();
+        Fs::Local.chmod(&f, 0o100600).await.unwrap();
+        let mode = std::fs::metadata(&f).unwrap().permissions().mode();
+        assert_eq!(mode & 0o7777, 0o600);
+        assert_eq!(Fs::Local.file_size(&f).await, Some(1));
+        assert_eq!(
+            Fs::Local.file_size(dir.path().to_str().unwrap()).await,
+            None
         );
     }
 }

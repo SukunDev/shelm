@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use shelm_ssh::Connection;
-use shelm_ssh::files::{self, FileEntry, Fs, Item, Progress};
+use shelm_ssh::files::{self, CopyMode, FileEntry, Fs, Item, Progress};
 
 use crate::app::App;
 use crate::layout::PaneId;
@@ -125,6 +125,7 @@ pub enum SftpInput {
     Filter(LineInput),
     ConfirmDelete(Vec<Item>),
     ConfirmOverwrite { items: Vec<Item>, clash: usize },
+    Chmod { items: Vec<Item>, input: LineInput },
 }
 
 pub struct SftpView {
@@ -208,6 +209,7 @@ enum Job {
         items: Vec<Item>,
         dst_dir: String,
         progress: Arc<Progress>,
+        mode: CopyMode,
     },
 }
 
@@ -215,6 +217,16 @@ enum Op {
     Mkdir(String),
     Rename(String, String),
     Delete(Vec<Item>),
+    Chmod(Vec<Item>, u32),
+}
+
+/// Mode permission oktal 1–4 digit (`644`, `0755`, `4755`).
+pub(crate) fn parse_mode(s: &str) -> Option<u32> {
+    let s = s.trim();
+    if s.is_empty() || s.len() > 4 || !s.bytes().all(|b| (b'0'..=b'7').contains(&b)) {
+        return None;
+    }
+    u32::from_str_radix(s, 8).ok()
 }
 
 impl App {
@@ -288,6 +300,16 @@ impl App {
                         Op::Rename(a, b) => {
                             fs.rename(&a, &b).await.map(|_| "Nama diganti".to_string())
                         }
+                        Op::Chmod(items, mode) => {
+                            let mut r = Ok(());
+                            for it in &items {
+                                r = fs.chmod(&it.path, mode).await;
+                                if r.is_err() {
+                                    break;
+                                }
+                            }
+                            r.map(|_| format!("Permission diubah ({} item)", items.len()))
+                        }
                         Op::Delete(items) => {
                             let mut r = Ok(());
                             for it in &items {
@@ -313,8 +335,9 @@ impl App {
                     items,
                     dst_dir,
                     progress,
+                    mode,
                 } => {
-                    let result = files::copy(&src, &dst, &items, &dst_dir, &progress)
+                    let result = files::copy(&src, &dst, &items, &dst_dir, &progress, mode)
                         .await
                         .map_err(|e| format!("{e:#}"));
                     SftpEvent::TransferDone { id, result }
@@ -436,7 +459,7 @@ impl App {
                 return;
             };
             if v.input.is_some() {
-                sftp_input_key(v, k, &mut jobs);
+                sftp_input_key(v, k, &mut jobs, &mut flash);
             } else {
                 sftp_browse_key(v, k, &mut jobs, &mut flash);
             }
@@ -491,7 +514,7 @@ fn open_dir(
     });
 }
 
-fn start_copy(v: &mut SftpView, items: Vec<Item>, jobs: &mut Vec<Job>) {
+fn start_copy(v: &mut SftpView, items: Vec<Item>, mode: CopyMode, jobs: &mut Vec<Job>) {
     let (a, b) = (v.active, 1 - v.active);
     let dst_dir = v.panels[b].cwd.clone();
     let progress = Arc::new(Progress::default());
@@ -506,7 +529,11 @@ fn start_copy(v: &mut SftpView, items: Vec<Item>, jobs: &mut Vec<Job>) {
     v.transfers.push(Transfer {
         id,
         upload,
-        label: format!("{what} → {dst_dir}"),
+        label: if mode == CopyMode::Resume {
+            format!("{what} → {dst_dir} (lanjutan)")
+        } else {
+            format!("{what} → {dst_dir}")
+        },
         progress: progress.clone(),
         started: Instant::now(),
         finished: None,
@@ -522,6 +549,7 @@ fn start_copy(v: &mut SftpView, items: Vec<Item>, jobs: &mut Vec<Job>) {
         items,
         dst_dir,
         progress,
+        mode,
     });
 }
 
@@ -620,6 +648,23 @@ fn sftp_browse_key(
                 });
             }
         }
+        KeyCode::Char('p') => {
+            let items = p.targets(show);
+            if items.is_empty() {
+                return;
+            }
+            let init = match (p.marked.is_empty(), rows.get(p.selected)) {
+                (true, Some(Row::Entry(i))) => p.entries[*i]
+                    .perms
+                    .map(|m| format!("{:o}", m & 0o7777))
+                    .unwrap_or_default(),
+                _ => String::new(),
+            };
+            v.input = Some(SftpInput::Chmod {
+                items,
+                input: LineInput::new(init),
+            });
+        }
         KeyCode::Char('D') | KeyCode::Delete | KeyCode::F(8) => {
             let items = p.targets(show);
             if !items.is_empty() {
@@ -646,7 +691,7 @@ fn sftp_browse_key(
             if clash > 0 {
                 v.input = Some(SftpInput::ConfirmOverwrite { items, clash });
             } else {
-                start_copy(v, items, jobs);
+                start_copy(v, items, CopyMode::Overwrite, jobs);
             }
         }
         KeyCode::Char('C') => {
@@ -667,13 +712,21 @@ fn sftp_browse_key(
     }
 }
 
-fn sftp_input_key(v: &mut SftpView, k: KeyEvent, jobs: &mut Vec<Job>) {
+fn sftp_input_key(
+    v: &mut SftpView,
+    k: KeyEvent,
+    jobs: &mut Vec<Job>,
+    flash: &mut Option<(String, bool)>,
+) {
     let side = v.active;
     let Some(input) = v.input.as_mut() else {
         return;
     };
     let field = match input {
-        SftpInput::Mkdir(i) | SftpInput::Filter(i) | SftpInput::Rename { input: i, .. } => Some(i),
+        SftpInput::Mkdir(i)
+        | SftpInput::Filter(i)
+        | SftpInput::Rename { input: i, .. }
+        | SftpInput::Chmod { input: i, .. } => Some(i),
         _ => None,
     };
     if let Some(field) = field {
@@ -698,6 +751,26 @@ fn sftp_input_key(v: &mut SftpView, k: KeyEvent, jobs: &mut Vec<Job>) {
                             });
                         }
                     }
+                    Some(SftpInput::Chmod { items, input }) => match parse_mode(input.text()) {
+                        Some(mode) => {
+                            let fs = p.fs.clone();
+                            v.panels[side].marked.clear();
+                            jobs.push(Job::Op {
+                                side,
+                                fs,
+                                op: Op::Chmod(items, mode),
+                                select: None,
+                            });
+                        }
+                        None => {
+                            *flash = Some((
+                                "Mode tidak valid: pakai 3–4 digit oktal, mis. 644 atau 0755"
+                                    .into(),
+                                true,
+                            ));
+                            v.input = Some(SftpInput::Chmod { items, input });
+                        }
+                    },
                     Some(SftpInput::Rename { from, input }) => {
                         let to = input.text().trim().to_string();
                         if !to.is_empty() && to != from && !to.contains('/') {
@@ -726,8 +799,10 @@ fn sftp_input_key(v: &mut SftpView, k: KeyEvent, jobs: &mut Vec<Job>) {
         }
         return;
     }
-    // Konfirmasi y/n.
+    // Konfirmasi y/n (timpa: t/y/Enter, l = lanjutkan).
     let yes = matches!(k.code, KeyCode::Char('y') | KeyCode::Enter);
+    let overwrite = yes || matches!(k.code, KeyCode::Char('t'));
+    let resume = matches!(k.code, KeyCode::Char('l'));
     match v.input.take() {
         Some(SftpInput::ConfirmDelete(items)) if yes => {
             let p = &v.panels[side];
@@ -738,7 +813,12 @@ fn sftp_input_key(v: &mut SftpView, k: KeyEvent, jobs: &mut Vec<Job>) {
                 select: None,
             });
         }
-        Some(SftpInput::ConfirmOverwrite { items, .. }) if yes => start_copy(v, items, jobs),
+        Some(SftpInput::ConfirmOverwrite { items, .. }) if resume => {
+            start_copy(v, items, CopyMode::Resume, jobs)
+        }
+        Some(SftpInput::ConfirmOverwrite { items, .. }) if overwrite => {
+            start_copy(v, items, CopyMode::Overwrite, jobs)
+        }
         _ => {}
     }
 }
@@ -821,5 +901,15 @@ mod tests {
         );
         let root = Panel::new(Fs::Local, "/".into());
         assert!(!root.rows(true).contains(&Row::Up));
+    }
+
+    #[test]
+    fn chmod_mode_parsing() {
+        assert_eq!(parse_mode("644"), Some(0o644));
+        assert_eq!(parse_mode(" 0755 "), Some(0o755));
+        assert_eq!(parse_mode("4755"), Some(0o4755));
+        for bad in ["8", "abc", "", "77777", "-1", "6 4"] {
+            assert_eq!(parse_mode(bad), None, "{bad:?}");
+        }
     }
 }

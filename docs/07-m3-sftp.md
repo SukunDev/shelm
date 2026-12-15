@@ -86,9 +86,8 @@ SFTP adalah jenis pane biasa, jadi bisa digabung dengan fitur M2: split, zoom, p
 - Regresi: E2E host manager 42/42 dan E2E M2 18/18 tetap lulus.
 
 ## Belum dikerjakan (ditunda)
-- Transfer paralel per file. Untuk sekarang, setiap transfer menyalin file satu per satu, tapi beberapa transfer bisa berjalan bersamaan.
-- Resume transfer yang terputus.
-- Preview atau edit file secara langsung (buka di `$EDITOR`).
-- Ubah permission (chmod) dan owner.
+- ~~Transfer paralel per file~~ dan ~~resume transfer yang terputus~~: selesai di M9, lihat [`17-m9-sftp-lanjutan.md`](17-m9-sftp-lanjutan.md).
+- Preview atau edit file secara langsung (buka di `$EDITOR`), direncanakan untuk M10.
+- ~~Ubah permission (chmod)~~: selesai di M9. Ubah owner belum.
 - Waktu dalam zona waktu lokal (sekarang UTC).
 - Drag & drop dan seleksi dengan mouse.

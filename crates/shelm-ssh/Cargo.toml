@@ -11,6 +11,7 @@ russh.workspace = true
 russh-sftp.workspace = true
 tokio.workspace = true
 anyhow.workspace = true
+futures.workspace = true
 tracing.workspace = true
 getrandom.workspace = true
 zeroize.workspace = true
