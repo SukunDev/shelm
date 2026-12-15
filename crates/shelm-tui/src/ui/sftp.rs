@@ -1,0 +1,299 @@
+//! Pane SFTP dua panel beserta baris transfer.
+
+use super::{ACCENT, DIM, hints, key, tilde};
+use std::sync::atomic::Ordering;
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Color, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, List, ListItem, ListState, Paragraph, Wrap};
+
+use crate::app::App;
+use crate::sftp_ui::{
+    LOCAL, REMOTE, Row as FileRow, SftpInput, SftpView, Transfer, TransferState, format_time,
+    human_size,
+};
+
+impl App {
+    pub(super) fn draw_sftp(&self, f: &mut Frame, v: &SftpView, r: Rect, focused: bool) {
+        let running: Vec<&Transfer> = v.transfers.iter().collect();
+        let tr_h = running.len().min(4) as u16;
+        let [panels, transfers, bottom] = Layout::vertical([
+            Constraint::Min(3),
+            Constraint::Length(tr_h),
+            Constraint::Length(1),
+        ])
+        .areas(r);
+        let [left, right] =
+            Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
+                .areas(panels);
+        for (side, area) in [(LOCAL, left), (REMOTE, right)] {
+            self.draw_sftp_panel(f, v, side, area, focused && v.active == side);
+        }
+
+        // Transfer: progress, kecepatan, file saat ini.
+        for (i, t) in running.iter().rev().take(4).enumerate() {
+            let row = Rect::new(transfers.x, transfers.y + i as u16, transfers.width, 1);
+            let total = t.progress.total_bytes.load(Ordering::Relaxed);
+            let done = t.progress.done_bytes.load(Ordering::Relaxed);
+            let pct = (done * 100).checked_div(total).unwrap_or(0);
+            let arrow = if t.upload { "↑" } else { "↓" };
+            let mut spans = vec![Span::styled(
+                format!(" {arrow} "),
+                Style::new().fg(ACCENT).bold(),
+            )];
+            match &t.state {
+                TransferState::Running => {
+                    let w = 20usize;
+                    let fill = (pct as usize * w / 100).min(w);
+                    let secs = t.started.elapsed().as_secs_f64().max(0.1);
+                    let moved =
+                        done.saturating_sub(t.progress.skipped_bytes.load(Ordering::Relaxed));
+                    let speed = human_size((moved as f64 / secs) as u64);
+                    let active = t.progress.active_files();
+                    let cur = match active.len() {
+                        0 => String::new(),
+                        1 => active[0].clone(),
+                        n => format!("{} +{}", active[0], n - 1),
+                    };
+                    spans.push(Span::styled(
+                        "█".repeat(fill),
+                        Style::new().fg(Color::Green),
+                    ));
+                    spans.push(Span::styled("░".repeat(w - fill), DIM));
+                    spans.push(Span::raw(format!(" {pct:>3}%  {speed}/s  ")));
+                    if !cur.is_empty() {
+                        spans.push(Span::styled(format!("{cur} · "), DIM));
+                    }
+                }
+                TransferState::Done => {
+                    let files = t.progress.done_files.load(Ordering::Relaxed);
+                    spans.push(Span::styled(
+                        format!("✔ selesai · {files} file · {}  ", human_size(done)),
+                        Style::new().fg(Color::Green),
+                    ));
+                }
+                TransferState::Failed(e) => spans.push(Span::styled(
+                    format!("✖ {e}  "),
+                    Style::new().fg(Color::Red),
+                )),
+            }
+            spans.push(Span::styled(t.label.clone(), DIM));
+            f.render_widget(Paragraph::new(Line::from(spans)), row);
+        }
+
+        // Baris bawah: input aktif atau petunjuk.
+        let mut cursor = None;
+        let line = match &v.input {
+            Some(SftpInput::Mkdir(i))
+            | Some(SftpInput::Filter(i))
+            | Some(SftpInput::Rename { input: i, .. })
+            | Some(SftpInput::Chmod { input: i, .. }) => {
+                let label = match &v.input {
+                    Some(SftpInput::Mkdir(_)) => " Direktori baru: ",
+                    Some(SftpInput::Filter(_)) => " Filter: ",
+                    Some(SftpInput::Chmod { .. }) => " chmod (oktal): ",
+                    _ => " Nama baru: ",
+                };
+                let (text, cur) =
+                    i.view(bottom.width.saturating_sub(label.len() as u16 + 2) as usize);
+                cursor = Some((
+                    bottom.x + label.chars().count() as u16 + cur as u16,
+                    bottom.y,
+                ));
+                Line::from(vec![
+                    Span::styled(label, Style::new().fg(Color::Yellow).bold()),
+                    Span::raw(text),
+                ])
+            }
+            Some(SftpInput::ConfirmDelete(items)) => Line::from(vec![
+                Span::styled(
+                    format!(" Hapus {} item beserta isinya? ", items.len()),
+                    Style::new().fg(Color::Red).bold(),
+                ),
+                key("y"),
+                Span::raw(" ya  "),
+                key("n"),
+                Span::raw(" batal"),
+            ]),
+            Some(SftpInput::ConfirmOverwrite { clash, .. }) => Line::from(vec![
+                Span::styled(
+                    format!(" {clash} item sudah ada di tujuan. "),
+                    Style::new().fg(Color::Yellow).bold(),
+                ),
+                key("t"),
+                Span::raw(" timpa  "),
+                key("l"),
+                Span::raw(" lanjutkan (resume)  "),
+                key("Esc"),
+                Span::raw(" batal"),
+            ]),
+            Some(SftpInput::EditConflict(job)) => Line::from(vec![
+                Span::styled(
+                    format!(" {} di server berubah sejak dibuka. ", job.name()),
+                    Style::new().fg(Color::Yellow).bold(),
+                ),
+                key("t"),
+                Span::raw(" timpa  "),
+                key("Esc"),
+                Span::raw(" batal (simpan salinan lokal)"),
+            ]),
+            None => Line::from(hints(&[
+                ("Tab", "pindah panel"),
+                ("Enter/⌫", "buka/naik"),
+                ("Space", "tandai"),
+                ("c", "salin ⇄"),
+                ("r", "ganti nama"),
+                ("e", "edit"),
+                ("m", "direktori baru"),
+                ("D", "hapus"),
+                ("p", "chmod"),
+                ("/", "filter"),
+                (".", "tersembunyi"),
+                ("C", "batal transfer"),
+            ])),
+        };
+        f.render_widget(Paragraph::new(line), bottom);
+        if let (Some(pos), true) = (cursor, focused) {
+            f.set_cursor_position(pos);
+        }
+    }
+
+    pub(super) fn draw_sftp_panel(
+        &self,
+        f: &mut Frame,
+        v: &SftpView,
+        side: usize,
+        area: Rect,
+        active: bool,
+    ) {
+        let p = &v.panels[side];
+        let who = if side == LOCAL {
+            "Lokal".to_string()
+        } else {
+            v.host_label.clone()
+        };
+        let path = if side == LOCAL {
+            tilde(&p.cwd)
+        } else {
+            p.cwd.clone()
+        };
+        let mut title = vec![
+            Span::styled(format!(" {who}: "), Style::new().bold()),
+            Span::raw(format!("{path} ")),
+        ];
+        if !p.marked.is_empty() {
+            title.push(Span::styled(
+                format!("[{} ditandai] ", p.marked.len()),
+                Style::new().fg(Color::Yellow),
+            ));
+        }
+        if !p.filter.is_empty() {
+            title.push(Span::styled(
+                format!("[/{}] ", p.filter),
+                Style::new().fg(Color::Magenta),
+            ));
+        }
+        let block = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(if active { Style::new().fg(ACCENT) } else { DIM })
+            .title(Line::from(title));
+        let inner = block.inner(area);
+        f.render_widget(block, area);
+
+        if p.loading && p.entries.is_empty() {
+            f.render_widget(Paragraph::new(Span::styled(" memuat…", DIM)), inner);
+            return;
+        }
+        let mut list_area = inner;
+        if let Some(e) = &p.error {
+            let [err, rest] =
+                Layout::vertical([Constraint::Length(2), Constraint::Min(0)]).areas(inner);
+            f.render_widget(
+                Paragraph::new(Span::styled(format!(" ✖ {e}"), Style::new().fg(Color::Red)))
+                    .wrap(Wrap { trim: true }),
+                err,
+            );
+            list_area = rest;
+        }
+        let rows = p.rows(v.show_hidden);
+        let w = list_area.width as usize;
+        let show_date = w >= 46;
+        let meta_w = 9 + if show_date { 18 } else { 0 };
+        let name_w = w.saturating_sub(meta_w + 3).max(4);
+        let items: Vec<ListItem> = rows
+            .iter()
+            .map(|row| match row {
+                FileRow::Up => ListItem::new(Line::from(vec![
+                    Span::raw("  "),
+                    Span::styled("..", Style::new().fg(Color::Blue).bold()),
+                ])),
+                FileRow::Entry(i) => {
+                    let e = &p.entries[*i];
+                    let marked = p.marked.contains(&e.name);
+                    let mut name = e.name.clone();
+                    if e.is_dir {
+                        name.push('/');
+                    } else if e.is_link {
+                        name.push('@');
+                    }
+                    let shown: String = if name.chars().count() > name_w {
+                        name.chars()
+                            .take(name_w.saturating_sub(1))
+                            .chain(std::iter::once('…'))
+                            .collect()
+                    } else {
+                        name
+                    };
+                    let pad = name_w.saturating_sub(shown.chars().count());
+                    let nstyle = if e.is_dir {
+                        Style::new().fg(Color::Blue).bold()
+                    } else if e.is_link {
+                        Style::new().fg(Color::Cyan)
+                    } else {
+                        Style::new()
+                    };
+                    let nstyle = if marked {
+                        nstyle.fg(Color::Yellow)
+                    } else {
+                        nstyle
+                    };
+                    let size = if e.is_dir {
+                        "<DIR>".to_string()
+                    } else {
+                        human_size(e.size)
+                    };
+                    let mut spans = vec![
+                        Span::styled(
+                            if marked { "* " } else { "  " },
+                            Style::new().fg(Color::Yellow).bold(),
+                        ),
+                        Span::styled(shown, nstyle),
+                        Span::raw(" ".repeat(pad + 1)),
+                        Span::styled(format!("{size:>9}"), DIM),
+                    ];
+                    if show_date {
+                        spans.push(Span::styled(
+                            format!(
+                                "  {}",
+                                e.mtime.map(format_time).unwrap_or_else(|| " ".repeat(16))
+                            ),
+                            DIM,
+                        ));
+                    }
+                    ListItem::new(Line::from(spans))
+                }
+            })
+            .collect();
+        let hl = if active {
+            Style::new().bg(Color::DarkGray).bold()
+        } else {
+            Style::new().bg(Color::Rgb(40, 40, 40))
+        };
+        let list = List::new(items).highlight_style(hl);
+        let mut state = ListState::default()
+            .with_selected((!rows.is_empty()).then_some(p.selected.min(rows.len() - 1)));
+        f.render_stateful_widget(list, list_area, &mut state);
+    }
+}

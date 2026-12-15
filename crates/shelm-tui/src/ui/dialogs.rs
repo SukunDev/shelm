@@ -1,0 +1,289 @@
+//! Dialog prompt SSH, vault, dan form isian.
+
+use super::{ACCENT, DIM, centered, dialog, hints, input_line, key, tilde};
+
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
+use shelm_ssh::Prompt;
+
+use crate::app::ActivePrompt;
+use crate::form::Form;
+use crate::vault_ui::{PromptStage, VaultModal};
+
+pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
+    let w = 72.min(area.width);
+    let field_w = w.saturating_sub(8) as usize;
+    let red = Style::new().fg(Color::Red);
+    let mut cursor_row = None;
+    let (title, mut lines): (&str, Vec<Line>) = match &p.req.prompt {
+        Prompt::UnknownHostKey {
+            host,
+            port,
+            algorithm,
+            fingerprint,
+        } => (
+            " Host belum dikenal ",
+            vec![
+                Line::raw(format!("Keaslian {host}:{port} belum bisa dipastikan.")),
+                Line::raw(""),
+                Line::from(vec![
+                    Span::styled("Tipe key     ", DIM),
+                    Span::raw(algorithm.clone()),
+                ]),
+                Line::from(vec![
+                    Span::styled("Fingerprint  ", DIM),
+                    Span::styled(fingerprint.clone(), Style::new().fg(Color::Yellow)),
+                ]),
+                Line::raw(""),
+                Line::from(vec![
+                    key("y"),
+                    Span::raw(" percaya & simpan   "),
+                    key("o"),
+                    Span::raw(" izinkan sekali   "),
+                    key("n"),
+                    Span::raw(" tolak"),
+                ]),
+            ],
+        ),
+        prompt if p.stage == PromptStage::Unlock => {
+            let what = match prompt {
+                Prompt::VaultKey { name, .. } => format!("Key \"{name}\""),
+                Prompt::VaultSecret { label, .. } => label.clone(),
+                Prompt::Passphrase { path, .. } => format!("Passphrase {}", tilde(path)),
+                Prompt::Password { user, host, .. } => format!("Password {user}@{host}"),
+                Prompt::UnknownHostKey { .. } => String::new(),
+            };
+            (
+                " Buka vault ",
+                vec![
+                    Line::raw(format!("{what} tersimpan di vault.")),
+                    Line::raw("Masukkan master password:"),
+                ],
+            )
+        }
+        Prompt::Password {
+            user, host, retry, ..
+        } => {
+            let mut l = vec![Line::raw(format!("Password untuk {user}@{host}"))];
+            if *retry {
+                l.push(Line::from(Span::styled("Password salah, coba lagi.", red)));
+            }
+            (" Password ", l)
+        }
+        Prompt::VaultKey { name, .. } => (
+            " Keychain ",
+            vec![Line::raw(format!(
+                "Mengambil key \"{name}\" dari keychain…"
+            ))],
+        ),
+        Prompt::VaultSecret { label, .. } => (
+            " Vault ",
+            vec![Line::raw(format!("Mengambil {label} dari vault…"))],
+        ),
+        Prompt::Passphrase { path, retry, .. } => {
+            let mut l = vec![Line::raw(format!("Passphrase untuk {}", tilde(path)))];
+            if *retry {
+                l.push(Line::from(Span::styled(
+                    "Passphrase salah, coba lagi.",
+                    red,
+                )));
+            }
+            (" Passphrase key ", l)
+        }
+    };
+    if !matches!(p.req.prompt, Prompt::UnknownHostKey { .. }) {
+        lines.push(Line::raw(""));
+        let (line, col) = input_line(&p.input, field_w, true);
+        cursor_row = Some((lines.len(), col));
+        lines.push(line);
+        if let Some(e) = &p.error {
+            lines.push(Line::from(Span::styled(format!("✖ {e}"), red)));
+        }
+        lines.push(Line::raw(""));
+        let hint = if p.busy {
+            Line::from(Span::styled(
+                "Membuka vault…",
+                Style::new().fg(Color::Yellow),
+            ))
+        } else if p.stage == PromptStage::Unlock {
+            Line::from(vec![
+                key("Enter"),
+                Span::raw(" buka   "),
+                key("Esc"),
+                Span::raw(" ketik manual"),
+            ])
+        } else {
+            let mut h = vec![
+                key("Enter"),
+                Span::raw(" kirim   "),
+                key("Esc"),
+                Span::raw(" batal"),
+            ];
+            if p.req.prompt.vault_key().is_some() {
+                let mark = if p.save { "[x]" } else { "[ ]" };
+                h.extend([
+                    Span::raw("   "),
+                    key("Tab"),
+                    Span::raw(format!(" {mark} simpan ke vault")),
+                ]);
+            }
+            Line::from(h)
+        };
+        lines.push(hint);
+    }
+    let color = if p.stage == PromptStage::Unlock {
+        ACCENT
+    } else {
+        Color::Yellow
+    };
+    let (r, block) = dialog(f, area, w, lines.len() as u16 + 2, title, color);
+    let inner = block.inner(r);
+    f.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .block(block),
+        r,
+    );
+    if let (Some((row, col)), false) = (cursor_row, p.busy) {
+        f.set_cursor_position((inner.x + col, inner.y + row as u16));
+    }
+}
+
+pub(super) fn draw_vault_modal(f: &mut Frame, m: &VaultModal, area: Rect) {
+    let w = 64.min(area.width);
+    let field_w = w.saturating_sub(10) as usize;
+    let mut lines = Vec::new();
+    let mut cursor = None;
+    if !m.pending.is_empty() {
+        lines.push(Line::raw(m.note));
+        lines.push(Line::raw(""));
+    }
+    let title = if m.create {
+        lines.push(Line::raw("Buat master password untuk vault."));
+        lines.push(Line::from(Span::styled(
+            "Tidak bisa dipulihkan bila lupa.",
+            Style::new().fg(Color::Yellow),
+        )));
+        lines.push(Line::raw(""));
+        for (i, (label, input)) in [("Master password", &m.master), ("Ulangi", &m.confirm)]
+            .into_iter()
+            .enumerate()
+        {
+            let style = if m.focus == i {
+                Style::new().fg(ACCENT).bold()
+            } else {
+                DIM
+            };
+            lines.push(Line::from(Span::styled(label, style)));
+            let (line, col) = input_line(input, field_w, m.focus == i);
+            if m.focus == i {
+                cursor = Some((lines.len(), col));
+            }
+            lines.push(line);
+        }
+        " Buat vault "
+    } else {
+        lines.push(Line::raw("Master password:"));
+        let (line, col) = input_line(&m.master, field_w, true);
+        cursor = Some((lines.len(), col));
+        lines.push(line);
+        " Buka vault "
+    };
+    if let Some(e) = &m.error {
+        lines.push(Line::from(Span::styled(
+            format!("✖ {e}"),
+            Style::new().fg(Color::Red),
+        )));
+    }
+    lines.push(Line::raw(""));
+    lines.push(if m.busy {
+        Line::from(Span::styled("Memproses…", Style::new().fg(Color::Yellow)))
+    } else {
+        let skip = if m.pending.is_empty() {
+            " batal"
+        } else {
+            " jangan simpan"
+        };
+        let mut h = vec![
+            key("Enter"),
+            Span::raw(" lanjut   "),
+            key("Esc"),
+            Span::raw(skip),
+        ];
+        if m.create {
+            h.extend([Span::raw("   "), key("Tab"), Span::raw(" pindah")]);
+        }
+        Line::from(h)
+    });
+    let (r, block) = dialog(f, area, w, lines.len() as u16 + 2, title, ACCENT);
+    let inner = block.inner(r);
+    f.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .block(block),
+        r,
+    );
+    if let (Some((row, col)), false) = (cursor, m.busy) {
+        f.set_cursor_position((inner.x + col, inner.y + row as u16));
+    }
+}
+
+/// Form generik: label │ nilai, dengan placeholder dan kursor.
+pub(super) fn draw_form(f: &mut Frame, form: &Form, area: Rect, show_cursor: bool) {
+    let h = form.labels.len() as u16 + 6;
+    let r = centered(area, 72, h);
+    f.render_widget(Clear, r);
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(ACCENT))
+        .title(Span::styled(form.title(), Style::new().bold()));
+    let inner = block.inner(r);
+    f.render_widget(block, r);
+    let value_w = inner.width.saturating_sub(14) as usize;
+    let mut lines = Vec::new();
+    lines.push(Line::raw(""));
+    let mut cursor = None;
+    for (i, (lbl, input)) in form.labels.iter().zip(&form.fields).enumerate() {
+        let focused = i == form.focus;
+        let (text, cur) = input.view(value_w);
+        let lstyle = if focused {
+            Style::new().fg(ACCENT).bold()
+        } else {
+            DIM
+        };
+        let hint = form.hints.get(i).copied().unwrap_or("");
+        let value = if text.is_empty() && !focused && !hint.is_empty() {
+            Span::styled(hint, DIM.add_modifier(Modifier::ITALIC))
+        } else {
+            Span::raw(text)
+        };
+        lines.push(Line::from(vec![
+            Span::styled(format!(" {lbl:>10} │ "), lstyle),
+            value,
+        ]));
+        if focused {
+            cursor = Some((inner.x + 14 + cur as u16, inner.y + lines.len() as u16 - 1));
+        }
+    }
+    lines.push(Line::raw(""));
+    if let Some(err) = &form.error {
+        lines.push(Line::from(Span::styled(
+            format!(" ✖ {err}"),
+            Style::new().fg(Color::Red),
+        )));
+    } else {
+        lines.push(Line::from(hints(&[
+            ("Tab/↑↓", "pindah"),
+            ("Enter", "lanjut"),
+            ("Ctrl+S", "simpan"),
+            ("Esc", "batal"),
+        ])));
+    }
+    f.render_widget(Paragraph::new(lines), inner);
+    if let (Some(pos), true) = (cursor, show_cursor) {
+        f.set_cursor_position(pos);
+    }
+}

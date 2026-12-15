@@ -1,0 +1,206 @@
+//! Panel port forwarding.
+
+use super::dialogs::draw_form;
+use super::{ACCENT, DIM, centered, hints, key};
+use std::sync::atomic::Ordering;
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Color, Style};
+use ratatui::text::{Line, Span, Text};
+use ratatui::widgets::{
+    Block, BorderType, Clear, List, ListItem, ListState, Padding, Paragraph, Wrap,
+};
+
+use crate::app::App;
+use crate::fwd_ui::{FwdPanel, FwdRuntime};
+use crate::sftp_ui::human_size;
+
+impl App {
+    pub(super) fn draw_forwards(&self, f: &mut Frame, p: &FwdPanel, area: Rect) {
+        let ids = self.forward_ids();
+        let h = (ids.len() as u16 + 9).clamp(11, area.height.saturating_sub(2));
+        let r = centered(area, 110, h);
+        f.render_widget(Clear, r);
+        let block = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(Style::new().fg(ACCENT))
+            .title(Span::styled(" Port Forwarding ", Style::new().bold()))
+            .padding(Padding::horizontal(1));
+        let inner = block.inner(r);
+        f.render_widget(block, r);
+        let [head, list_area, detail, foot] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Min(1),
+            Constraint::Length(2),
+            Constraint::Length(1),
+        ])
+        .areas(inner);
+
+        let cols = |name: &str, kind: &str, host: &str, bind: &str, target: &str| {
+            format!("{name:<18.18} {kind:<2} {host:<16.16} {bind:<18.18} {target:<22.22} ")
+        };
+        f.render_widget(
+            Paragraph::new(Span::styled(
+                format!("  {}STATUS", cols("NAMA", "J", "HOST", "BIND", "TARGET")),
+                DIM,
+            )),
+            head,
+        );
+
+        if ids.is_empty() {
+            let text = Text::from(vec![
+                Line::raw(""),
+                Line::raw("Belum ada port forwarding."),
+                Line::from(vec![
+                    Span::raw("Tekan "),
+                    key("n"),
+                    Span::raw(" untuk menambah."),
+                ]),
+            ]);
+            f.render_widget(Paragraph::new(text).centered(), list_area);
+        } else {
+            let items: Vec<ListItem> = ids
+                .iter()
+                .map(|id| {
+                    let fw = &self.forwards.forwards[id];
+                    let host = self.forward_host_name(&fw.host);
+                    let target = match (&fw.target, fw.socks_user()) {
+                        (Some(t), _) => t.clone(),
+                        (None, Some(_)) => "SOCKS5 + auth".into(),
+                        (None, None) => "SOCKS5".into(),
+                    };
+                    let (sym, color, status) = match self.fwd_rt.get(id) {
+                        Some(FwdRuntime::Running(run, _)) => {
+                            let s = &run.stats;
+                            let active = s.active.load(Ordering::Relaxed);
+                            let bytes = s.bytes_in.load(Ordering::Relaxed)
+                                + s.bytes_out.load(Ordering::Relaxed);
+                            (
+                                "●",
+                                Color::Green,
+                                format!("{active} conn · {}", human_size(bytes)),
+                            )
+                        }
+                        Some(FwdRuntime::Starting { retry: None }) => {
+                            ("◐", Color::Yellow, "connect…".into())
+                        }
+                        Some(FwdRuntime::Starting { retry: Some(n) }) => {
+                            ("↻", Color::Yellow, format!("sambung ulang… #{n}"))
+                        }
+                        Some(FwdRuntime::Reconnecting { retry_at, .. }) => {
+                            let secs = retry_at
+                                .saturating_duration_since(tokio::time::Instant::now())
+                                .as_millis()
+                                .div_ceil(1000);
+                            ("↻", Color::Yellow, format!("ulang {secs}s"))
+                        }
+                        Some(FwdRuntime::Failed(_)) => ("✖", Color::Red, "gagal".into()),
+                        None => ("○", Color::DarkGray, "berhenti".into()),
+                    };
+                    let auto = if fw.auto_start { " [auto]" } else { "" };
+                    ListItem::new(Line::from(vec![
+                        Span::styled(format!("{sym} "), Style::new().fg(color)),
+                        Span::raw(cols(
+                            &fw.name,
+                            &fw.kind.letter().to_string(),
+                            &host,
+                            &fw.bind,
+                            &target,
+                        )),
+                        Span::styled(status, Style::new().fg(color)),
+                        Span::styled(auto, DIM),
+                    ]))
+                })
+                .collect();
+            let list = List::new(items).highlight_style(Style::new().bg(Color::DarkGray));
+            let mut state = ListState::default().with_selected(Some(p.selected.min(ids.len() - 1)));
+            f.render_stateful_widget(list, list_area, &mut state);
+        }
+
+        // Detail rule terpilih: error terakhir / penjelasan arah.
+        let detail_line = ids.get(p.selected).map(|id| {
+            let fw = &self.forwards.forwards[id];
+            match self.fwd_rt.get(id) {
+                Some(FwdRuntime::Failed(e)) => {
+                    Line::from(Span::styled(format!("✖ {e}"), Style::new().fg(Color::Red)))
+                }
+                Some(FwdRuntime::Reconnecting { attempt, error, .. }) => {
+                    let next = attempt + 1;
+                    Line::from(Span::styled(
+                        format!("↻ sambung ulang otomatis (percobaan #{next} berikutnya) · {error} · Enter hentikan"),
+                        Style::new().fg(Color::Yellow),
+                    ))
+                }
+                Some(FwdRuntime::Running(run, _)) => {
+                    let err = run.stats.last_error.lock().ok().and_then(|e| e.clone());
+                    match err {
+                        Some(e) => Line::from(Span::styled(
+                            format!("⚠ koneksi terakhir: {e}"),
+                            Style::new().fg(Color::Yellow),
+                        )),
+                        None => Line::from(Span::styled(describe_forward(fw, run.bound_port), DIM)),
+                    }
+                }
+                _ => Line::from(Span::styled(describe_forward(fw, 0), DIM)),
+            }
+        });
+        if let Some(l) = detail_line {
+            f.render_widget(Paragraph::new(l).wrap(Wrap { trim: true }), detail);
+        }
+
+        let foot_line = if let Some(id) = &p.confirm {
+            let name = self
+                .forwards
+                .forwards
+                .get(id)
+                .map(|f| f.name.clone())
+                .unwrap_or_default();
+            Line::from(vec![
+                Span::styled(
+                    format!("Hapus forward \"{name}\"? "),
+                    Style::new().fg(Color::Yellow),
+                ),
+                key("y"),
+                Span::raw(" ya  "),
+                key("n"),
+                Span::raw(" batal"),
+            ])
+        } else {
+            Line::from(hints(&[
+                ("Enter", "start/stop"),
+                ("n", "baru"),
+                ("e", "edit"),
+                ("d", "hapus"),
+                ("a", "auto-start"),
+                ("Esc", "tutup"),
+            ]))
+        };
+        f.render_widget(Paragraph::new(foot_line), foot);
+
+        if let Some(form) = &p.form {
+            draw_form(f, form, area, self.prompts.is_empty());
+        }
+    }
+}
+
+/// Penjelasan arah forward dalam bahasa manusia.
+pub(super) fn describe_forward(fw: &shelm_core::Forward, port: u16) -> String {
+    use shelm_core::ForwardKind;
+    let bind = if port > 0 {
+        match fw.bind.rsplit_once(':') {
+            Some((h, _)) => format!("{h}:{port}"),
+            None => format!("127.0.0.1:{port}"),
+        }
+    } else {
+        fw.bind.clone()
+    };
+    let target = fw.target.clone().unwrap_or_default();
+    match fw.kind {
+        ForwardKind::Local => format!("{bind} di komputer ini → {target} lewat server."),
+        ForwardKind::Remote => {
+            format!("{bind} di server → {target} di komputer ini.")
+        }
+        ForwardKind::Dynamic => format!("Proxy SOCKS5 di {bind}; trafik keluar lewat server."),
+    }
+}

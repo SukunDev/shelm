@@ -1,0 +1,120 @@
+//! Dialog impor dari `~/.ssh/config`.
+
+use super::wizard::expand_key;
+use super::{ACCENT, DIM, centered, hints, tilde};
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Color, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Padding, Paragraph};
+
+use crate::app::App;
+
+impl App {
+    pub(super) fn draw_import(
+        &self,
+        f: &mut Frame,
+        d: &crate::import_ui::ImportDialog,
+        area: Rect,
+    ) {
+        let h = (d.hosts.len() as u16 + 8).clamp(12, area.height.saturating_sub(2));
+        let r = centered(area, 110, h);
+        f.render_widget(Clear, r);
+        let block = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(Style::new().fg(ACCENT))
+            .title(Span::styled(
+                " Impor dari ~/.ssh/config ",
+                Style::new().bold(),
+            ))
+            .padding(Padding::horizontal(1));
+        let inner = block.inner(r);
+        f.render_widget(block, r);
+        let [head, list_area, foot] = Layout::vertical([
+            Constraint::Length(2),
+            Constraint::Min(1),
+            Constraint::Length(2),
+        ])
+        .areas(inner);
+        let mut info = vec![Span::raw(format!(
+            "{} host server, {} dicentang",
+            d.hosts.len(),
+            d.checked.len()
+        ))];
+        if d.hidden_git > 0 {
+            info.push(Span::styled(
+                format!(" · {} remote Git disembunyikan", d.hidden_git),
+                DIM,
+            ));
+        }
+        f.render_widget(
+            Paragraph::new(vec![
+                Line::from(info),
+                Line::from(Span::styled(
+                    "Host disalin ke hosts.toml; ~/.ssh/config tidak dipakai lagi.",
+                    DIM,
+                )),
+            ]),
+            head,
+        );
+        let items: Vec<ListItem> = d
+            .hosts
+            .iter()
+            .enumerate()
+            .map(|(i, h)| {
+                let on = d.checked.contains(&i);
+                let user = h.host.user.as_deref().unwrap_or("—");
+                let port = h.host.port.map(|p| format!(":{p}")).unwrap_or_default();
+                let mut spans = vec![
+                    Span::styled(
+                        if on { "[x] " } else { "[ ] " },
+                        Style::new().fg(if on { Color::Green } else { Color::DarkGray }),
+                    ),
+                    Span::raw(format!("{:<22.22} ", h.alias)),
+                    Span::styled(format!("{user}@{}{port}  ", h.host.address), DIM),
+                ];
+                if let Some(k) = &h.host.key {
+                    spans.push(Span::styled(
+                        format!("key {}  ", tilde(&expand_key(k))),
+                        DIM,
+                    ));
+                }
+                if let Some(j) = &h.proxy_jump {
+                    spans.push(Span::styled(
+                        format!("via {j}  "),
+                        Style::new().fg(Color::Magenta),
+                    ));
+                }
+                if d.exists[i] {
+                    spans.push(Span::styled("sudah ada", Style::new().fg(Color::Yellow)));
+                }
+                ListItem::new(Line::from(spans))
+            })
+            .collect();
+        let list = List::new(items).highlight_style(Style::new().bg(Color::DarkGray));
+        let mut state = ListState::default()
+            .with_selected(Some(d.selected.min(d.hosts.len().saturating_sub(1))));
+        f.render_stateful_widget(list, list_area, &mut state);
+        let keys_state = if d.import_keys {
+            Span::styled(
+                "[x] impor key file ke keychain",
+                Style::new().fg(Color::Green),
+            )
+        } else if self.vault.is_unlocked() {
+            Span::styled("[ ] impor key file ke keychain", DIM)
+        } else {
+            Span::styled("[ ] impor key (vault terkunci: tekan L)", DIM)
+        };
+        let mut l2 = hints(&[
+            ("Space", "centang"),
+            ("a", "semua"),
+            ("K", "impor key"),
+            ("Enter", "impor"),
+            ("Esc", "batal"),
+        ]);
+        l2.push(Span::raw("   "));
+        l2.push(keys_state);
+        f.render_widget(Paragraph::new(vec![Line::raw(""), Line::from(l2)]), foot);
+    }
+}
