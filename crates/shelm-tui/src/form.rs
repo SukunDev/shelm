@@ -1,7 +1,7 @@
 //! Form generik + builder untuk host, grup, dan identity.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use shelm_core::{Group, Host, HostsFile, IdentitiesFile, Identity};
+use shelm_core::{Forward, ForwardKind, Group, Host, HostsFile, IdentitiesFile, Identity};
 
 use crate::textinput::LineInput;
 
@@ -18,6 +18,7 @@ pub enum FormKind {
     Host,
     Group,
     Identity,
+    Forward,
 }
 
 pub enum FormAction {
@@ -79,6 +80,15 @@ const GROUP_HINTS: &[&str] = &[
     "nama identitas (opsional)",
     "host perantara untuk semua host di grup",
 ];
+const FORWARD_LABELS: &[&str] = &["Nama", "Jenis", "Host", "Bind", "Target", "Auto-start"];
+const FORWARD_HINTS: &[&str] = &[
+    "mis. Postgres prod",
+    "L = lokal→server · R = server→lokal · D = SOCKS",
+    "nama host di daftar",
+    "port lokal, mis. 15432 (R: port di server)",
+    "host:port tujuan, mis. 10.0.0.5:5432 (kosong untuk D)",
+    "y / n",
+];
 const IDENTITY_LABELS: &[&str] = &["Nama", "User", "Key file"];
 const IDENTITY_HINTS: &[&str] = &[
     "mis. Deploy",
@@ -116,6 +126,7 @@ impl Form {
             FormKind::Host => (HOST_LABELS, HOST_HINTS),
             FormKind::Group => (GROUP_LABELS, GROUP_HINTS),
             FormKind::Identity => (IDENTITY_LABELS, IDENTITY_HINTS),
+            FormKind::Forward => (FORWARD_LABELS, FORWARD_HINTS),
         };
         debug_assert_eq!(values.len(), labels.len());
         Self {
@@ -196,6 +207,51 @@ impl Form {
         )
     }
 
+    /// `host_display` = nama host untuk ditampilkan di field Host.
+    pub fn forward(f: &Forward, host_display: &str, mode: FormMode) -> Self {
+        Self::new(
+            FormKind::Forward,
+            mode,
+            vec![
+                f.name.clone(),
+                f.kind.letter().to_string(),
+                host_display.to_string(),
+                f.bind.clone(),
+                opt(&f.target),
+                if f.auto_start { "y".into() } else { "n".into() },
+            ],
+        )
+    }
+
+    /// Validasi form forward. `find_host` memetakan nama/id/alias ke kunci host.
+    pub fn build_forward(
+        &self,
+        find_host: impl Fn(&str) -> Option<String>,
+    ) -> Result<Forward, String> {
+        let kind = ForwardKind::parse(self.fields[1].text()).ok_or("Jenis harus L, R, atau D")?;
+        let host_name = self.val(2).ok_or("Host wajib diisi")?;
+        let host = find_host(&host_name)
+            .ok_or_else(|| format!("Host \"{host_name}\" tidak ada di daftar"))?;
+        let auto = matches!(
+            self.fields[5].text().trim().to_ascii_lowercase().as_str(),
+            "y" | "ya" | "yes" | "1" | "true"
+        );
+        let f = Forward {
+            name: self.val(0).unwrap_or_default(),
+            kind,
+            host,
+            bind: self.val(3).unwrap_or_default(),
+            target: if kind == ForwardKind::Dynamic {
+                None
+            } else {
+                self.val(4)
+            },
+            auto_start: auto,
+        };
+        f.validate()?;
+        Ok(f)
+    }
+
     pub fn title(&self) -> &'static str {
         match (self.kind, &self.mode) {
             (FormKind::Host, FormMode::New) => " Host baru ",
@@ -205,6 +261,8 @@ impl Form {
             (FormKind::Group, _) => " Grup baru ",
             (FormKind::Identity, FormMode::Edit(_)) => " Edit identitas ",
             (FormKind::Identity, _) => " Identitas baru ",
+            (FormKind::Forward, FormMode::Edit(_)) => " Edit port forward ",
+            (FormKind::Forward, _) => " Port forward baru ",
         }
     }
 
@@ -475,6 +533,31 @@ mod tests {
                 .unwrap_err()
                 .contains("sudah dipakai")
         );
+    }
+
+    #[test]
+    fn forward_form() {
+        let f = Forward {
+            name: "DB".into(),
+            kind: ForwardKind::Local,
+            bind: "15432".into(),
+            target: Some("10.0.0.5:5432".into()),
+            ..Default::default()
+        };
+        let mut form = Form::forward(&f, "Web Prod", FormMode::New);
+        let find = |n: &str| (n.eq_ignore_ascii_case("web prod")).then(|| "web-prod".to_string());
+        let built = form.build_forward(find).unwrap();
+        assert_eq!(
+            (built.host.as_str(), built.kind),
+            ("web-prod", ForwardKind::Local)
+        );
+        set(&mut form, 1, "d");
+        assert_eq!(form.build_forward(find).unwrap().target, None);
+        set(&mut form, 1, "x");
+        assert!(form.build_forward(find).is_err());
+        set(&mut form, 1, "R");
+        set(&mut form, 2, "nope");
+        assert!(form.build_forward(find).unwrap_err().contains("tidak ada"));
     }
 
     #[test]

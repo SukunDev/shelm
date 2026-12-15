@@ -1,6 +1,7 @@
 //! Core model shelm: lokasi file, daftar host (`hosts.toml`) dengan pewarisan
 //! setting dari group, dan pembaca `~/.ssh/config` (read-only).
 
+pub mod forwards;
 pub mod hosts;
 pub mod identities;
 pub mod paths;
@@ -8,6 +9,7 @@ pub mod persist;
 pub mod ssh_config;
 pub mod vault;
 
+pub use forwards::{Forward, ForwardKind, ForwardsFile};
 pub use hosts::{Defaults, Group, Host, HostsFile};
 pub use identities::{IdentitiesFile, Identity};
 pub use paths::Paths;

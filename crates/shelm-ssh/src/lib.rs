@@ -2,6 +2,7 @@
 
 mod auth;
 pub mod files;
+pub mod forward;
 mod handler;
 mod prompt;
 mod shell;
@@ -27,6 +28,8 @@ pub type Handle = client::Handle<ClientHandler>;
 pub struct Connection {
     handle: Handle,
     hops: Vec<Handle>,
+    /// Remote forward (-R) yang aktif di koneksi ini.
+    pub(crate) remote_forwards: forward::RemoteRegistry,
 }
 
 impl std::ops::Deref for Connection {
@@ -40,6 +43,11 @@ impl Connection {
     /// Jumlah jump host yang dilewati.
     pub fn hop_count(&self) -> usize {
         self.hops.len()
+    }
+
+    /// `true` bila koneksi SSH sudah terputus.
+    pub fn is_closed(&self) -> bool {
+        self.handle.is_closed()
     }
 }
 
@@ -66,6 +74,7 @@ pub async fn connect(
 ) -> Result<Connection> {
     let chain: Vec<&HostTarget> = target.jumps.iter().chain(std::iter::once(target)).collect();
     let mut hops: Vec<Handle> = Vec::new();
+    let mut last_registry = forward::RemoteRegistry::default();
     let mut prev: Option<Handle> = None;
     for (i, t) in chain.iter().enumerate() {
         let label = if i + 1 < chain.len() {
@@ -73,11 +82,13 @@ pub async fn connect(
         } else {
             ""
         };
+        let registry = forward::RemoteRegistry::default();
         let handler = ClientHandler::new(
             t.host.clone(),
             t.port,
             known_hosts.clone(),
             prompter.clone(),
+            registry.clone(),
         );
         let step = async {
             match &prev {
@@ -104,9 +115,14 @@ pub async fn connect(
             hops.push(p);
         }
         prev = Some(handle);
+        last_registry = registry;
     }
     let handle = prev.expect("rantai minimal berisi target");
-    Ok(Connection { handle, hops })
+    Ok(Connection {
+        handle,
+        hops,
+        remote_forwards: last_registry,
+    })
 }
 
 /// Tutup koneksi dengan sopan, dari target ke hop pertama (error diabaikan).

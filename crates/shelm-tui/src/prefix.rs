@@ -27,6 +27,8 @@ pub enum KeyOutcome {
     CopyMode,
     /// Buka SFTP di samping pane aktif.
     Sftp,
+    /// Panel port forwarding.
+    Forwards,
     Help,
     ScrollPageUp,
     ScrollPageDown,
@@ -82,6 +84,7 @@ impl Prefix {
             KeyCode::Char('b') => KeyOutcome::Broadcast,
             KeyCode::Char('[') => KeyOutcome::CopyMode,
             KeyCode::Char('s') => KeyOutcome::Sftp,
+            KeyCode::Char('f') => KeyOutcome::Forwards,
             KeyCode::Char('?') => KeyOutcome::Help,
             KeyCode::PageUp => KeyOutcome::ScrollPageUp,
             KeyCode::Char(']') | KeyCode::PageDown => KeyOutcome::ScrollPageDown,

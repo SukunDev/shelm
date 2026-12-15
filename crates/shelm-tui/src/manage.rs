@@ -208,7 +208,7 @@ impl App {
                         Ok(id)
                     })
             }
-            FormKind::Host => return,
+            FormKind::Host | FormKind::Forward => return,
         };
         let Some(Modal::Manager(m)) = &mut self.modal else {
             return;

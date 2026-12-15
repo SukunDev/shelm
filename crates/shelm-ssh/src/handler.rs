@@ -4,6 +4,7 @@ use russh::client;
 use russh::keys::{self, HashAlg, PublicKeyOrCertificate};
 use tracing::{info, warn};
 
+use crate::forward::RemoteRegistry;
 use crate::prompt::{Prompt, PromptReply, Prompter};
 
 /// Handler russh: memverifikasi host key terhadap known_hosts OpenSSH
@@ -13,15 +14,23 @@ pub struct ClientHandler {
     port: u16,
     known_hosts: PathBuf,
     prompter: Prompter,
+    remote_forwards: RemoteRegistry,
 }
 
 impl ClientHandler {
-    pub fn new(host: String, port: u16, known_hosts: PathBuf, prompter: Prompter) -> Self {
+    pub fn new(
+        host: String,
+        port: u16,
+        known_hosts: PathBuf,
+        prompter: Prompter,
+        remote_forwards: RemoteRegistry,
+    ) -> Self {
         Self {
             host,
             port,
             known_hosts,
             prompter,
+            remote_forwards,
         }
     }
 }
@@ -50,6 +59,20 @@ fn check(host: &str, port: u16, key: &keys::PublicKey, path: Option<PathBuf>) ->
 
 impl client::Handler for ClientHandler {
     type Error = anyhow::Error;
+
+    async fn server_channel_open_forwarded_tcpip(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        _connected_address: &str,
+        connected_port: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        crate::forward::accept_remote(&self.remote_forwards, channel, connected_port, reply).await;
+        Ok(())
+    }
 
     async fn check_server_key(
         &mut self,

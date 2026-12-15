@@ -3,6 +3,7 @@
 mod app;
 mod copy;
 mod form;
+mod fwd_ui;
 mod hostlist;
 mod layout;
 mod manage;

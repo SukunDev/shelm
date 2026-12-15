@@ -27,6 +27,8 @@
 | 23 | 2026-12-15 | **M2 selesai.** Auto-reconnect, seleksi mouse, resize pane ditunda. Detail: [`06-m2-multi-sesi.md`](06-m2-multi-sesi.md) | Sesuai urutan roadmap |
 | 24 | 2026-12-15 | SFTP sebagai **jenis pane**: `s` di daftar host (tab baru) atau `^a s` di samping terminal (koneksi bersama). Tata letak dua panel ala Midnight Commander, `c` menyalin ke panel seberang | Menyatu dengan split/zoom M2; tidak perlu login ulang |
 | 25 | 2026-12-15 | **M3 selesai.** Transfer paralel per file, resume, edit langsung, chmod ditunda. Detail: [`07-m3-sftp.md`](07-m3-sftp.md) | Sesuai urutan roadmap |
+| 26 | 2026-12-15 | Port forward **memakai koneksi bersama** (pane/forward lain ke host yang sama) atau koneksi background tanpa terminal; SOCKS5 diimplementasi sendiri; R memakai registry port→target di `Connection` | Tidak ada login ganda; forward tetap hidup walau pane ditutup |
+| 27 | 2026-12-15 | **M4 selesai.** Auto-reconnect forward, kecepatan live, SOCKS auth ditunda. Detail: [`08-m4-port-forwarding.md`](08-m4-port-forwarding.md) | Sesuai urutan roadmap |
 
 ## Konsekuensi keputusan #2
 - Butuh terminal emulator di dalam aplikasi (parser VT + grid + scrollback) yang dirender ke buffer ratatui.

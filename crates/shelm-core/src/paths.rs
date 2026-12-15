@@ -38,6 +38,10 @@ impl Paths {
         self.config_dir.join("identities.toml")
     }
 
+    pub fn forwards_file(&self) -> PathBuf {
+        self.config_dir.join("forwards.toml")
+    }
+
     pub fn vault_file(&self) -> PathBuf {
         self.data_dir.join("vault.shelm")
     }

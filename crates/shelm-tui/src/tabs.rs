@@ -484,6 +484,11 @@ impl App {
 
     pub(crate) async fn shutdown(&mut self) {
         let mut conns: Vec<Arc<Connection>> = Vec::new();
+        for c in self.shutdown_forwards() {
+            if !conns.iter().any(|x| Arc::ptr_eq(x, &c)) {
+                conns.push(c);
+            }
+        }
         for p in self.tabs.drain(..).flat_map(|t| t.panes) {
             if let Some(conn) = p.state.conn()
                 && !conns.iter().any(|c| Arc::ptr_eq(c, conn))

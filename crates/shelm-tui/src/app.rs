@@ -11,7 +11,7 @@ use futures::StreamExt;
 use ratatui::DefaultTerminal;
 use ratatui::layout::Rect;
 use shelm_core::ssh_config::{self, SshConfigHost};
-use shelm_core::{HostsFile, IdentitiesFile, Paths, Vault, expand_tilde};
+use shelm_core::{ForwardsFile, HostsFile, IdentitiesFile, Paths, Vault, expand_tilde};
 use shelm_ssh::{Prompt, PromptReply, PromptRequest, Prompter};
 use shelm_term::TermEvent;
 use shelm_term::input::{self, MouseAction};
@@ -20,6 +20,7 @@ use tokio::time::{Instant, sleep_until};
 
 use crate::copy::{CopyState, osc52};
 use crate::form::{Form, FormAction, FormMode};
+use crate::fwd_ui::{FwdPanel, FwdRuntime};
 use crate::hostlist::{HostList, Source, build_entries};
 use crate::layout::PaneId;
 use crate::manage::{ManageKind, Manager};
@@ -64,6 +65,7 @@ pub enum Modal {
     },
     Help,
     Vault(VaultModal),
+    Forwards(FwdPanel),
 }
 
 pub struct Flash {
@@ -76,6 +78,9 @@ pub struct App {
     pub(crate) paths: Paths,
     pub(crate) file: HostsFile,
     pub(crate) ids: IdentitiesFile,
+    pub(crate) forwards: ForwardsFile,
+    /// Status forward yang sedang/pernah dijalankan (per id rule).
+    pub(crate) fwd_rt: HashMap<String, FwdRuntime>,
     ssh_hosts: Vec<SshConfigHost>,
     pub(crate) list: HostList,
     pub(crate) searching: bool,
@@ -116,6 +121,7 @@ impl App {
         let file = HostsFile::load(&paths.hosts_file())?;
         let vault = Vault::open(&paths.vault_file())?;
         let ids = IdentitiesFile::load(&paths.identities_file())?;
+        let forwards = ForwardsFile::load(&paths.forwards_file())?;
         let (git_remotes, ssh_hosts): (Vec<_>, Vec<_>) =
             ssh_config::load(&expand_tilde("~/.ssh/config"))
                 .into_iter()
@@ -126,6 +132,8 @@ impl App {
             paths,
             file,
             ids,
+            forwards,
+            fwd_rt: HashMap::new(),
             ssh_hosts,
             list: HostList::default(),
             searching: false,
@@ -183,6 +191,8 @@ impl App {
         let mut input = EventStream::new();
         let mut lock_tick = tokio::time::interval(Duration::from_secs(30));
         let mut transfer_tick = tokio::time::interval(Duration::from_millis(150));
+        let mut fwd_tick = tokio::time::interval(Duration::from_secs(1));
+        self.autostart_forwards();
         while !self.quit {
             let frame_at = self.next_frame;
             let flash_at = self.flash.as_ref().map(|f| f.until);
@@ -199,6 +209,12 @@ impl App {
                 }
                 _ = transfer_tick.tick(), if self.any_transfer_running() => {
                     if self.active_tab().is_some() {
+                        self.schedule();
+                    }
+                }
+                _ = fwd_tick.tick(), if !self.fwd_rt.is_empty() => {
+                    let changed = self.check_forwards();
+                    if changed || matches!(self.modal, Some(Modal::Forwards(_))) {
                         self.schedule();
                     }
                 }
@@ -272,6 +288,10 @@ impl App {
             }
             AppEvent::Sftp(id, ev) => {
                 self.on_sftp_event(id, ev);
+                self.schedule();
+            }
+            AppEvent::Forward(fid, res) => {
+                self.on_forward_result(fid, *res);
                 self.schedule();
             }
             AppEvent::VaultKey(purpose, result) => {
@@ -375,6 +395,9 @@ impl App {
         } else if let Some(Modal::Manager(Manager { form: Some(f), .. })) = &mut self.modal {
             let focus = f.focus;
             insert(&mut f.fields[focus]);
+        } else if let Some(Modal::Forwards(FwdPanel { form: Some(f), .. })) = &mut self.modal {
+            let focus = f.focus;
+            insert(&mut f.fields[focus]);
         } else if let Some(Modal::Vault(m)) = &mut self.modal {
             let field = if m.focus == 0 {
                 &mut m.master
@@ -455,6 +478,7 @@ impl App {
             Some(Modal::Help) => self.modal = None,
             Some(Modal::Vault(_)) => self.vault_modal_key(k),
             Some(Modal::Manager(_)) => self.manager_key(k),
+            Some(Modal::Forwards(_)) => self.forwards_key(k),
             None => {}
         }
     }
@@ -508,6 +532,7 @@ impl App {
                 self.modal = Some(Modal::Form(form));
             }
             KeyCode::Char('i') => self.open_manager(ManageKind::Identities),
+            KeyCode::Char('f') => self.open_forwards(),
             KeyCode::Char('m') => self.open_manager(ManageKind::Groups),
             KeyCode::Char('e') => self.edit_selected(),
             KeyCode::Char('d') | KeyCode::Delete => self.confirm_delete(),
@@ -547,6 +572,7 @@ impl App {
             KeyOutcome::Broadcast => self.toggle_broadcast(),
             KeyOutcome::CopyMode => self.enter_copy_mode(),
             KeyOutcome::Sftp => self.sftp_beside(),
+            KeyOutcome::Forwards => self.open_forwards(),
             KeyOutcome::Help => self.modal = Some(Modal::Help),
             KeyOutcome::ScrollPageUp | KeyOutcome::ScrollPageDown => {
                 if let Some(s) = self.live_session() {
@@ -624,14 +650,20 @@ impl App {
 
     fn request_quit(&mut self) {
         let open = self.open_pane_count();
-        if open == 0 {
-            self.quit = true;
-        } else {
-            self.modal = Some(Modal::Confirm {
-                message: format!("Tutup {open} sesi aktif dan keluar dari shelm?"),
-                action: ConfirmAction::Quit,
-            });
-        }
+        let fwd = self.running_forwards();
+        let what = match (open, fwd) {
+            (0, 0) => {
+                self.quit = true;
+                return;
+            }
+            (n, 0) => format!("{n} sesi aktif"),
+            (0, f) => format!("{f} port forward aktif"),
+            (n, f) => format!("{n} sesi dan {f} port forward aktif"),
+        };
+        self.modal = Some(Modal::Confirm {
+            message: format!("Tutup {what} dan keluar dari shelm?"),
+            action: ConfirmAction::Quit,
+        });
     }
 
     /// Entri terpilih yang siap di-connect (menampilkan error/peringatan).
