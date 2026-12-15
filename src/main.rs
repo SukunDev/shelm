@@ -1,16 +1,8 @@
 //! `shelm` — SSH workspace untuk terminal.
 
-use std::io::stdout;
-
 use anyhow::Result;
-use crossterm::event::{
-    DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
-    EnableFocusChange, EnableMouseCapture, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
-    PushKeyboardEnhancementFlags,
-};
-use crossterm::execute;
 use shelm_core::Paths;
-use shelm_tui::App;
+use shelm_tui::{App, termmode};
 
 fn init_logging(paths: &Paths) -> Option<tracing_appender::non_blocking::WorkerGuard> {
     let dir = paths.log_dir();
@@ -26,16 +18,6 @@ fn init_logging(paths: &Paths) -> Option<tracing_appender::non_blocking::WorkerG
         )
         .init();
     Some(guard)
-}
-
-fn disable_extras() {
-    let _ = execute!(stdout(), PopKeyboardEnhancementFlags);
-    let _ = execute!(
-        stdout(),
-        DisableMouseCapture,
-        DisableBracketedPaste,
-        DisableFocusChange
-    );
 }
 
 #[tokio::main]
@@ -56,27 +38,14 @@ async fn main() -> Result<()> {
     let mut terminal = ratatui::init();
     let prev_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        disable_extras();
+        termmode::disable_extras();
         prev_hook(info);
     }));
-    execute!(
-        stdout(),
-        EnableMouseCapture,
-        EnableBracketedPaste,
-        EnableFocusChange
-    )?;
-    // Protokol keyboard kitty (kitty, foot, WezTerm, Ghostty, Alacritty):
-    // membedakan Ctrl+Backspace dari Ctrl+H, dan Esc dari Alt+…
-    if crossterm::terminal::supports_keyboard_enhancement().unwrap_or(false) {
-        execute!(
-            stdout(),
-            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
-        )?;
-    }
+    termmode::enable_extras()?;
 
     let result = app.run(&mut terminal).await;
 
-    disable_extras();
+    termmode::disable_extras();
     ratatui::restore();
     result
 }

@@ -1411,12 +1411,23 @@ impl App {
                 key("Esc"),
                 Span::raw(" batal"),
             ]),
+            Some(SftpInput::EditConflict(job)) => Line::from(vec![
+                Span::styled(
+                    format!(" {} di server berubah sejak dibuka. ", job.name()),
+                    Style::new().fg(Color::Yellow).bold(),
+                ),
+                key("t"),
+                Span::raw(" timpa  "),
+                key("Esc"),
+                Span::raw(" batal (simpan salinan lokal)"),
+            ]),
             None => Line::from(hints(&[
                 ("Tab", "pindah panel"),
                 ("Enter/⌫", "buka/naik"),
                 ("Space", "tandai"),
                 ("c", "salin ⇄"),
                 ("r", "ganti nama"),
+                ("e", "edit"),
                 ("m", "direktori baru"),
                 ("D", "hapus"),
                 ("p", "chmod"),

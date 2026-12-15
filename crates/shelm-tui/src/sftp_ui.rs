@@ -10,6 +10,7 @@ use shelm_ssh::Connection;
 use shelm_ssh::files::{self, CopyMode, FileEntry, Fs, Item, Progress};
 
 use crate::app::App;
+use crate::edit::{self, EDIT_LIMIT, EditJob, PushOutcome};
 use crate::layout::PaneId;
 use crate::reconnect::Resume;
 use crate::session::AppEvent;
@@ -121,11 +122,22 @@ pub struct Transfer {
 
 pub enum SftpInput {
     Mkdir(LineInput),
-    Rename { from: String, input: LineInput },
+    Rename {
+        from: String,
+        input: LineInput,
+    },
     Filter(LineInput),
     ConfirmDelete(Vec<Item>),
-    ConfirmOverwrite { items: Vec<Item>, clash: usize },
-    Chmod { items: Vec<Item>, input: LineInput },
+    ConfirmOverwrite {
+        items: Vec<Item>,
+        clash: usize,
+    },
+    Chmod {
+        items: Vec<Item>,
+        input: LineInput,
+    },
+    /// File di server berubah sejak dibuka untuk diedit.
+    EditConflict(Box<EditJob>),
 }
 
 pub struct SftpView {
@@ -161,6 +173,8 @@ pub enum SftpEvent {
         id: u64,
         result: Result<(), String>,
     },
+    EditReady(Result<Box<EditJob>, String>),
+    EditPushed(PushOutcome),
 }
 
 impl SftpView {
@@ -210,6 +224,15 @@ enum Job {
         dst_dir: String,
         progress: Arc<Progress>,
         mode: CopyMode,
+    },
+    FetchEdit {
+        side: usize,
+        fs: Fs,
+        path: String,
+    },
+    PushEdit {
+        job: Box<EditJob>,
+        force: bool,
     },
 }
 
@@ -285,6 +308,10 @@ impl App {
         let tx = self.tx.clone();
         tokio::spawn(async move {
             let ev = match job {
+                Job::FetchEdit { side, fs, path } => {
+                    SftpEvent::EditReady(edit::fetch(pane, side, fs, path).await)
+                }
+                Job::PushEdit { job, force } => SftpEvent::EditPushed(edit::push(job, force).await),
                 Job::List { side, fs, path } => {
                     let result = fs.list(&path).await.map_err(|e| format!("{e:#}"));
                     SftpEvent::Listed { side, path, result }
@@ -348,6 +375,11 @@ impl App {
     }
 
     pub(crate) fn on_sftp_event(&mut self, id: PaneId, ev: SftpEvent) {
+        let ev = match ev {
+            SftpEvent::EditReady(r) => return self.on_edit_ready(r),
+            SftpEvent::EditPushed(o) => return self.on_edit_pushed(id, o),
+            ev => ev,
+        };
         let mut jobs = Vec::new();
         let mut flash: Option<(String, bool)> = None;
         {
@@ -441,6 +473,7 @@ impl App {
                         v.transfers.retain(|t| !drop.contains(&t.id));
                     }
                 }
+                SftpEvent::EditReady(_) | SftpEvent::EditPushed(_) => {}
             }
         }
         if let Some((m, e)) = flash {
@@ -449,6 +482,99 @@ impl App {
         for j in jobs {
             self.run_job(id, j);
         }
+    }
+
+    fn on_edit_ready(&mut self, r: Result<Box<EditJob>, String>) {
+        match r {
+            Ok(job) if self.pending_editor.is_none() && !self.editing => {
+                self.pending_editor = Some(job)
+            }
+            Ok(_) => self.flash("Editor lain masih terbuka", true),
+            Err(e) => self.flash(e, true),
+        }
+    }
+
+    /// Dipanggil setelah editor ditutup.
+    pub(crate) fn finish_edit(
+        &mut self,
+        job: Box<EditJob>,
+        status: std::io::Result<std::process::ExitStatus>,
+    ) {
+        let status = match status {
+            Ok(s) => s,
+            Err(e) => {
+                return self.flash(format!("Gagal menjalankan editor: {e}"), true);
+            }
+        };
+        let now = std::fs::read(&job.local).ok();
+        let changed = now.as_deref() != Some(job.original.as_slice());
+        if !status.success() {
+            let code = status
+                .code()
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "?".into());
+            let msg = if changed && job.remote.is_some() {
+                format!(
+                    "Editor keluar dengan kode {code}; tidak disimpan · salinan di {}",
+                    job.keep_copy()
+                )
+            } else {
+                format!("Editor keluar dengan kode {code}")
+            };
+            return self.flash(msg, true);
+        }
+        if !changed {
+            return self.flash("Tidak ada perubahan", false);
+        }
+        let pane = job.pane;
+        if job.remote.is_none() {
+            let (side, name) = (job.side, job.name());
+            self.on_edit_pushed(pane, PushOutcome::Saved { side, name });
+            return;
+        }
+        self.flash(format!("Menyimpan {} ke server…", job.name()), false);
+        self.run_job(pane, Job::PushEdit { job, force: false });
+    }
+
+    fn on_edit_pushed(&mut self, id: PaneId, outcome: PushOutcome) {
+        match outcome {
+            PushOutcome::Saved { side, name } => {
+                let remote = side == REMOTE;
+                if let Some(v) = self.sftp_view_mut(id) {
+                    let p = &mut v.panels[side];
+                    p.select_after = Some(name);
+                    let job = Job::List {
+                        side,
+                        fs: p.fs.clone(),
+                        path: p.cwd.clone(),
+                    };
+                    self.run_job(id, job);
+                }
+                self.flash(
+                    if remote {
+                        "Disimpan ke server"
+                    } else {
+                        "Disimpan"
+                    },
+                    false,
+                );
+            }
+            PushOutcome::Conflict(job) => match self.sftp_view_mut(id) {
+                Some(v) if v.input.is_none() => v.input = Some(SftpInput::EditConflict(job)),
+                _ => {
+                    let path = job.keep_copy();
+                    self.flash(
+                        format!("File di server berubah; tidak disimpan · salinan di {path}"),
+                        true,
+                    );
+                }
+            },
+            PushOutcome::Failed(e, job) => {
+                let path = job.keep_copy();
+                self.flash(format!("Gagal menyimpan: {e} · salinan di {path}"), true);
+            }
+        }
+        self.schedule();
     }
 
     pub(crate) fn sftp_key(&mut self, id: PaneId, k: KeyEvent) {
@@ -648,6 +774,23 @@ fn sftp_browse_key(
                 });
             }
         }
+        KeyCode::Char('e') | KeyCode::F(4) => {
+            if let Some(Row::Entry(i)) = rows.get(p.selected) {
+                let e = &p.entries[*i];
+                if e.is_dir {
+                    return;
+                }
+                if e.size > EDIT_LIMIT {
+                    *flash = Some(("File terlalu besar untuk diedit (maks 10 MB)".into(), true));
+                    return;
+                }
+                jobs.push(Job::FetchEdit {
+                    side,
+                    fs: p.fs.clone(),
+                    path: files::join(&p.cwd, &e.name),
+                });
+            }
+        }
         KeyCode::Char('p') => {
             let items = p.targets(show);
             if items.is_empty() {
@@ -804,6 +947,16 @@ fn sftp_input_key(
     let overwrite = yes || matches!(k.code, KeyCode::Char('t'));
     let resume = matches!(k.code, KeyCode::Char('l'));
     match v.input.take() {
+        Some(SftpInput::EditConflict(job)) if matches!(k.code, KeyCode::Char('t')) => {
+            jobs.push(Job::PushEdit { job, force: true });
+        }
+        Some(SftpInput::EditConflict(job)) => {
+            let path = job.keep_copy();
+            *flash = Some((
+                format!("Tidak disimpan ke server · salinan di {path}"),
+                false,
+            ));
+        }
         Some(SftpInput::ConfirmDelete(items)) if yes => {
             let p = &v.panels[side];
             jobs.push(Job::Op {

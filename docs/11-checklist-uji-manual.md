@@ -55,6 +55,8 @@
 - [ ] Folder berisi banyak file: baris transfer menampilkan `nama +3` (paralel) (M9)
 - [ ] Batalkan download besar (`C`), lalu `c` → `l`: transfer melanjutkan, file utuh (M9)
 - [ ] `p` → `600` pada file remote, lalu `ls -l` di server (M9)
+- [ ] `e` pada file konfigurasi remote, edit di editor favorit, lalu simpan: isi di server berubah (M10)
+- [ ] Edit sambil file diubah dari pane terminal: dialog konflik muncul (M10)
 - [ ] `^a s` di samping terminal
 
 ## Port forwarding (M4)

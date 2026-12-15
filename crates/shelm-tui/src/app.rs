@@ -117,6 +117,10 @@ pub struct App {
     /// `silent_blocked`.
     pub(crate) silent_ctx: std::collections::HashSet<u64>,
     pub(crate) silent_blocked: std::collections::HashSet<u64>,
+    /// File siap dibuka di `$EDITOR` pada iterasi event loop berikutnya.
+    pub(crate) pending_editor: Option<Box<crate::edit::EditJob>>,
+    /// Editor sedang berjalan (terminal diserahkan).
+    pub(crate) editing: bool,
     /// Pane yang sedang login ulang mewakili grupnya (pane → id grup).
     pub(crate) reconnect_leaders: HashMap<PaneId, usize>,
     pub(crate) tx: mpsc::Sender<AppEvent>,
@@ -174,6 +178,8 @@ impl App {
             reconnect_leaders: HashMap::new(),
             silent_ctx: Default::default(),
             silent_blocked: Default::default(),
+            pending_editor: None,
+            editing: false,
             tx,
             rx,
             prompt_rx,
@@ -196,7 +202,7 @@ impl App {
         pane_area(self.screen.0, self.screen.1)
     }
 
-    fn schedule(&mut self) {
+    pub(crate) fn schedule(&mut self) {
         if self.next_frame.is_none() {
             self.next_frame = Some((self.last_draw + FRAME).max(Instant::now()));
         }
@@ -211,7 +217,11 @@ impl App {
     }
 
     pub async fn run(mut self, terminal: &mut DefaultTerminal) -> Result<()> {
-        let mut input = EventStream::new();
+        let mut input = Some(EventStream::new());
+        // Editor yang sedang berjalan: input dilepas dan layar tidak digambar,
+        // tapi event sesi, forward, dan SFTP tetap diproses.
+        let mut editor: Option<(Box<crate::edit::EditJob>, crate::edit::EditorRun)> = None;
+        let mut _sigint = None;
         let mut lock_tick = tokio::time::interval(Duration::from_secs(30));
         let mut transfer_tick = tokio::time::interval(Duration::from_millis(150));
         // Tick kesehatan: forward yang putus, pane SFTP yang putus, dan
@@ -219,13 +229,41 @@ impl App {
         let mut health_tick = tokio::time::interval(Duration::from_secs(1));
         self.autostart_forwards();
         while !self.quit {
-            let frame_at = self.next_frame;
+            if editor.is_none()
+                && let Some(job) = self.pending_editor.take()
+            {
+                // Ctrl+C di editor yang tidak memakai raw mode jangan sampai
+                // mematikan shelm.
+                if _sigint.is_none() {
+                    _sigint =
+                        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())
+                            .ok();
+                }
+                input = None;
+                crate::termmode::suspend();
+                let run = crate::edit::spawn_editor(&job.local);
+                editor = Some((job, run));
+                self.editing = true;
+            }
+            let frame_at = self.next_frame.filter(|_| editor.is_none());
             let flash_at = self.flash.as_ref().map(|f| f.until);
             tokio::select! {
-                ev = input.next() => match ev {
+                ev = async { input.as_mut().expect("input aktif").next().await }, if input.is_some() => match ev {
                     Some(Ok(ev)) => self.on_event(ev),
                     Some(Err(e)) => return Err(e.into()),
                     None => break,
+                },
+                status = async { (&mut editor.as_mut().expect("editor aktif").1).await }, if editor.is_some() => {
+                    let (job, _) = editor.take().expect("editor aktif");
+                    self.editing = false;
+                    crate::termmode::resume()?;
+                    terminal.clear()?;
+                    input = Some(EventStream::new());
+                    if let Ok((w, h)) = crossterm::terminal::size() {
+                        self.on_event(Event::Resize(w, h));
+                    }
+                    self.finish_edit(job, status);
+                    self.schedule();
                 },
                 Some(ev) = self.rx.recv() => self.on_app_event(ev),
                 Some(req) = self.prompt_rx.recv() => {

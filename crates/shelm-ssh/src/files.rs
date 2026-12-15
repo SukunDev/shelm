@@ -281,6 +281,53 @@ impl Fs {
         }
     }
 
+    /// Tanda versi file: `(ukuran, mtime)`. Dipakai untuk mendeteksi file
+    /// yang berubah di tempat lain selama diedit.
+    pub async fn stat_sig(&self, path: &str) -> Result<(u64, Option<u64>)> {
+        match self {
+            Fs::Local => {
+                let m = tokio::fs::metadata(path)
+                    .await
+                    .with_context(|| format!("gagal membaca {path}"))?;
+                Ok((m.len(), mtime_of(&m)))
+            }
+            Fs::Remote(s) => {
+                let m = s
+                    .metadata(path)
+                    .await
+                    .with_context(|| format!("gagal membaca {path}"))?;
+                Ok((m.size.unwrap_or(0), m.mtime.map(u64::from)))
+            }
+        }
+    }
+
+    /// Baca seluruh isi file; gagal bila lebih dari `limit` byte.
+    pub async fn read_all(&self, path: &str, limit: u64) -> Result<Vec<u8>> {
+        let mut r = self.open_read_at(path, 0).await?;
+        let mut out = Vec::new();
+        (&mut r)
+            .take(limit + 1)
+            .read_to_end(&mut out)
+            .await
+            .with_context(|| format!("gagal membaca {path}"))?;
+        if out.len() as u64 > limit {
+            bail!("file lebih dari {}", human(limit));
+        }
+        Ok(out)
+    }
+
+    /// Tulis ulang isi file (truncate). File yang sudah ada mempertahankan
+    /// permission-nya.
+    pub async fn write_all(&self, path: &str, data: &[u8]) -> Result<()> {
+        let mut w = self.open_write(path, None).await?;
+        w.write_all(data)
+            .await
+            .with_context(|| format!("gagal menulis {path}"))?;
+        w.shutdown()
+            .await
+            .with_context(|| format!("gagal menutup {path}"))
+    }
+
     /// Buka untuk dibaca, mulai dari byte `offset`.
     async fn open_read_at(&self, path: &str, offset: u64) -> Result<Reader> {
         let ctx = || format!("gagal membaca {path}");
@@ -355,6 +402,20 @@ fn mtime_of(m: &std::fs::Metadata) -> Option<u64> {
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
         .map(|d| d.as_secs())
+}
+
+/// "10 MB" (untuk pesan error).
+fn human(n: u64) -> String {
+    if n >= 1024 * 1024 {
+        format!("{} MB", n / (1024 * 1024))
+    } else {
+        format!("{} KB", n / 1024)
+    }
+}
+
+/// Heuristik file biner: ada byte NUL di 8 KiB pertama.
+pub fn is_binary(data: &[u8]) -> bool {
+    data.iter().take(8192).any(|&b| b == 0)
 }
 
 /// Progress transfer yang bisa dibaca UI kapan saja.
@@ -764,5 +825,20 @@ mod tests {
             Fs::Local.file_size(dir.path().to_str().unwrap()).await,
             None
         );
+    }
+
+    #[tokio::test]
+    async fn read_write_all_and_sig() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = format!("{}/c.conf", dir.path().to_str().unwrap());
+        let fs = Fs::Local;
+        fs.write_all(&f, b"lama\n").await.unwrap();
+        let sig = fs.stat_sig(&f).await.unwrap();
+        assert_eq!(fs.read_all(&f, 100).await.unwrap(), b"lama\n");
+        assert!(fs.read_all(&f, 3).await.is_err());
+        fs.write_all(&f, b"baru sekali\n").await.unwrap();
+        assert_ne!(fs.stat_sig(&f).await.unwrap(), sig);
+        assert!(is_binary(b"ab\0c"));
+        assert!(!is_binary("teks biasa ✓".as_bytes()));
     }
 }

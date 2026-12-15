@@ -87,7 +87,7 @@ SFTP adalah jenis pane biasa, jadi bisa digabung dengan fitur M2: split, zoom, p
 
 ## Belum dikerjakan (ditunda)
 - ~~Transfer paralel per file~~ dan ~~resume transfer yang terputus~~: selesai di M9, lihat [`17-m9-sftp-lanjutan.md`](17-m9-sftp-lanjutan.md).
-- Preview atau edit file secara langsung (buka di `$EDITOR`), direncanakan untuk M10.
+- ~~Edit file di `$EDITOR`~~: selesai di M10, lihat [`18-m10-sftp-edit.md`](18-m10-sftp-edit.md). Preview tanpa edit belum.
 - ~~Ubah permission (chmod)~~: selesai di M9. Ubah owner belum.
 - Waktu dalam zona waktu lokal (sekarang UTC).
 - Drag & drop dan seleksi dengan mouse.

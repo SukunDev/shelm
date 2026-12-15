@@ -2,6 +2,7 @@
 
 mod app;
 mod copy;
+mod edit;
 mod form;
 mod fwd_ui;
 mod hostlist;
@@ -16,6 +17,7 @@ mod session;
 mod sftp_ui;
 mod snip_ui;
 mod tabs;
+pub mod termmode;
 mod textinput;
 mod ui;
 mod vault_ui;
