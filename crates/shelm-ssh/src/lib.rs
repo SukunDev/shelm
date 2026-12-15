@@ -18,10 +18,42 @@ pub use prompt::{Prompt, PromptReply, PromptRequest, Prompter};
 pub use russh::ChannelMsg;
 pub use shell::{ShellChannel, ShellReader, ShellWriter};
 
-/// Handle koneksi SSH yang sudah terautentikasi.
-pub type Connection = client::Handle<ClientHandler>;
+/// Handle russh untuk satu hop.
+pub type Handle = client::Handle<ClientHandler>;
 
-/// Buka koneksi TCP + handshake SSH + autentikasi. Interaksi dengan user
+/// Koneksi SSH yang sudah terautentikasi. Bila lewat jump host, koneksi ke
+/// tiap hop disimpan agar tetap hidup selama koneksi utama dipakai.
+pub struct Connection {
+    handle: Handle,
+    hops: Vec<Handle>,
+}
+
+impl std::ops::Deref for Connection {
+    type Target = Handle;
+    fn deref(&self) -> &Handle {
+        &self.handle
+    }
+}
+
+impl Connection {
+    /// Jumlah jump host yang dilewati.
+    pub fn hop_count(&self) -> usize {
+        self.hops.len()
+    }
+}
+
+fn client_config() -> Arc<client::Config> {
+    Arc::new(client::Config {
+        keepalive_interval: Some(Duration::from_secs(30)),
+        nodelay: true,
+        ..Default::default()
+    })
+}
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Hubungkan ke `target`, melewati `target.jumps` secara berurutan. Tiap hop
+/// diverifikasi host key-nya dan diautentikasi sendiri. Interaksi dengan user
 /// (fingerprint, passphrase, password) lewat `prompter`.
 ///
 /// `known_hosts` = file milik shelm (dibaca + ditulis). `~/.ssh/known_hosts`
@@ -31,32 +63,60 @@ pub async fn connect(
     known_hosts: PathBuf,
     prompter: Prompter,
 ) -> Result<Connection> {
-    let config = Arc::new(client::Config {
-        keepalive_interval: Some(Duration::from_secs(30)),
-        nodelay: true,
-        ..Default::default()
-    });
-    let handler = ClientHandler::new(
-        target.host.clone(),
-        target.port,
-        known_hosts,
-        prompter.clone(),
-    );
-    let addr = (target.host.as_str(), target.port);
-    let mut handle = tokio::time::timeout(
-        Duration::from_secs(20),
-        client::connect(config, addr, handler),
-    )
-    .await
-    .map_err(|_| anyhow::anyhow!("timeout saat menghubungi {}:{}", target.host, target.port))?
-    .with_context(|| format!("gagal terhubung ke {}:{}", target.host, target.port))?;
-    auth::authenticate(&mut handle, target, &prompter).await?;
-    Ok(handle)
+    let chain: Vec<&HostTarget> = target.jumps.iter().chain(std::iter::once(target)).collect();
+    let mut hops: Vec<Handle> = Vec::new();
+    let mut prev: Option<Handle> = None;
+    for (i, t) in chain.iter().enumerate() {
+        let label = if i + 1 < chain.len() {
+            "jump host "
+        } else {
+            ""
+        };
+        let handler = ClientHandler::new(
+            t.host.clone(),
+            t.port,
+            known_hosts.clone(),
+            prompter.clone(),
+        );
+        let step = async {
+            match &prev {
+                None => client::connect(client_config(), (t.host.as_str(), t.port), handler).await,
+                Some(via) => {
+                    let ch = via
+                        .channel_open_direct_tcpip(t.host.clone(), t.port as u32, "127.0.0.1", 0)
+                        .await
+                        .with_context(|| {
+                            format!("jump host menolak meneruskan ke {}:{}", t.host, t.port)
+                        })?;
+                    client::connect_stream(client_config(), ch.into_stream(), handler).await
+                }
+            }
+        };
+        let mut handle = tokio::time::timeout(CONNECT_TIMEOUT, step)
+            .await
+            .map_err(|_| anyhow::anyhow!("timeout saat menghubungi {label}{}:{}", t.host, t.port))?
+            .with_context(|| format!("gagal terhubung ke {label}{}:{}", t.host, t.port))?;
+        auth::authenticate(&mut handle, t, &prompter)
+            .await
+            .with_context(|| format!("login ke {label}{}@{} gagal", t.user, t.host))?;
+        if let Some(p) = prev.take() {
+            hops.push(p);
+        }
+        prev = Some(handle);
+    }
+    let handle = prev.expect("rantai minimal berisi target");
+    Ok(Connection { handle, hops })
 }
 
-/// Tutup koneksi dengan sopan (error diabaikan: koneksi mungkin sudah putus).
+/// Tutup koneksi dengan sopan, dari target ke hop pertama (error diabaikan).
 pub async fn disconnect(conn: &Connection) {
     let _ = conn
+        .handle
         .disconnect(russh::Disconnect::ByApplication, "", "en")
         .await;
+    for hop in conn.hops.iter().rev() {
+        let _ = hop
+            .disconnect(russh::Disconnect::ByApplication, "", "en")
+            .await;
+    }
 }

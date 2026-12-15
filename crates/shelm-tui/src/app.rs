@@ -650,6 +650,10 @@ impl App {
         let Some(entry) = self.list.selected_entry().cloned() else {
             return;
         };
+        if let Some(e) = &entry.error {
+            self.flash(format!("Tidak bisa connect: {e}"), true);
+            return;
+        }
         if let Some(w) = &entry.warning {
             self.flash(w.clone(), false);
         }

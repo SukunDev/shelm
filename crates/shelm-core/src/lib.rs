@@ -27,6 +27,8 @@ pub struct HostTarget {
     pub identity: Option<String>,
     /// Awalan nama entri vault untuk host ini, mis. `host/web-prod`.
     pub vault_scope: Option<String>,
+    /// Jump host berurutan dari hop pertama (paling dekat dengan kita).
+    pub jumps: Vec<HostTarget>,
 }
 
 impl HostTarget {

@@ -382,6 +382,19 @@ impl App {
                 ),
             ]),
         ];
+        if !t.jumps.is_empty() {
+            let mut via: Vec<Span> = vec![label("Lewat")];
+            for (n, hop) in t.jumps.iter().enumerate() {
+                if n > 0 {
+                    via.push(Span::styled(" → ", DIM));
+                }
+                via.push(Span::styled(
+                    format!("{}@{}", hop.user, hop.host),
+                    Style::new().fg(Color::Magenta),
+                ));
+            }
+            lines.push(Line::from(via));
+        }
         if !e.host.tags.is_empty() {
             lines.push(Line::from(vec![
                 label("Tag"),
@@ -415,6 +428,13 @@ impl App {
                 label("Sesi"),
                 Span::styled(format!("{open} terhubung"), Style::new().fg(Color::Green)),
             ]));
+        }
+        if let Some(err) = &e.error {
+            lines.push(Line::raw(""));
+            lines.push(Line::from(Span::styled(
+                format!("✖ {err}"),
+                Style::new().fg(Color::Red),
+            )));
         }
         if let Some(w) = &e.warning {
             lines.push(Line::raw(""));

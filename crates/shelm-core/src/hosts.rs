@@ -37,6 +37,9 @@ pub struct Group {
     /// Identity (id di identities.toml).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub identity: Option<String>,
+    /// Jump host (id atau nama host shelm). String kosong = hapus warisan.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jump: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +57,9 @@ pub struct Host {
     /// Identity (id di identities.toml).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub identity: Option<String>,
+    /// Jump host (id atau nama host shelm). String kosong = hapus warisan.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jump: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -169,6 +175,7 @@ impl HostsFile {
             startup: host.startup.clone().filter(|s| !s.trim().is_empty()),
             identity,
             vault_scope: None,
+            jumps: Vec::new(),
         }
     }
 
@@ -212,6 +219,54 @@ impl HostsFile {
             cur = self.groups.get(id).and_then(|g| g.parent.as_deref());
         }
         false
+    }
+
+    /// Cari host berdasarkan id atau nama (case-insensitive).
+    pub fn find_host(&self, name: &str) -> Option<(&String, &Host)> {
+        let name = name.trim();
+        self.hosts.get_key_value(name).or_else(|| {
+            self.hosts
+                .iter()
+                .find(|(id, h)| id.eq_ignore_ascii_case(name) || h.name.eq_ignore_ascii_case(name))
+        })
+    }
+
+    /// Referensi jump host yang berlaku: host → grup terdekat → … ; string
+    /// kosong menghentikan pewarisan.
+    fn jump_ref<'a>(&'a self, host: &'a Host) -> Option<&'a str> {
+        let own = host.jump.as_deref();
+        let inherited = || {
+            self.group_chain(host.group.as_deref())
+                .into_iter()
+                .find_map(|g| g.jump.as_deref())
+        };
+        own.or_else(inherited)
+            .map(str::trim)
+            .filter(|j| !j.is_empty())
+    }
+
+    /// Rantai jump host (id, host) dari hop pertama. Error bila host tidak
+    /// ditemukan atau membentuk siklus.
+    pub fn jump_chain<'a>(
+        &'a self,
+        start_id: Option<&str>,
+        host: &'a Host,
+    ) -> Result<Vec<(&'a String, &'a Host)>, String> {
+        let mut chain: Vec<(&String, &Host)> = Vec::new();
+        let mut seen: Vec<&str> = start_id.into_iter().collect();
+        let mut cur = self.jump_ref(host);
+        while let Some(r) = cur {
+            let (id, h) = self
+                .find_host(r)
+                .ok_or_else(|| format!("jump host \"{r}\" tidak ditemukan"))?;
+            if seen.contains(&id.as_str()) || chain.len() >= 8 {
+                return Err(format!("jump host membentuk siklus di \"{}\"", h.name));
+            }
+            seen.push(id);
+            chain.insert(0, (id, h));
+            cur = self.jump_ref(h);
+        }
+        Ok(chain)
     }
 
     /// (jumlah host, jumlah sub-grup) yang memakai grup ini.
@@ -376,6 +431,59 @@ user = "deploy"
         );
         let c = f.resolve(&f.hosts["c"], &ids);
         assert_eq!(c.user, "admin");
+    }
+
+    #[test]
+    fn jump_chain_inherit_and_cycle() {
+        let mut f: HostsFile = toml::from_str(
+            r#"
+[groups.prod]
+name = "Prod"
+jump = "Bastion"
+[hosts.edge]
+name = "Edge"
+address = "edge"
+[hosts.bastion]
+name = "Bastion"
+address = "b"
+group = "prod"
+jump = "edge"
+[hosts.web]
+name = "Web"
+address = "w"
+group = "prod"
+[hosts.solo]
+name = "Solo"
+address = "s"
+group = "prod"
+jump = ""
+"#,
+        )
+        .unwrap();
+        let ids: Vec<_> = f
+            .jump_chain(Some("web"), &f.hosts["web"])
+            .unwrap()
+            .into_iter()
+            .map(|(i, _)| i.as_str())
+            .collect();
+        assert_eq!(ids, ["edge", "bastion"]);
+        assert!(
+            f.jump_chain(Some("solo"), &f.hosts["solo"])
+                .unwrap()
+                .is_empty()
+        );
+        f.hosts.get_mut("edge").unwrap().jump = Some("web".into());
+        assert!(
+            f.jump_chain(Some("web"), &f.hosts["web"])
+                .unwrap_err()
+                .contains("siklus")
+        );
+        f.hosts.get_mut("edge").unwrap().jump = Some("nope".into());
+        assert!(
+            f.jump_chain(Some("web"), &f.hosts["web"])
+                .unwrap_err()
+                .contains("tidak ditemukan")
+        );
     }
 
     #[test]

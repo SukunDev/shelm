@@ -6,12 +6,12 @@ use russh::keys::{self, PrivateKeyWithHashAlg};
 use shelm_core::HostTarget;
 use tracing::{debug, info};
 
-use crate::Connection;
+use crate::Handle;
 use crate::prompt::{Prompt, Prompter};
 
 /// Coba autentikasi berurutan: key file → ssh-agent → password.
 pub async fn authenticate(
-    handle: &mut Connection,
+    handle: &mut Handle,
     target: &HostTarget,
     prompter: &Prompter,
 ) -> Result<()> {

@@ -45,6 +45,7 @@ const HOST_LABELS: &[&str] = &[
     "Key file",
     "Identitas",
     "Grup",
+    "Jump host",
     "Tag",
     "Startup",
 ];
@@ -56,10 +57,19 @@ const HOST_HINTS: &[&str] = &[
     "~/.ssh/id_ed25519 (opsional)",
     "nama identitas (opsional)",
     "mis. Production",
+    "nama host perantara (opsional, - = tanpa)",
     "pisahkan dengan koma",
     "perintah setelah login",
 ];
-const GROUP_LABELS: &[&str] = &["Nama", "Parent", "User", "Port", "Key file", "Identitas"];
+const GROUP_LABELS: &[&str] = &[
+    "Nama",
+    "Parent",
+    "User",
+    "Port",
+    "Key file",
+    "Identitas",
+    "Jump host",
+];
 const GROUP_HINTS: &[&str] = &[
     "",
     "grup induk (opsional)",
@@ -67,6 +77,7 @@ const GROUP_HINTS: &[&str] = &[
     "22",
     "~/.ssh/... (opsional)",
     "nama identitas (opsional)",
+    "host perantara untuk semua host di grup",
 ];
 const IDENTITY_LABELS: &[&str] = &["Nama", "User", "Key file"];
 const IDENTITY_HINTS: &[&str] = &[
@@ -74,6 +85,26 @@ const IDENTITY_HINTS: &[&str] = &[
     "mis. root",
     "~/.ssh/... (opsional); password disimpan di vault saat login",
 ];
+
+/// Tampilan field jump: nama host, "-" untuk "tanpa jump", kosong = warisi.
+fn jump_display(j: &Option<String>, file: &HostsFile) -> String {
+    match j.as_deref() {
+        None => String::new(),
+        Some("") => "-".into(),
+        Some(id) => file
+            .hosts
+            .get(id)
+            .map(|h| h.name.clone())
+            .unwrap_or_else(|| id.to_string()),
+    }
+}
+
+fn editing_host_id(mode: &FormMode) -> Option<&str> {
+    match mode {
+        FormMode::Edit(id) => Some(id),
+        _ => None,
+    }
+}
 
 fn opt(o: &Option<String>) -> String {
     o.clone().unwrap_or_default()
@@ -120,6 +151,7 @@ impl Form {
                 opt(&h.key),
                 identity,
                 group,
+                jump_display(&h.jump, file),
                 h.tags.join(", "),
                 opt(&h.startup),
             ],
@@ -151,6 +183,7 @@ impl Form {
                 g.port.map(|p| p.to_string()).unwrap_or_default(),
                 opt(&g.key),
                 identity,
+                jump_display(&g.jump, file),
             ],
         )
     }
@@ -208,6 +241,29 @@ impl Form {
         }
     }
 
+    /// Field jump host: kosong = warisi, "-" = tanpa jump (hapus warisan),
+    /// selain itu harus nama/id host shelm yang ada dan bukan host itu sendiri.
+    fn jump_ref(
+        &self,
+        i: usize,
+        file: &HostsFile,
+        me: Option<&str>,
+    ) -> Result<Option<String>, String> {
+        match self.val(i) {
+            None => Ok(None),
+            Some(v) if v == "-" => Ok(Some(String::new())),
+            Some(v) => {
+                let (id, _) = file
+                    .find_host(&v)
+                    .ok_or_else(|| format!("Jump host \"{v}\" tidak ada di daftar host"))?;
+                if Some(id.as_str()) == me {
+                    return Err("Host tidak bisa menjadi jump host bagi dirinya sendiri".into());
+                }
+                Ok(Some(id.clone()))
+            }
+        }
+    }
+
     fn identity_ref(&self, i: usize, ids: &IdentitiesFile) -> Result<Option<String>, String> {
         match self.val(i) {
             None => Ok(None),
@@ -225,7 +281,8 @@ impl Form {
         }
         let port = self.port(2)?;
         let identity = self.identity_ref(5, ids)?;
-        let tags = self.fields[7]
+        let jump = self.jump_ref(7, file, editing_host_id(&self.mode))?;
+        let tags = self.fields[8]
             .text()
             .split(',')
             .map(|t| t.trim().to_string())
@@ -240,7 +297,8 @@ impl Form {
             identity,
             group: self.val(6).and_then(|g| file.ensure_group(&g)),
             tags,
-            startup: self.val(8),
+            jump,
+            startup: self.val(9),
         })
     }
 
@@ -283,6 +341,7 @@ impl Form {
             port: self.port(3)?,
             key: self.val(4),
             identity: self.identity_ref(5, ids)?,
+            jump: self.jump_ref(6, file, None)?,
         })
     }
 
@@ -331,7 +390,7 @@ mod tests {
         set(&mut f, 2, "2222");
         set(&mut f, 5, "deploy");
         set(&mut f, 6, "Personal");
-        set(&mut f, 7, "a, b ,");
+        set(&mut f, 8, "a, b ,");
         let h = f.build_host(&mut file, &ids()).unwrap();
         assert_eq!(
             (h.name.as_str(), h.address.as_str(), h.port),
@@ -363,6 +422,38 @@ mod tests {
         );
         set(&mut f, 5, "");
         assert_eq!(f.build_host(&mut file, &ids()).unwrap().name, "host");
+    }
+
+    #[test]
+    fn host_jump_field() {
+        let mut file: HostsFile =
+            toml::from_str("[hosts.bastion]\nname = \"Bastion\"\naddress = \"b\"\n").unwrap();
+        let mut f = Form::host(
+            &file.hosts["bastion"].clone(),
+            &file,
+            &ids(),
+            FormMode::Edit("bastion".into()),
+        );
+        set(&mut f, 7, "bastion");
+        assert!(
+            f.build_host(&mut file, &ids())
+                .unwrap_err()
+                .contains("dirinya sendiri")
+        );
+        let mut g = Form::host(&Host::default(), &file, &ids(), FormMode::New);
+        set(&mut g, 1, "10.0.0.1");
+        set(&mut g, 7, "Bastion");
+        assert_eq!(
+            g.build_host(&mut file, &ids()).unwrap().jump.as_deref(),
+            Some("bastion")
+        );
+        set(&mut g, 7, "-");
+        assert_eq!(
+            g.build_host(&mut file, &ids()).unwrap().jump.as_deref(),
+            Some("")
+        );
+        set(&mut g, 7, "nope");
+        assert!(g.build_host(&mut file, &ids()).is_err());
     }
 
     #[test]
