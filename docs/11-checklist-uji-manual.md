@@ -22,7 +22,7 @@
 - [ ] Output deras (`cat` file besar / `yes | head -1000000`) tidak membuat UI macet, dan `Ctrl+C` cepat
 
 ## Host manager & keamanan (M1)
-- [ ] Tambah, edit, dan hapus host. Impor host dari ssh config dengan `e`
+- [ ] Tambah, edit, dan hapus host
 - [ ] Grup dan identitas (`m`, `i`): host mewarisi user dan key
 - [ ] Prompt fingerprint muncul sekali, lalu tidak lagi
 - [ ] Login dengan password, lalu simpan ke vault, lalu connect ulang tanpa ditanya password
