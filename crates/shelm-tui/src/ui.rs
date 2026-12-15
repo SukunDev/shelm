@@ -104,7 +104,7 @@ impl App {
             Style::new()
         };
         spans.push(Span::raw(" "));
-        spans.push(Span::styled(" ≡ Hosts ", hosts_style));
+        spans.push(Span::styled(" ≡ Host ", hosts_style));
         for (i, t) in self.tabs.iter().enumerate() {
             let (sym, color) = match t.status() {
                 TabStatus::Connecting => ("◐", Color::Yellow),
@@ -174,11 +174,11 @@ impl App {
                 Style::new().fg(Color::Black).bg(Color::Yellow).bold(),
             )];
             s.extend(hints(&[
-                ("w", "hosts"),
+                ("w", "daftar host"),
                 ("1-9", "tab"),
-                ("n/p", "tab berikut/sebelum"),
+                ("n/p", "pindah tab"),
                 ("x", "tutup tab"),
-                ("[ ]", "scroll"),
+                ("[ ]", "gulir"),
                 ("q", "keluar"),
                 ("^a", "kirim ^a"),
             ]));
@@ -245,7 +245,7 @@ impl App {
                             let off = session.backend.display_offset();
                             if off > 0 {
                                 s.push(Span::styled(
-                                    format!("[scroll +{off}] "),
+                                    format!("[gulir +{off}] "),
                                     Style::new().fg(Color::Yellow),
                                 ));
                             }
@@ -255,9 +255,9 @@ impl App {
                         s.push(Span::styled(format!("[{} pane] ", t.panes.len()), DIM));
                     }
                     s.extend(hints(&[
-                        ("^a w", "hosts"),
+                        ("^a w", "daftar host"),
                         ("^a | -", "split"),
-                        ("^a x", "tutup"),
+                        ("^a x", "tutup pane"),
                         ("^a ?", "bantuan"),
                     ]));
                     Line::from(s)
@@ -302,7 +302,7 @@ impl App {
             .border_type(BorderType::Rounded)
             .border_style(DIM)
             .title(Span::styled(
-                format!(" Hosts ({}) ", self.list.visible_len()),
+                format!(" Host ({}) ", self.list.visible_len()),
                 Style::new().bold(),
             ));
 
@@ -314,18 +314,15 @@ impl App {
                     Line::from(vec![
                         Span::raw("Tekan "),
                         key("n"),
-                        Span::raw(" untuk menambah host baru, atau "),
+                        Span::raw(" untuk host baru, atau "),
                         key("I"),
-                        Span::raw(" untuk impor dari ~/.ssh/config."),
+                        Span::raw(" untuk impor ~/.ssh/config."),
                     ]),
                 ])
             } else {
                 Text::from(vec![
                     Line::raw(""),
-                    Line::raw(format!(
-                        "Tidak ada yang cocok dengan \"{}\"",
-                        self.list.query()
-                    )),
+                    Line::raw(format!("Tidak ada yang cocok: \"{}\"", self.list.query())),
                 ])
             };
             f.render_widget(Paragraph::new(msg).centered().block(block), list_area);
@@ -455,7 +452,7 @@ impl App {
             ]),
         ];
         if !t.jumps.is_empty() {
-            let mut via: Vec<Span> = vec![label("Lewat")];
+            let mut via: Vec<Span> = vec![label("Jump host")];
             for (n, hop) in t.jumps.iter().enumerate() {
                 if n > 0 {
                     via.push(Span::styled(" → ", DIM));
@@ -496,7 +493,7 @@ impl App {
         if open > 0 {
             lines.push(Line::from(vec![
                 label("Sesi"),
-                Span::styled(format!("{open} terhubung"), Style::new().fg(Color::Green)),
+                Span::styled(format!("{open} aktif"), Style::new().fg(Color::Green)),
             ]));
         }
         if let Some(err) = &e.error {
@@ -605,7 +602,7 @@ impl App {
                 let t = &pane.target;
                 let text = Text::from(vec![
                     Line::from(Span::styled(
-                        format!("◐ Menghubungkan ke {}@{}:{} …", t.user, t.host, t.port),
+                        format!("◐ Sedang connect ke {}@{}:{} …", t.user, t.host, t.port),
                         Style::new().fg(Color::Yellow),
                     )),
                     Line::raw(""),
@@ -709,32 +706,32 @@ impl App {
             Modal::Help => {
                 let rows: &[(&str, &str)] = &[
                     ("Daftar host", ""),
-                    ("Enter / v", "connect di tab baru / di split tab terakhir"),
-                    ("s", "SFTP ke host terpilih (tab baru)"),
+                    ("Enter / v", "connect di tab baru / split"),
+                    ("s", "SFTP di tab baru"),
                     ("f", "port forwarding"),
                     ("x", "snippet"),
-                    ("/", "cari (nama, alamat, user, grup, tag)"),
+                    ("/", "cari nama, alamat, user, grup, tag"),
                     ("n / e / d", "host baru / edit / hapus"),
-                    ("I", "impor dari ~/.ssh/config"),
+                    ("I", "impor ~/.ssh/config"),
                     ("i / m", "kelola identitas / grup / keychain"),
                     ("L", "kunci / buka vault"),
                     ("j k ↑ ↓ g G", "navigasi"),
                     ("1-9 / Tab", "buka tab sesi"),
                     ("", ""),
                     ("Di dalam sesi (prefix Ctrl+a)", ""),
-                    ("^a w / ^a 0", "kembali ke daftar host"),
+                    ("^a w / ^a 0", "ke daftar host"),
                     ("^a 1-9, ^a n/p", "pindah tab"),
                     ("^a | / ^a -", "split kiri-kanan / atas-bawah"),
                     ("^a h j k l", "pindah pane (atau panah)"),
                     ("^a z", "zoom pane"),
-                    ("^a b", "broadcast ketikan ke semua pane"),
+                    ("^a b", "broadcast ke semua pane"),
                     ("^a [", "copy mode (v pilih, y salin)"),
-                    ("^a s", "SFTP di samping pane (tanpa login ulang)"),
+                    ("^a s", "SFTP di samping, tanpa login ulang"),
                     ("^a f", "port forwarding"),
-                    ("^a e", "snippet (tempel / jalankan / banyak host)"),
+                    ("^a e", "snippet: tempel / jalankan"),
                     ("^a x / ^a &", "tutup pane / tutup tab"),
-                    ("^a PgUp / PgDn", "scroll history"),
-                    ("^a ^a", "kirim Ctrl+a ke remote"),
+                    ("^a PgUp / PgDn", "gulir riwayat"),
+                    ("^a ^a", "kirim Ctrl+a ke server"),
                     ("^a q", "keluar shelm"),
                 ];
                 let lines: Vec<Line> = rows
@@ -822,7 +819,7 @@ fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
                     key("y"),
                     Span::raw(" percaya & simpan   "),
                     key("o"),
-                    Span::raw(" sekali ini   "),
+                    Span::raw(" izinkan sekali   "),
                     key("n"),
                     Span::raw(" tolak"),
                 ]),
@@ -848,10 +845,7 @@ fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
         } => {
             let mut l = vec![Line::raw(format!("Password untuk {user}@{host}"))];
             if *retry {
-                l.push(Line::from(Span::styled(
-                    "Password ditolak server, coba lagi.",
-                    red,
-                )));
+                l.push(Line::from(Span::styled("Password salah, coba lagi.", red)));
             }
             (" Password ", l)
         }
@@ -940,9 +934,9 @@ fn draw_vault_modal(f: &mut Frame, m: &VaultModal, area: Rect) {
         lines.push(Line::raw(""));
     }
     let title = if m.create {
-        lines.push(Line::raw("Buat master password untuk vault shelm."));
+        lines.push(Line::raw("Buat master password untuk vault."));
         lines.push(Line::from(Span::styled(
-            "Tidak bisa dipulihkan bila lupa. Simpan baik-baik.",
+            "Tidak bisa dipulihkan bila lupa.",
             Style::new().fg(Color::Yellow),
         )));
         lines.push(Line::raw(""));
@@ -1183,12 +1177,12 @@ impl App {
             Line::from(Span::styled(format!("✖ {e}"), Style::new().fg(Color::Red)))
         } else if m.kind == ManageKind::Keys {
             Line::from(hints(&[
-                ("g", "buat ed25519"),
+                ("g", "buat key"),
                 ("i", "impor file"),
                 ("c", "salin public key"),
                 ("e", "ganti nama"),
                 ("d", "hapus"),
-                ("Tab", "pindah"),
+                ("Tab", "pindah tab"),
                 ("Esc", "tutup"),
             ]))
         } else {
@@ -1196,7 +1190,7 @@ impl App {
                 ("n", "baru"),
                 ("e/Enter", "edit"),
                 ("d", "hapus"),
-                ("Tab", "grup/identitas/keychain"),
+                ("Tab", "pindah tab"),
                 ("Esc", "tutup"),
             ]))
         };
@@ -1322,7 +1316,7 @@ impl App {
             }
             Some(SftpInput::ConfirmDelete(items)) => Line::from(vec![
                 Span::styled(
-                    format!(" Hapus {} item (rekursif)? ", items.len()),
+                    format!(" Hapus {} item beserta isinya? ", items.len()),
                     Style::new().fg(Color::Red).bold(),
                 ),
                 key("y"),
@@ -1341,15 +1335,15 @@ impl App {
                 Span::raw(" batal"),
             ]),
             None => Line::from(hints(&[
-                ("Tab", "sisi"),
+                ("Tab", "pindah panel"),
                 ("Enter/⌫", "buka/naik"),
                 ("Space", "tandai"),
                 ("c", "salin ⇄"),
-                ("r", "rename"),
-                ("m", "mkdir"),
+                ("r", "ganti nama"),
+                ("m", "direktori baru"),
                 ("D", "hapus"),
                 ("/", "filter"),
-                (".", "hidden"),
+                (".", "tersembunyi"),
                 ("C", "batal transfer"),
             ])),
         };
@@ -1525,7 +1519,7 @@ impl App {
         if ids.is_empty() {
             let text = Text::from(vec![
                 Line::raw(""),
-                Line::raw("Belum ada rule port forwarding."),
+                Line::raw("Belum ada port forwarding."),
                 Line::from(vec![
                     Span::raw("Tekan "),
                     key("n"),
@@ -1552,7 +1546,7 @@ impl App {
                                 format!("{active} conn · {}", human_size(bytes)),
                             )
                         }
-                        Some(FwdRuntime::Starting) => ("◐", Color::Yellow, "menghubungkan…".into()),
+                        Some(FwdRuntime::Starting) => ("◐", Color::Yellow, "connect…".into()),
                         Some(FwdRuntime::Failed(_)) => ("✖", Color::Red, "gagal".into()),
                         None => ("○", Color::DarkGray, "berhenti".into()),
                     };
@@ -1609,7 +1603,7 @@ impl App {
                 .unwrap_or_default();
             Line::from(vec![
                 Span::styled(
-                    format!("Hapus rule \"{name}\"? "),
+                    format!("Hapus forward \"{name}\"? "),
                     Style::new().fg(Color::Yellow),
                 ),
                 key("y"),
@@ -1648,15 +1642,11 @@ fn describe_forward(fw: &shelm_core::Forward, port: u16) -> String {
     };
     let target = fw.target.clone().unwrap_or_default();
     match fw.kind {
-        ForwardKind::Local => format!(
-            "Akses {bind} di komputer ini → diteruskan lewat SSH ke {target} (dilihat dari server)."
-        ),
+        ForwardKind::Local => format!("{bind} di komputer ini → {target} lewat server."),
         ForwardKind::Remote => {
-            format!("Server membuka {bind} → diteruskan ke {target} di komputer ini.")
+            format!("{bind} di server → {target} di komputer ini.")
         }
-        ForwardKind::Dynamic => format!(
-            "Proxy SOCKS5 di {bind}: arahkan browser/aplikasi ke sini untuk keluar lewat server."
-        ),
+        ForwardKind::Dynamic => format!("Proxy SOCKS5 di {bind}; trafik keluar lewat server."),
     }
 }
 
@@ -1706,7 +1696,7 @@ impl App {
                         Line::from(vec![
                             Span::raw("Tekan "),
                             key("n"),
-                            Span::raw(" untuk membuat."),
+                            Span::raw(" untuk menambah."),
                         ]),
                     ])
                 } else {
@@ -1777,7 +1767,7 @@ impl App {
                 ])
             } else if p.in_tab {
                 Line::from(hints(&[
-                    ("Enter", "jalankan di pane"),
+                    ("Enter", "jalankan"),
                     ("p", "tempel"),
                     ("a", "semua pane"),
                     ("m", "banyak host"),
@@ -1880,7 +1870,7 @@ impl App {
         let line = if let Some(n) = pk.confirm_prod {
             Line::from(vec![
                 Span::styled(
-                    format!(" {n} host PRODUKSI ikut dipilih. Tetap jalankan? "),
+                    format!(" {n} host PRODUKSI terpilih. Tetap jalankan? "),
                     Style::new().fg(Color::White).bg(Color::Red).bold(),
                 ),
                 Span::raw(" "),
@@ -1924,7 +1914,7 @@ impl App {
             .map(|h| {
                 let (sym, color, status) = match &h.state {
                     RunState::Waiting => ("·", Color::DarkGray, "antre".to_string()),
-                    RunState::Connecting => ("◐", Color::Yellow, "konek…".to_string()),
+                    RunState::Connecting => ("◐", Color::Yellow, "connect…".to_string()),
                     RunState::Running => ("◐", Color::Yellow, "jalan…".to_string()),
                     RunState::Done(Some(0)) => ("✔", Color::Green, "exit 0".to_string()),
                     RunState::Done(Some(c)) => ("✖", Color::Red, format!("exit {c}")),
@@ -1970,7 +1960,7 @@ impl App {
             .title_bottom(Line::from(hints(&[
                 ("j/k", "host"),
                 ("PgUp/PgDn", "gulir"),
-                ("R", "ulangi yang gagal"),
+                ("R", "ulangi gagal"),
             ])));
         let inner_h = block.inner(right).height as usize;
         let lines: Vec<&str> = text.lines().collect();
@@ -2020,7 +2010,10 @@ impl App {
         f.render_widget(
             Paragraph::new(vec![
                 Line::from(info),
-                Line::from(Span::styled("Host disalin ke hosts.toml; setelah itu shelm tidak lagi bergantung pada ~/.ssh/config.", DIM)),
+                Line::from(Span::styled(
+                    "Host disalin ke hosts.toml; ~/.ssh/config tidak dipakai lagi.",
+                    DIM,
+                )),
             ]),
             head,
         );
@@ -2070,7 +2063,7 @@ impl App {
         } else if self.vault.is_unlocked() {
             Span::styled("[ ] impor key file ke keychain", DIM)
         } else {
-            Span::styled("[ ] impor key (vault terkunci: L di daftar host)", DIM)
+            Span::styled("[ ] impor key (vault terkunci: tekan L)", DIM)
         };
         let mut l2 = hints(&[
             ("Space", "centang"),
@@ -2094,11 +2087,11 @@ fn expand_key(k: &str) -> String {
 
 /// Penjelasan tiap langkah wizard.
 const WIZARD_HELP: [&str; 5] = [
-    "Server mana yang ingin kamu tambahkan? Isi alamat IP (mis. 203.0.113.10) atau domain (mis. vps.contoh.com). Port SSH hampir selalu 22; ubah hanya bila server memakai port lain. Nama adalah label di daftar host; kosongkan untuk memakai alamat.",
-    "Dengan akun apa kamu masuk, dan bagaimana caranya? User adalah akun di server (mis. root, ubuntu, deploy); kosongkan untuk mengikuti grup/identitas, atau user lokal. Pilih cara login di bawah; penjelasan muncul untuk pilihan yang aktif.",
-    "Opsional. Grup membuat daftar rapi (mis. Production, Staging, Personal) dan setting grup (user, key, jump host) otomatis berlaku untuk host di dalamnya. Tag membantu pencarian; pisahkan dengan koma.",
-    "Opsional. Jump host dipakai bila server ini hanya bisa dijangkau lewat server lain (bastion). Startup command dijalankan otomatis setelah login, mis. cd /var/www/app.",
-    "Periksa sekali lagi sebelum disimpan. Kamu bisa kembali ke langkah mana pun dengan angka 1–4.",
+    "Isi IP atau domain server. Port biasanya 22, Nama boleh kosong.",
+    "User adalah akun di server; kosongkan untuk ikut grup. Pilih cara login di bawah.",
+    "Grup merapikan daftar; setting grup berlaku untuk host di dalamnya. Tag membantu pencarian, pisahkan dengan koma.",
+    "Jump host untuk server yang hanya bisa dijangkau lewat server lain. Perintah startup jalan otomatis setelah login.",
+    "Periksa sebelum disimpan. Tekan 1–4 untuk kembali ke langkah tertentu.",
 ];
 
 impl App {
@@ -2210,7 +2203,7 @@ impl App {
                     Field::Name,
                     "Nama",
                     &w.name,
-                    "label di daftar (kosong = pakai alamat)",
+                    "kosong = pakai alamat",
                 );
                 text_field(
                     &mut lines,
@@ -2223,9 +2216,9 @@ impl App {
             }
             1 => {
                 let user_hint = if w.auth() == Auth::Identity {
-                    "kosong = pakai user dari identitas"
+                    "kosong = ikut identitas"
                 } else {
-                    "mis. root / ubuntu (kosong = ikut grup / user lokal)"
+                    "mis. root (kosong = ikut grup)"
                 };
                 text_field(&mut lines, Field::User, "User", &w.user, user_hint);
                 lines.push(Line::raw(""));
@@ -2251,18 +2244,28 @@ impl App {
                 lines.push(Line::raw(""));
                 match w.auth() {
                     Auth::Keychain if c.keys.is_empty() => lines.push(Line::from(Span::styled(
-                        "    Keychain masih kosong. Pilih \"Buat key baru\", atau impor key lewat m → Keychain.",
+                        "    Keychain kosong. Pilih \"Buat key baru\" atau impor lewat m.",
                         Style::new().fg(Color::Red),
                     ))),
                     Auth::Keychain => {
                         let items: Vec<String> = c.keys.iter().map(|(_, n)| n.clone()).collect();
-                        radio(&mut lines, Field::KeyPick, "Key", &items, w.key_index(&c), 4);
+                        radio(
+                            &mut lines,
+                            Field::KeyPick,
+                            "Key",
+                            &items,
+                            w.key_index(&c),
+                            4,
+                        );
                     }
                     Auth::NewKey => match &w.generated {
                         Some(id) => {
                             let k = self.keys.keys.get(id);
                             lines.push(Line::from(Span::styled(
-                                format!("    ✔ Key \"{}\" sudah dibuat dan disimpan di keychain.", k.map(|k| k.name.as_str()).unwrap_or(id)),
+                                format!(
+                                    "    ✔ Key \"{}\" disimpan di keychain.",
+                                    k.map(|k| k.name.as_str()).unwrap_or(id)
+                                ),
                                 Style::new().fg(Color::Green),
                             )));
                             if let Some(k) = k {
@@ -2270,23 +2273,48 @@ impl App {
                                 lines.push(Line::from(Span::styled(format!("    {p}"), DIM)));
                             }
                         }
-                        None => text_field(&mut lines, Field::NewKeyName, "Nama key", &w.new_key_name, "mis. VPS Pribadi (Enter = buat key)"),
+                        None => text_field(
+                            &mut lines,
+                            Field::NewKeyName,
+                            "Nama key",
+                            &w.new_key_name,
+                            "mis. VPS Pribadi (Enter = buat key)",
+                        ),
                     },
-                    Auth::KeyFile => text_field(&mut lines, Field::KeyPath, "File key", &w.key_path, "~/.ssh/id_ed25519"),
-                    Auth::Identity if c.identities.is_empty() => lines.push(Line::from(Span::styled(
-                        "    Belum ada identitas. Buat dulu lewat menu i, atau pilih cara login lain.",
-                        Style::new().fg(Color::Red),
-                    ))),
+                    Auth::KeyFile => text_field(
+                        &mut lines,
+                        Field::KeyPath,
+                        "File key",
+                        &w.key_path,
+                        "~/.ssh/id_ed25519",
+                    ),
+                    Auth::Identity if c.identities.is_empty() => {
+                        lines.push(Line::from(Span::styled(
+                            "    Belum ada identitas. Buat lewat menu i atau pilih cara lain.",
+                            Style::new().fg(Color::Red),
+                        )))
+                    }
                     Auth::Identity => {
                         let items: Vec<String> = c
                             .identities
                             .iter()
                             .map(|(id, n)| {
-                                let u = self.ids.get(id).and_then(|i| i.user.clone()).unwrap_or_else(|| "—".into());
+                                let u = self
+                                    .ids
+                                    .get(id)
+                                    .and_then(|i| i.user.clone())
+                                    .unwrap_or_else(|| "—".into());
                                 format!("{n}  (user {u})")
                             })
                             .collect();
-                        radio(&mut lines, Field::IdentityPick, "Identitas", &items, w.identity_index(&c), 4);
+                        radio(
+                            &mut lines,
+                            Field::IdentityPick,
+                            "Identitas",
+                            &items,
+                            w.identity_index(&c),
+                            4,
+                        );
                     }
                     Auth::Password => {}
                 }
@@ -2391,7 +2419,7 @@ impl App {
                 lines.push(row("Startup", opt(w.startup.text())));
                 if w.auth() == Auth::NewKey {
                     lines.push(Line::raw(""));
-                    let note = "Pasang public key di server dulu: tekan p untuk menyalin, lalu tambahkan ke ~/.ssh/authorized_keys.";
+                    let note = "Pasang public key di server: tekan p untuk salin, lalu tempel ke ~/.ssh/authorized_keys.";
                     for (i, l) in wrap_text(note, body_w.saturating_sub(4), 0)
                         .into_iter()
                         .enumerate()
@@ -2442,7 +2470,7 @@ impl App {
             Line::from(hints(&[
                 ("Enter", "lanjut"),
                 ("Esc", back),
-                ("Tab", "pindah field"),
+                ("Tab", "pindah"),
                 ("↑↓", "pilih"),
                 ("Ctrl+S", "simpan"),
             ]))

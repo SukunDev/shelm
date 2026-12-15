@@ -17,7 +17,7 @@ pub async fn open_sftp(conn: &Connection) -> Result<Arc<SftpSession>> {
     ch.request_subsystem(true, "sftp").await?;
     let sftp = SftpSession::new(ch.into_stream())
         .await
-        .context("server menolak subsystem SFTP")?;
+        .context("server tidak mendukung SFTP")?;
     Ok(Arc::new(sftp))
 }
 
@@ -77,7 +77,7 @@ impl Fs {
             Fs::Local => {
                 let mut rd = tokio::fs::read_dir(path)
                     .await
-                    .with_context(|| format!("tidak bisa membuka {path}"))?;
+                    .with_context(|| format!("gagal membuka {path}"))?;
                 let mut v = Vec::new();
                 while let Some(e) = rd.next_entry().await? {
                     let name = e.file_name().to_string_lossy().into_owned();
@@ -108,7 +108,7 @@ impl Fs {
                 let rd = s
                     .read_dir(path)
                     .await
-                    .with_context(|| format!("tidak bisa membuka {path}"))?;
+                    .with_context(|| format!("gagal membuka {path}"))?;
                 let mut v = Vec::new();
                 for e in rd {
                     let name = e.file_name().to_string();
@@ -199,7 +199,7 @@ impl Fs {
     /// Hapus file atau direktori (rekursif).
     pub async fn remove(&self, path: &str, is_dir: bool) -> Result<()> {
         if path == "/" || path.is_empty() {
-            bail!("menolak menghapus root");
+            bail!("root tidak boleh dihapus");
         }
         match self {
             Fs::Local if is_dir => tokio::fs::remove_dir_all(path)

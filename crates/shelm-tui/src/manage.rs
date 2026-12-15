@@ -238,7 +238,7 @@ impl App {
                     m.selected = pos;
                 }
                 self.reload_entries(None);
-                self.flash("Tersimpan", false);
+                self.flash("Disimpan", false);
             }
             Err(e) => {
                 if let Some(form) = &mut m.form {

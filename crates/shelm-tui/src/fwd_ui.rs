@@ -383,7 +383,7 @@ impl App {
             self.stop_forward(&fid);
             self.start_forward(&fid);
         }
-        self.flash("Rule tersimpan", false);
+        self.flash("Forward disimpan", false);
     }
 
     fn delete_forward(&mut self, fid: &str) {
@@ -398,7 +398,7 @@ impl App {
                 if let Some(Modal::Forwards(p)) = &mut self.modal {
                     p.selected = p.selected.min(len.saturating_sub(1));
                 }
-                self.flash("Rule dihapus", false);
+                self.flash("Forward dihapus", false);
             }
             Err(e) => self.flash(format!("Gagal menyimpan: {e:#}"), true),
         }

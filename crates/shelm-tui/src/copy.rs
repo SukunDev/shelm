@@ -119,7 +119,7 @@ impl App {
                 backend.scroll(0);
                 let n = text.chars().count();
                 self.clipboard_out.push(osc52(&text));
-                self.flash(format!("Disalin ke clipboard ({n} karakter)"), false);
+                self.flash(format!("{n} karakter disalin"), false);
                 return;
             }
             _ => return,

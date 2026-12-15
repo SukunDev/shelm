@@ -149,7 +149,7 @@ impl App {
                     let public = self.keys.keys[&id].public.clone();
                     self.clipboard_out.push(osc52(&public));
                     self.flash(
-                        "Public key disalin ke clipboard (tempel ke ~/.ssh/authorized_keys server)",
+                        "Public key disalin. Tempel ke ~/.ssh/authorized_keys di server",
                         false,
                     );
                 }
@@ -237,10 +237,7 @@ impl App {
         if let Some(id) = self.keys.find_fingerprint(&mat.meta.fingerprint) {
             if quiet.is_none() {
                 self.flash(
-                    format!(
-                        "Key ini sudah ada di keychain: {}",
-                        self.keys.keys[&id].name
-                    ),
+                    format!("Key sudah ada di keychain: {}", self.keys.keys[&id].name),
                     true,
                 );
             }

@@ -370,7 +370,7 @@ impl App {
         };
         tab.broadcast = !tab.broadcast;
         let msg = if tab.broadcast {
-            "Broadcast AKTIF: ketikan dikirim ke semua pane di tab ini"
+            "Broadcast AKTIF: ketikan ke semua pane"
         } else {
             "Broadcast mati"
         };
@@ -553,7 +553,7 @@ impl App {
         let Some(p) = self.pane_mut(id) else { return };
         let msg = match status {
             Some(code) => format!("Sesi selesai (exit {code})"),
-            None => "Koneksi ditutup oleh server".to_string(),
+            None => "Server menutup koneksi".to_string(),
         };
         let old = std::mem::replace(&mut p.state, PaneState::Ended(msg));
         release(old);
@@ -581,7 +581,7 @@ impl App {
     pub(crate) fn on_connect_failed(&mut self, id: PaneId, err: String) {
         self.discard_pending_for(id);
         if let Some(p) = self.pane_mut(id) {
-            p.state = PaneState::Ended(format!("Gagal terhubung: {err}"));
+            p.state = PaneState::Ended(format!("Gagal connect: {err}"));
         }
     }
 }

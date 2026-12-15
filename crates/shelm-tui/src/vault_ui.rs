@@ -301,7 +301,7 @@ impl App {
             self.modal = Some(Modal::Vault(VaultModal::new(!self.vault.exists(), items)));
         } else {
             self.flash(
-                "Password tidak disimpan: tutup dialog yang terbuka lalu login ulang",
+                "Password tidak disimpan: tutup dialog lalu login ulang",
                 true,
             );
         }
@@ -336,7 +336,7 @@ impl App {
                         m.error = Some(format!("Minimal {MIN_MASTER_LEN} karakter"));
                         ModalStep::Nothing
                     } else if m.master.text() != m.confirm.text() {
-                        m.error = Some("Konfirmasi tidak sama".into());
+                        m.error = Some("Password tidak sama".into());
                         m.confirm.clear();
                         ModalStep::Nothing
                     } else {
@@ -400,7 +400,7 @@ impl App {
 
     pub(crate) fn auto_lock_tick(&mut self) {
         if self.vault.lock_if_idle(AUTO_LOCK) {
-            self.flash("Vault dikunci otomatis (tidak dipakai 15 menit)", false);
+            self.flash("Vault dikunci otomatis setelah 15 menit diam", false);
         }
     }
 }

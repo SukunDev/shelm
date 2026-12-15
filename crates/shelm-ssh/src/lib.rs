@@ -108,8 +108,8 @@ pub async fn connect(
         };
         let mut handle = tokio::time::timeout(CONNECT_TIMEOUT, step)
             .await
-            .map_err(|_| anyhow::anyhow!("timeout saat menghubungi {label}{}:{}", t.host, t.port))?
-            .with_context(|| format!("gagal terhubung ke {label}{}:{}", t.host, t.port))?;
+            .map_err(|_| anyhow::anyhow!("timeout saat connect ke {label}{}:{}", t.host, t.port))?
+            .with_context(|| format!("gagal connect ke {label}{}:{}", t.host, t.port))?;
         auth::authenticate(&mut handle, t, &prompter)
             .await
             .with_context(|| format!("login ke {label}{}@{} gagal", t.user, t.host))?;

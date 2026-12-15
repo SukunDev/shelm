@@ -680,7 +680,7 @@ impl App {
         {
             p.selected = pos;
         }
-        self.flash("Snippet tersimpan", false);
+        self.flash("Snippet disimpan", false);
     }
 }
 

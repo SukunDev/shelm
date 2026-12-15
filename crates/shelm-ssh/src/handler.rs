@@ -98,7 +98,7 @@ impl client::Handler for ClientHandler {
                 Check::Changed(line) => {
                     anyhow::bail!(
                         "HOST KEY BERUBAH untuk {} (known_hosts {label} baris {line}). \
-                         Kemungkinan serangan man-in-the-middle — koneksi ditolak. Fingerprint baru: {fingerprint}",
+                         Koneksi ditolak, mungkin serangan MITM. Fingerprint baru: {fingerprint}",
                         self.host
                     );
                 }

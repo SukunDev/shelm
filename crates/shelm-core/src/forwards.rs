@@ -125,7 +125,7 @@ impl Forward {
         }
         let (_, port) = parse_addr(&self.bind).map_err(|e| format!("Bind: {e}"))?;
         if port == 0 && self.kind != ForwardKind::Remote {
-            return Err("Bind: port 0 hanya untuk remote (port dipilih server)".into());
+            return Err("Bind: port 0 hanya untuk forward R".into());
         }
         match (self.kind, &self.target) {
             (ForwardKind::Dynamic, _) => Ok(()),

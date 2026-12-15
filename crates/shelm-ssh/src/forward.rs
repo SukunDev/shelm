@@ -142,7 +142,7 @@ fn track(stats: &Arc<ForwardStats>) -> Guard {
 async fn bind((host, port): &(String, u16)) -> Result<TcpListener> {
     TcpListener::bind((host.as_str(), *port))
         .await
-        .with_context(|| format!("tidak bisa membuka {host}:{port} (port sudah dipakai?)"))
+        .with_context(|| format!("gagal membuka {host}:{port} (port sudah dipakai?)"))
 }
 
 /// Mulai forward di atas `conn`.
@@ -200,7 +200,11 @@ pub async fn start(conn: Arc<Connection>, spec: Spec) -> Result<Running> {
             let assigned = conn
                 .tcpip_forward(host.clone(), port as u32)
                 .await
-                .with_context(|| format!("server menolak remote forward {host}:{port} (cek AllowTcpForwarding / GatewayPorts)"))?;
+                .with_context(|| {
+                    format!(
+                        "server menolak forward {host}:{port}; cek AllowTcpForwarding/GatewayPorts"
+                    )
+                })?;
             let port = if port == 0 { assigned } else { port as u32 };
             conn.remote_forwards
                 .lock()
@@ -274,7 +278,7 @@ pub async fn socks5_handshake<S: AsyncRead + AsyncWrite + Unpin>(
     s.read_exact(&mut methods).await?;
     if !methods.contains(&0) {
         s.write_all(&[5, 0xff]).await?;
-        bail!("klien tidak menawarkan mode tanpa autentikasi");
+        bail!("klien SOCKS meminta autentikasi (tidak didukung)");
     }
     s.write_all(&[5, 0]).await?;
     let mut req = [0u8; 4];

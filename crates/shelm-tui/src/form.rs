@@ -58,19 +58,19 @@ const HOST_LABELS: &[&str] = &[
 ];
 const HOST_HINTS: &[&str] = &[
     "",
-    "IP atau hostname",
+    "IP atau domain",
     "22",
-    "dari identitas / grup / user lokal",
-    "nama key di keychain, atau path file (opsional)",
+    "kosong = ikut identitas / grup",
+    "nama key keychain / path file (opsional)",
     "nama identitas (opsional)",
     "mis. Production",
-    "nama host perantara (opsional, - = tanpa)",
+    "nama jump host (opsional, - = tanpa)",
     "pisahkan dengan koma",
     "perintah setelah login",
 ];
 const GROUP_LABELS: &[&str] = &[
     "Nama",
-    "Parent",
+    "Induk",
     "User",
     "Port",
     "Key",
@@ -82,9 +82,9 @@ const GROUP_HINTS: &[&str] = &[
     "grup induk (opsional)",
     "berlaku untuk semua host di grup",
     "22",
-    "nama key di keychain, atau path file (opsional)",
+    "nama key keychain / path file (opsional)",
     "nama identitas (opsional)",
-    "host perantara untuk semua host di grup",
+    "jump host untuk semua host di grup",
 ];
 const FORWARD_LABELS: &[&str] = &["Nama", "Jenis", "Host", "Bind", "Target", "Auto-start"];
 const FORWARD_HINTS: &[&str] = &[
@@ -100,7 +100,7 @@ const SNIPPET_HINTS: &[&str] = &[
     "mis. Cek disk",
     "pisahkan dengan koma",
     "perintah; pakai \\n untuk baris baru",
-    "nama host, pisahkan koma (untuk jalan di banyak host)",
+    "nama host, pisahkan dengan koma",
 ];
 const KEYNAME_LABELS: &[&str] = &["Nama"];
 const KEYNAME_HINTS: &[&str] = &["mis. Deploy VPS"];
@@ -110,11 +110,7 @@ const KEYIMPORT_HINTS: &[&str] = &[
     "path private key, mis. ~/.ssh/id_ed25519",
 ];
 const IDENTITY_LABELS: &[&str] = &["Nama", "User", "Key"];
-const IDENTITY_HINTS: &[&str] = &[
-    "mis. Deploy",
-    "mis. root",
-    "nama key di keychain / path; password disimpan saat login",
-];
+const IDENTITY_HINTS: &[&str] = &["mis. Deploy", "mis. root", "nama key keychain / path file"];
 
 /// Tampilan field jump: nama host, "-" untuk "tanpa jump", kosong = warisi.
 fn jump_display(j: &Option<String>, file: &HostsFile) -> String {
@@ -399,7 +395,7 @@ impl Form {
             v
         } else {
             return Err(format!(
-                "Key \"{v}\" tidak ada di keychain (atau tulis path file)"
+                "Key \"{v}\" tidak ada di keychain (atau isi path file)"
             ));
         };
         self.fields[i] = LineInput::new(raw);
@@ -414,12 +410,12 @@ impl Form {
             (FormKind::Group, _) => " Grup baru ",
             (FormKind::Identity, FormMode::Edit(_)) => " Edit identitas ",
             (FormKind::Identity, _) => " Identitas baru ",
-            (FormKind::Forward, FormMode::Edit(_)) => " Edit port forward ",
-            (FormKind::Forward, _) => " Port forward baru ",
+            (FormKind::Forward, FormMode::Edit(_)) => " Edit forward ",
+            (FormKind::Forward, _) => " Forward baru ",
             (FormKind::Snippet, FormMode::Edit(_)) => " Edit snippet ",
             (FormKind::Snippet, _) => " Snippet baru ",
             (FormKind::KeyName, FormMode::Edit(_)) => " Ganti nama key ",
-            (FormKind::KeyName, _) => " Buat key ed25519 baru ",
+            (FormKind::KeyName, _) => " Key ed25519 baru ",
             (FormKind::KeyImport, _) => " Impor private key ",
         }
     }
@@ -453,7 +449,7 @@ impl Form {
                 .ok()
                 .filter(|&p| p > 0)
                 .map(Some)
-                .ok_or_else(|| "Port harus angka 1–65535".to_string()),
+                .ok_or_else(|| "Port harus 1–65535".to_string()),
         }
     }
 
@@ -471,9 +467,9 @@ impl Form {
             Some(v) => {
                 let (id, _) = file
                     .find_host(&v)
-                    .ok_or_else(|| format!("Jump host \"{v}\" tidak ada di daftar host"))?;
+                    .ok_or_else(|| format!("Jump host \"{v}\" tidak ada di daftar"))?;
                 if Some(id.as_str()) == me {
-                    return Err("Host tidak bisa menjadi jump host bagi dirinya sendiri".into());
+                    return Err("Host tidak bisa jadi jump host dirinya sendiri".into());
                 }
                 Ok(Some(id.clone()))
             }
@@ -483,9 +479,10 @@ impl Form {
     fn identity_ref(&self, i: usize, ids: &IdentitiesFile) -> Result<Option<String>, String> {
         match self.val(i) {
             None => Ok(None),
-            Some(name) => ids.find(&name).map(Some).ok_or_else(|| {
-                format!("Identitas \"{name}\" tidak ada (buat dulu dengan tombol i)")
-            }),
+            Some(name) => ids
+                .find(&name)
+                .map(Some)
+                .ok_or_else(|| format!("Identitas \"{name}\" tidak ada; buat lewat menu i")),
         }
     }
 
@@ -545,7 +542,7 @@ impl Form {
                 if let Some(me) = editing
                     && file.is_ancestor_or_self(me, &id)
                 {
-                    return Err("Grup induk membuat siklus".into());
+                    return Err("Grup induk membentuk siklus".into());
                 }
                 Some(id)
             }

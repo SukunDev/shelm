@@ -25,7 +25,7 @@ pub const AUTHS: [(Auth, &str); 5] = [
     (Auth::Password, "Password / ikut grup"),
     (Auth::Keychain, "Key dari keychain"),
     (Auth::NewKey, "Buat key baru"),
-    (Auth::KeyFile, "Key file di komputer ini"),
+    (Auth::KeyFile, "Key file lokal"),
     (Auth::Identity, "Pakai identitas"),
 ];
 
@@ -33,19 +33,19 @@ impl Auth {
     pub fn explain(self) -> &'static str {
         match self {
             Auth::Password => {
-                "Tanpa key khusus untuk host ini. Bila grup atau default punya key/identitas, itu yang dipakai; bila tidak, password ditanyakan saat connect (bisa dicentang \"simpan ke vault\" agar tidak ditanya lagi)."
+                "Pakai key dari grup bila ada. Bila tidak, password ditanya saat connect dan bisa disimpan ke vault."
             }
             Auth::Keychain => {
-                "Pakai private key yang sudah ada di keychain shelm. Paling praktis: tidak perlu mengetik password dan tidak bergantung pada file di ~/.ssh."
+                "Pakai private key dari keychain shelm. Tanpa ketik password, tanpa file di ~/.ssh."
             }
             Auth::NewKey => {
-                "shelm membuat key ed25519 baru dan menyimpannya di keychain (vault). Setelah itu salin public key-nya ke ~/.ssh/authorized_keys di server (cukup sekali)."
+                "shelm membuat key ed25519 baru di keychain. Lalu pasang public key-nya di ~/.ssh/authorized_keys server."
             }
             Auth::KeyFile => {
-                "Pakai private key dari file di komputer ini, mis. ~/.ssh/id_ed25519. File itu harus tetap ada setiap kali connect."
+                "Pakai private key dari file lokal, mis. ~/.ssh/id_ed25519. File harus tetap ada saat connect."
             }
             Auth::Identity => {
-                "Pakai identitas (user + key) yang sudah dibuat lewat menu i. Cocok bila banyak server memakai akun yang sama: ubah sekali, berlaku untuk semua."
+                "Pakai identitas (user + key) dari menu i. Cocok untuk banyak server dengan akun yang sama."
             }
         }
     }
@@ -363,22 +363,21 @@ impl HostWizard {
     pub fn validate_step(&self, step: usize, c: &Choices) -> Result<(), String> {
         match step {
             0 => {
-                let addr =
-                    val(&self.address).ok_or("Alamat server wajib diisi (IP atau domain)")?;
+                let addr = val(&self.address).ok_or("Alamat wajib diisi (IP atau domain)")?;
                 if addr.contains(char::is_whitespace) {
                     return Err("Alamat tidak boleh mengandung spasi".into());
                 }
                 match self.port.text().trim().parse::<u16>() {
                     Ok(p) if p > 0 => Ok(()),
-                    _ => Err("Port harus angka 1–65535 (biasanya 22)".into()),
+                    _ => Err("Port harus 1–65535 (biasanya 22)".into()),
                 }
             }
             1 => match self.auth() {
                 Auth::Keychain if c.keys.is_empty() => {
-                    Err("Keychain masih kosong. Pilih \"Buat key baru\" atau metode lain".into())
+                    Err("Keychain kosong. Pilih \"Buat key baru\" atau cara lain".into())
                 }
                 Auth::NewKey if self.generated.is_none() && val(&self.new_key_name).is_none() => {
-                    Err("Beri nama untuk key baru".into())
+                    Err("Isi nama key baru".into())
                 }
                 Auth::KeyFile => match val(&self.key_path) {
                     None => Err("Isi path file key".into()),
@@ -387,9 +386,9 @@ impl HostWizard {
                     }
                     Some(_) => Ok(()),
                 },
-                Auth::Identity if c.identities.is_empty() => Err(
-                    "Belum ada identitas. Buat dulu lewat menu i, atau pilih metode lain".into(),
-                ),
+                Auth::Identity if c.identities.is_empty() => {
+                    Err("Belum ada identitas. Buat lewat menu i atau pilih cara lain".into())
+                }
                 _ => Ok(()),
             },
             2 if self.group_sel == c.groups.len() + 1 && val(&self.new_group).is_none() => {
@@ -500,16 +499,16 @@ impl App {
             if !self.vault.is_unlocked() {
                 let create = !self.vault.exists();
                 self.modal = Some(Modal::Vault(VaultModal::new(create, Vec::new())));
-                self.flash(
-                    "Key disimpan di vault: buka/buat vault dulu, lalu tekan Enter lagi",
-                    false,
-                );
+                self.flash("Buka vault dulu, lalu tekan Enter lagi", false);
                 return;
             }
             match shelm_ssh::keys::generate_ed25519(&name) {
                 Ok(mat) => match self.store_key(mat, Some(())) {
                     Some(id) => {
-                        self.flash("Key baru dibuat. Salin public key (p di ringkasan) ke ~/.ssh/authorized_keys server", false);
+                        self.flash(
+                            "Key dibuat. Salin public key-nya dengan p di Ringkasan",
+                            false,
+                        );
                         if let Some(w) = &mut self.wizard {
                             w.key_id = Some(id.clone());
                             w.generated = Some(id);
@@ -549,7 +548,7 @@ impl App {
         let Some(w) = &mut self.wizard else { return };
         if w.auth() == Auth::NewKey && w.generated.is_none() {
             w.enter_step(1, &c);
-            w.error = Some("Tekan Enter di langkah Login untuk membuat key baru dulu".into());
+            w.error = Some("Buat key dulu: tekan Enter di langkah Login".into());
             return;
         }
         let mut file = self.file.clone();
@@ -577,7 +576,7 @@ impl App {
         self.search.clear();
         self.list.set_query("");
         self.reload_entries(Some(Source::Shelm(id)));
-        self.flash(format!("Host \"{name}\" tersimpan"), false);
+        self.flash(format!("Host \"{name}\" disimpan"), false);
         if connect {
             self.connect_selected_pub();
         }

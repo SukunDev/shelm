@@ -90,7 +90,7 @@ impl App {
                 if unlocked {
                     d.import_keys = !d.import_keys;
                 } else {
-                    self.flash("Buka vault dulu (tekan L di daftar host) agar key bisa diimpor ke keychain", true);
+                    self.flash("Buka vault dulu (L di daftar host) untuk impor key", true);
                 }
             }
             KeyCode::Enter if !d.checked.is_empty() => self.run_import(),
@@ -206,7 +206,7 @@ impl App {
         }
         if report.keys_passphrase > 0 {
             msg.push_str(&format!(
-                ". {} key berpassphrase tetap dirujuk sebagai file (impor manual lewat Keychain)",
+                ". {} key berpassphrase tetap dari file (impor manual di Keychain)",
                 report.keys_passphrase
             ));
         }

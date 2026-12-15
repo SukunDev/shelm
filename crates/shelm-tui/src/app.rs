@@ -689,11 +689,11 @@ impl App {
                 return;
             }
             (n, 0) => format!("{n} sesi aktif"),
-            (0, f) => format!("{f} port forward aktif"),
-            (n, f) => format!("{n} sesi dan {f} port forward aktif"),
+            (0, f) => format!("{f} forward aktif"),
+            (n, f) => format!("{n} sesi dan {f} forward aktif"),
         };
         self.modal = Some(Modal::Confirm {
-            message: format!("Tutup {what} dan keluar dari shelm?"),
+            message: format!("Tutup {what} dan keluar?"),
             action: ConfirmAction::Quit,
         });
     }
@@ -702,7 +702,7 @@ impl App {
     fn selected_for_connect(&mut self) -> Option<crate::hostlist::Entry> {
         let entry = self.list.selected_entry().cloned()?;
         if let Some(e) = &entry.error {
-            self.flash(format!("Tidak bisa connect: {e}"), true);
+            self.flash(format!("Gagal connect: {e}"), true);
             return None;
         }
         if let Some(w) = &entry.warning {
@@ -768,7 +768,7 @@ impl App {
         self.search.clear();
         self.list.set_query("");
         self.reload_entries(Some(Source::Shelm(id)));
-        self.flash(format!("Host \"{name}\" tersimpan"), false);
+        self.flash(format!("Host \"{name}\" disimpan"), false);
     }
 
     fn confirm_delete(&mut self) {

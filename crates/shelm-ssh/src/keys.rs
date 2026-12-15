@@ -25,7 +25,7 @@ impl std::fmt::Display for ImportError {
         match self {
             Self::NeedPassphrase => write!(f, "key dilindungi passphrase"),
             Self::WrongPassphrase => write!(f, "passphrase salah"),
-            Self::Invalid(e) => write!(f, "bukan private key yang valid: {e}"),
+            Self::Invalid(e) => write!(f, "private key tidak valid: {e}"),
         }
     }
 }
