@@ -21,6 +21,10 @@
 | 17 | 2026-12-15 | Identitas: password disimpan per **identitas** bila user host berasal dari identitas, selain itu per host. Urutan resolusi: host → identitas host → grup → identitas grup → … → defaults → identitas defaults | Satu password untuk banyak server yang memakai akun yang sama |
 | 18 | 2026-12-15 | Penyimpanan TOML memakai **merge rekursif `toml_edit`**: field yang tidak berubah tetap memakai teks asli + komentarnya | Spec §1.1: komentar buatan user tidak boleh hilang |
 | 19 | 2026-12-15 | **M1 selesai.** Lanjut M2 setelah uji manual M0. Detail: [`05-m1-vault-identitas.md`](05-m1-vault-identitas.md) | Sesuai urutan roadmap (#15) |
+| 20 | 2026-12-15 | Split pane **memakai koneksi SSH bersama** (channel shell baru, tanpa login ulang); `v` dari daftar host membuka split dengan koneksi baru | Cepat seperti tmux, tetap bisa mencampur host dalam satu tab |
+| 21 | 2026-12-15 | Keybinding M2: panah/hjkl setelah prefix = **pindah pane** (bukan tab); `^a x` tutup pane, `^a &` tutup tab | Konsisten dengan tmux; `n`/`p` tetap untuk tab |
+| 22 | 2026-12-15 | Clipboard lewat **OSC 52** (copy mode + teruskan dari remote). `ClipboardLoad` dari remote ditolak | Bekerja di dalam SSH/tmux; remote tidak boleh membaca clipboard user |
+| 23 | 2026-12-15 | **M2 selesai.** Auto-reconnect, seleksi mouse, resize pane ditunda. Detail: [`06-m2-multi-sesi.md`](06-m2-multi-sesi.md) | Sesuai urutan roadmap |
 
 ## Konsekuensi keputusan #2
 - Butuh terminal emulator di dalam aplikasi (parser VT + grid + scrollback) yang dirender ke buffer ratatui.

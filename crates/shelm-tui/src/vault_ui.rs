@@ -10,7 +10,7 @@ use shelm_ssh::{Prompt, PromptReply, PromptRequest};
 use zeroize::Zeroizing;
 
 use crate::app::{ActivePrompt, App, Modal};
-use crate::session::{AppEvent, TabId};
+use crate::session::{AppEvent, PaneId};
 use crate::textinput::LineInput;
 
 /// Vault dikunci otomatis setelah tidak dipakai selama ini.
@@ -247,7 +247,7 @@ impl App {
     }
 
     /// Dipanggil saat tab berhasil terhubung: simpan rahasia yang dicentang.
-    pub(crate) fn save_pending_for(&mut self, tab: TabId) {
+    pub(crate) fn save_pending_for(&mut self, tab: PaneId) {
         let Some(items) = self.pending_saves.remove(&tab) else {
             return;
         };
@@ -268,7 +268,7 @@ impl App {
         }
     }
 
-    pub(crate) fn discard_pending_for(&mut self, tab: TabId) {
+    pub(crate) fn discard_pending_for(&mut self, tab: PaneId) {
         self.pending_saves.remove(&tab);
     }
 

@@ -1,0 +1,508 @@
+//! Tab dan pane: tiap tab berisi satu atau lebih pane (split), tiap pane satu
+//! sesi terminal. Pane ke host yang sama memakai koneksi SSH bersama.
+
+use std::sync::Arc;
+
+use ratatui::layout::Rect;
+use shelm_core::HostTarget;
+use shelm_ssh::{Connection, ShellChannel};
+use shelm_term::AlacrittyBackend;
+
+use crate::app::{App, View};
+use crate::hostlist::{Entry, Source};
+use crate::layout::{Dir, Node, PaneId, SplitDir, neighbor};
+use crate::session::{AppEvent, Connected, SessionHandle, spawn_session};
+
+pub enum PaneState {
+    Connecting,
+    Live {
+        session: SessionHandle,
+        conn: Arc<Connection>,
+    },
+    Ended(String),
+}
+
+pub struct Pane {
+    pub id: PaneId,
+    pub name: String,
+    pub source: Source,
+    pub target: HostTarget,
+    pub state: PaneState,
+    pub title: Option<String>,
+}
+
+impl Pane {
+    fn new(id: PaneId, entry: &Entry) -> Self {
+        Self {
+            id,
+            name: entry.host.name.clone(),
+            source: entry.source.clone(),
+            target: entry.target.clone(),
+            state: PaneState::Connecting,
+            title: None,
+        }
+    }
+
+    pub fn session(&self) -> Option<&SessionHandle> {
+        match &self.state {
+            PaneState::Live { session, .. } => Some(session),
+            _ => None,
+        }
+    }
+}
+
+pub struct Tab {
+    pub panes: Vec<Pane>,
+    pub layout: Node,
+    pub focus: PaneId,
+    /// Hanya pane aktif yang ditampilkan, memenuhi tab.
+    pub zoom: bool,
+    /// Ketikan dikirim ke semua pane di tab.
+    pub broadcast: bool,
+    /// Ada output baru saat tab tidak aktif.
+    pub activity: bool,
+}
+
+impl Tab {
+    fn new(pane: Pane) -> Self {
+        let id = pane.id;
+        Self {
+            panes: vec![pane],
+            layout: Node::Leaf(id),
+            focus: id,
+            zoom: false,
+            broadcast: false,
+            activity: false,
+        }
+    }
+
+    pub fn pane(&self, id: PaneId) -> Option<&Pane> {
+        self.panes.iter().find(|p| p.id == id)
+    }
+
+    pub fn focused(&self) -> Option<&Pane> {
+        self.pane(self.focus)
+    }
+
+    /// Nama tab: pane aktif, plus jumlah pane lain.
+    pub fn name(&self) -> String {
+        let base = self.focused().map(|p| p.name.clone()).unwrap_or_default();
+        match self.panes.len() {
+            0 | 1 => base,
+            n => format!("{base} +{}", n - 1),
+        }
+    }
+
+    /// Area tiap pane yang terlihat.
+    pub fn rects(&self, area: Rect) -> Vec<(PaneId, Rect)> {
+        if self.zoom || self.panes.len() == 1 {
+            vec![(self.focus, area)]
+        } else {
+            self.layout.rects(area)
+        }
+    }
+
+    /// Ringkasan status untuk tab bar.
+    pub fn status(&self) -> TabStatus {
+        if self
+            .panes
+            .iter()
+            .any(|p| matches!(p.state, PaneState::Live { .. }))
+        {
+            TabStatus::Live
+        } else if self
+            .panes
+            .iter()
+            .any(|p| matches!(p.state, PaneState::Connecting))
+        {
+            TabStatus::Connecting
+        } else {
+            TabStatus::Ended
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabStatus {
+    Connecting,
+    Live,
+    Ended,
+}
+
+/// Lepas satu referensi koneksi; putuskan bila tidak ada pane lain yang memakainya.
+fn release(state: PaneState) {
+    if let PaneState::Live { conn, .. } = state
+        && Arc::strong_count(&conn) == 1
+    {
+        tokio::spawn(async move { shelm_ssh::disconnect(&conn).await });
+    }
+}
+
+impl App {
+    fn new_pane_id(&mut self) -> PaneId {
+        let id = self.next_id;
+        self.next_id += 1;
+        id
+    }
+
+    /// (indeks tab, indeks pane) untuk sebuah pane id.
+    pub(crate) fn locate(&self, id: PaneId) -> Option<(usize, usize)> {
+        self.tabs
+            .iter()
+            .enumerate()
+            .find_map(|(ti, t)| t.panes.iter().position(|p| p.id == id).map(|pi| (ti, pi)))
+    }
+
+    pub(crate) fn pane_mut(&mut self, id: PaneId) -> Option<&mut Pane> {
+        let (ti, pi) = self.locate(id)?;
+        Some(&mut self.tabs[ti].panes[pi])
+    }
+
+    pub(crate) fn active_tab(&self) -> Option<&Tab> {
+        match self.view {
+            View::Tab(i) => self.tabs.get(i),
+            View::Hosts => None,
+        }
+    }
+
+    pub(crate) fn active_tab_mut(&mut self) -> Option<&mut Tab> {
+        match self.view {
+            View::Tab(i) => self.tabs.get_mut(i),
+            View::Hosts => None,
+        }
+    }
+
+    /// Sesi pane aktif di tab aktif.
+    pub(crate) fn live_session(&self) -> Option<&SessionHandle> {
+        self.active_tab()?.focused()?.session()
+    }
+
+    /// Area pane yang terlihat di tab aktif.
+    pub(crate) fn visible_rects(&self) -> Vec<(PaneId, Rect)> {
+        self.active_tab()
+            .map(|t| t.rects(self.pane()))
+            .unwrap_or_default()
+    }
+
+    /// Sesuaikan ukuran terminal semua sesi dengan tata letak saat ini.
+    pub(crate) fn relayout(&mut self) {
+        let area = self.pane();
+        for t in &self.tabs {
+            for (id, r) in t.rects(area) {
+                if let Some(s) = t.pane(id).and_then(Pane::session) {
+                    s.resize(r.width.max(2), r.height.max(1));
+                }
+            }
+        }
+    }
+
+    pub(crate) fn connect_in_new_tab(&mut self, entry: &Entry) {
+        let id = self.new_pane_id();
+        self.tabs.push(Tab::new(Pane::new(id, entry)));
+        self.view = View::Tab(self.tabs.len() - 1);
+        self.last_tab = self.tabs.len() - 1;
+        self.start_connect(id, entry.target.clone());
+    }
+
+    /// Buka host `entry` sebagai split di tab terakhir yang dipakai.
+    pub(crate) fn connect_in_split(&mut self, entry: &Entry) {
+        let ti = self.last_tab;
+        if ti >= self.tabs.len() {
+            self.connect_in_new_tab(entry);
+            return;
+        }
+        let id = self.new_pane_id();
+        let tab = &mut self.tabs[ti];
+        tab.layout.split(tab.focus, SplitDir::Vertical, id);
+        tab.panes.push(Pane::new(id, entry));
+        tab.focus = id;
+        tab.zoom = false;
+        self.view = View::Tab(ti);
+        self.relayout();
+        self.start_connect(id, entry.target.clone());
+    }
+
+    /// Split pane aktif: host yang sama, memakai koneksi yang sudah ada bila hidup.
+    pub(crate) fn split_focused(&mut self, dir: SplitDir) {
+        let View::Tab(ti) = self.view else { return };
+        let id = self.new_pane_id();
+        let tab = &mut self.tabs[ti];
+        let Some(src) = tab.focused() else { return };
+        let mut pane = Pane {
+            id,
+            name: src.name.clone(),
+            source: src.source.clone(),
+            target: src.target.clone(),
+            state: PaneState::Connecting,
+            title: None,
+        };
+        let conn = match &src.state {
+            PaneState::Live { conn, .. } => Some(conn.clone()),
+            _ => None,
+        };
+        tab.layout.split(tab.focus, dir, id);
+        tab.focus = id;
+        tab.zoom = false;
+        let target = pane.target.clone();
+        pane.state = PaneState::Connecting;
+        tab.panes.push(pane);
+        self.relayout();
+        match conn {
+            Some(conn) => self.start_shell_on(id, conn, target),
+            None => self.start_connect(id, target),
+        }
+    }
+
+    pub(crate) fn focus_dir(&mut self, dir: Dir) {
+        let area = self.pane();
+        let Some(tab) = self.active_tab_mut() else {
+            return;
+        };
+        if tab.zoom {
+            return;
+        }
+        if let Some(next) = neighbor(&tab.layout.rects(area), tab.focus, dir) {
+            tab.focus = next;
+        }
+    }
+
+    pub(crate) fn focus_pane(&mut self, id: PaneId) {
+        if let Some(tab) = self.active_tab_mut()
+            && tab.pane(id).is_some()
+        {
+            tab.focus = id;
+        }
+    }
+
+    pub(crate) fn toggle_zoom(&mut self) {
+        if let Some(tab) = self.active_tab_mut()
+            && tab.panes.len() > 1
+        {
+            tab.zoom = !tab.zoom;
+        }
+        self.relayout();
+    }
+
+    pub(crate) fn toggle_broadcast(&mut self) {
+        let Some(tab) = self.active_tab_mut() else {
+            return;
+        };
+        tab.broadcast = !tab.broadcast;
+        let msg = if tab.broadcast {
+            "Broadcast AKTIF: ketikan dikirim ke semua pane di tab ini"
+        } else {
+            "Broadcast mati"
+        };
+        let on = tab.broadcast;
+        self.flash(msg, on);
+    }
+
+    /// Kirim input ke pane aktif, atau ke semua pane hidup bila broadcast.
+    pub(crate) fn send_to_active(&self, make: impl Fn(&SessionHandle) -> Option<Vec<u8>>) {
+        let Some(tab) = self.active_tab() else { return };
+        let targets: Vec<&SessionHandle> = if tab.broadcast {
+            tab.panes.iter().filter_map(Pane::session).collect()
+        } else {
+            tab.focused().and_then(Pane::session).into_iter().collect()
+        };
+        for s in targets {
+            if let Some(bytes) = make(s) {
+                s.backend.scroll(0);
+                s.send_input(bytes);
+            }
+        }
+    }
+
+    pub(crate) fn close_focused_pane(&mut self) {
+        if let View::Tab(ti) = self.view
+            && let Some(id) = self.tabs.get(ti).map(|t| t.focus)
+        {
+            self.close_pane(ti, id);
+        }
+    }
+
+    pub(crate) fn close_pane(&mut self, ti: usize, id: PaneId) {
+        let Some(tab) = self.tabs.get_mut(ti) else {
+            return;
+        };
+        let Some(pi) = tab.panes.iter().position(|p| p.id == id) else {
+            return;
+        };
+        let pane = tab.panes.remove(pi);
+        release(pane.state);
+        match std::mem::replace(&mut tab.layout, Node::Leaf(0)).remove(id) {
+            Some(layout) => {
+                tab.layout = layout;
+                if tab.focus == id {
+                    tab.focus = tab.layout.panes()[0];
+                }
+                if tab.panes.len() == 1 {
+                    tab.zoom = false;
+                    tab.broadcast = false;
+                }
+                self.relayout();
+            }
+            None => self.close_tab(ti),
+        }
+    }
+
+    pub(crate) fn close_tab(&mut self, ti: usize) {
+        if ti >= self.tabs.len() {
+            return;
+        }
+        let tab = self.tabs.remove(ti);
+        for p in tab.panes {
+            release(p.state);
+        }
+        self.view = if self.tabs.is_empty() {
+            View::Hosts
+        } else {
+            View::Tab(ti.min(self.tabs.len() - 1))
+        };
+        self.last_tab = match self.view {
+            View::Tab(i) => i,
+            View::Hosts => 0,
+        };
+    }
+
+    pub(crate) fn reconnect(&mut self, id: PaneId) {
+        let Some(p) = self.pane_mut(id) else { return };
+        p.state = PaneState::Connecting;
+        p.title = None;
+        let target = p.target.clone();
+        self.start_connect(id, target);
+    }
+
+    /// Jumlah pane yang belum berakhir (untuk konfirmasi keluar).
+    pub(crate) fn open_pane_count(&self) -> usize {
+        self.tabs
+            .iter()
+            .flat_map(|t| &t.panes)
+            .filter(|p| !matches!(p.state, PaneState::Ended(_)))
+            .count()
+    }
+
+    fn pane_size(&self, id: PaneId) -> (u16, u16) {
+        let area = self.pane();
+        self.locate(id)
+            .and_then(|(ti, _)| {
+                self.tabs[ti]
+                    .rects(area)
+                    .into_iter()
+                    .find(|(p, _)| *p == id)
+            })
+            .map(|(_, r)| (r.width.max(2), r.height.max(1)))
+            .unwrap_or((area.width, area.height))
+    }
+
+    pub(crate) fn start_connect(&self, id: PaneId, target: HostTarget) {
+        let tx = self.tx.clone();
+        let prompter = self.prompter.with_context(id);
+        let known_hosts = self.paths.known_hosts();
+        let (w, h) = self.pane_size(id);
+        tokio::spawn(async move {
+            let ev = match shelm_ssh::connect(&target, known_hosts, prompter).await {
+                Ok(conn) => open_session(id, Arc::new(conn), &target, (w, h), tx.clone()).await,
+                Err(e) => AppEvent::ConnectFailed(id, format!("{e:#}")),
+            };
+            let _ = tx.send(ev).await;
+        });
+    }
+
+    /// Buka shell baru di koneksi yang sudah ada (tanpa login ulang).
+    fn start_shell_on(&self, id: PaneId, conn: Arc<Connection>, target: HostTarget) {
+        let tx = self.tx.clone();
+        let size = self.pane_size(id);
+        tokio::spawn(async move {
+            let ev = open_session(id, conn, &target, size, tx.clone()).await;
+            let _ = tx.send(ev).await;
+        });
+    }
+
+    pub(crate) async fn shutdown(&mut self) {
+        let mut conns: Vec<Arc<Connection>> = Vec::new();
+        for p in self.tabs.drain(..).flat_map(|t| t.panes) {
+            if let PaneState::Live { conn, .. } = p.state
+                && !conns.iter().any(|c| Arc::ptr_eq(c, &conn))
+            {
+                conns.push(conn);
+            }
+        }
+        for c in conns {
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_millis(300),
+                shelm_ssh::disconnect(&c),
+            )
+            .await;
+        }
+    }
+
+    // --- Event sesi ---
+
+    pub(crate) fn on_dirty(&mut self, id: PaneId) -> bool {
+        let Some((ti, _)) = self.locate(id) else {
+            return false;
+        };
+        if self.view == View::Tab(ti) {
+            return true;
+        }
+        let t = &mut self.tabs[ti];
+        !std::mem::replace(&mut t.activity, true)
+    }
+
+    pub(crate) fn on_closed(&mut self, id: PaneId, status: Option<u32>) {
+        let Some(p) = self.pane_mut(id) else { return };
+        let msg = match status {
+            Some(code) => format!("Sesi selesai (exit {code})"),
+            None => "Koneksi ditutup oleh server".to_string(),
+        };
+        let old = std::mem::replace(&mut p.state, PaneState::Ended(msg));
+        release(old);
+    }
+
+    pub(crate) fn on_connected(&mut self, id: PaneId, c: Connected) {
+        let size = self.pane_size(id);
+        let Some(p) = self.pane_mut(id) else {
+            // Pane sudah ditutup selama proses koneksi.
+            self.discard_pending_for(id);
+            release(PaneState::Live {
+                session: c.session,
+                conn: c.conn,
+            });
+            return;
+        };
+        c.session.resize(size.0, size.1);
+        p.state = PaneState::Live {
+            session: c.session,
+            conn: c.conn,
+        };
+        self.save_pending_for(id);
+    }
+
+    pub(crate) fn on_connect_failed(&mut self, id: PaneId, err: String) {
+        self.discard_pending_for(id);
+        if let Some(p) = self.pane_mut(id) {
+            p.state = PaneState::Ended(format!("Gagal terhubung: {err}"));
+        }
+    }
+}
+
+async fn open_session(
+    id: PaneId,
+    conn: Arc<Connection>,
+    target: &HostTarget,
+    (w, h): (u16, u16),
+    tx: tokio::sync::mpsc::Sender<AppEvent>,
+) -> AppEvent {
+    match ShellChannel::open(&conn, w, h).await {
+        Ok(shell) => {
+            let (backend, (replies, events)) = AlacrittyBackend::new(w, h);
+            let session = spawn_session(id, Arc::new(backend), shell, replies, events, tx);
+            if let Some(cmd) = &target.startup {
+                session.send_input(format!("{cmd}\r").into_bytes());
+            }
+            AppEvent::Connected(id, Box::new(Connected { session, conn }))
+        }
+        Err(e) => AppEvent::ConnectFailed(id, format!("gagal membuka shell: {e:#}")),
+    }
+}

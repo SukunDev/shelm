@@ -1,27 +1,31 @@
-//! State dan logika aplikasi: daftar host, tab sesi, modal, prompt koneksi.
+//! State dan logika aplikasi: daftar host, tab/pane sesi, modal, prompt koneksi.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
-use crossterm::event::{Event, EventStream, KeyCode, KeyEvent, KeyEventKind, MouseEventKind};
+use crossterm::event::{
+    Event, EventStream, KeyCode, KeyEvent, KeyEventKind, MouseButton, MouseEventKind,
+};
 use futures::StreamExt;
 use ratatui::DefaultTerminal;
 use ratatui::layout::Rect;
 use shelm_core::ssh_config::{self, SshConfigHost};
-use shelm_core::{HostTarget, HostsFile, IdentitiesFile, Paths, Vault, expand_tilde};
-use shelm_ssh::{Connection, Prompt, PromptReply, PromptRequest, Prompter, ShellChannel};
+use shelm_core::{HostsFile, IdentitiesFile, Paths, Vault, expand_tilde};
+use shelm_ssh::{Prompt, PromptReply, PromptRequest, Prompter};
+use shelm_term::TermEvent;
 use shelm_term::input::{self, MouseAction};
-use shelm_term::{AlacrittyBackend, TermEvent};
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until};
 
+use crate::copy::{CopyState, osc52};
 use crate::form::{Form, FormAction, FormMode};
 use crate::hostlist::{HostList, Source, build_entries};
+use crate::layout::PaneId;
 use crate::manage::{ManageKind, Manager};
 use crate::prefix::{KeyOutcome, Prefix};
-use crate::session::{AppEvent, Connected, SessionHandle, TabId, spawn_session};
+use crate::session::AppEvent;
+use crate::tabs::{PaneState, Tab};
 use crate::textinput::LineInput;
 use crate::vault_ui::{PendingSecret, PromptStage, VaultModal};
 
@@ -33,26 +37,6 @@ const FLASH: Duration = Duration::from_secs(4);
 pub enum View {
     Hosts,
     Tab(usize),
-}
-
-pub enum TabState {
-    Connecting,
-    Live {
-        session: SessionHandle,
-        conn: Arc<Connection>,
-    },
-    Ended(String),
-}
-
-pub struct Tab {
-    pub id: TabId,
-    pub name: String,
-    pub source: Source,
-    pub target: HostTarget,
-    pub state: TabState,
-    /// Ada output baru saat tab tidak aktif.
-    pub activity: bool,
-    pub title: Option<String>,
 }
 
 pub struct ActivePrompt {
@@ -98,18 +82,24 @@ pub struct App {
     pub(crate) search: LineInput,
     pub(crate) tabs: Vec<Tab>,
     pub(crate) view: View,
-    next_id: TabId,
+    /// Tab terakhir yang dilihat (tujuan "buka di split").
+    pub(crate) last_tab: usize,
+    pub(crate) next_id: PaneId,
     pub(crate) prompts: VecDeque<ActivePrompt>,
     pub(crate) modal: Option<Modal>,
     pub(crate) prefix: Prefix,
     pub(crate) flash: Option<Flash>,
+    /// Copy mode aktif (pane, kursor, seleksi).
+    pub(crate) copy: Option<CopyState>,
+    /// Escape sequence OSC 52 yang menunggu ditulis ke host terminal.
+    pub(crate) clipboard_out: Vec<String>,
     pub(crate) vault: Vault,
     /// Rahasia yang dicentang "simpan", menunggu login tab berhasil.
-    pub(crate) pending_saves: HashMap<TabId, Vec<PendingSecret>>,
+    pub(crate) pending_saves: HashMap<PaneId, Vec<PendingSecret>>,
     pub(crate) tx: mpsc::Sender<AppEvent>,
     rx: mpsc::Receiver<AppEvent>,
     prompt_rx: mpsc::Receiver<PromptRequest>,
-    prompter: Prompter,
+    pub(crate) prompter: Prompter,
     pub(crate) screen: (u16, u16),
     next_frame: Option<Instant>,
     last_draw: Instant,
@@ -142,11 +132,14 @@ impl App {
             search: LineInput::default(),
             tabs: Vec::new(),
             view: View::Hosts,
+            last_tab: 0,
             next_id: 1,
             prompts: VecDeque::new(),
             modal: None,
             prefix: Prefix::default(),
             flash: None,
+            copy: None,
+            clipboard_out: Vec::new(),
             vault,
             pending_saves: HashMap::new(),
             tx,
@@ -213,12 +206,23 @@ impl App {
                 }
                 _ = sleep_until(frame_at.unwrap_or_else(Instant::now)), if frame_at.is_some() => {
                     self.next_frame = None;
-                    if let View::Tab(i) = self.view
-                        && let Some(TabState::Live { session, .. }) = self.tabs.get(i).map(|t| &t.state) {
-                            session.clear_dirty();
+                    if let Some(tab) = self.active_tab() {
+                        for p in &tab.panes {
+                            if let PaneState::Live { session, .. } = &p.state {
+                                session.clear_dirty();
+                            }
                         }
+                    }
                     terminal.draw(|f| self.draw(f))?;
                     self.last_draw = Instant::now();
+                    if !self.clipboard_out.is_empty() {
+                        use std::io::Write;
+                        let mut out = std::io::stdout();
+                        for seq in self.clipboard_out.drain(..) {
+                            let _ = out.write_all(seq.as_bytes());
+                        }
+                        let _ = out.flush();
+                    }
                 }
             }
         }
@@ -226,97 +230,40 @@ impl App {
         Ok(())
     }
 
-    async fn shutdown(&mut self) {
-        for tab in self.tabs.drain(..) {
-            if let TabState::Live { conn, .. } = tab.state {
-                let _ =
-                    tokio::time::timeout(Duration::from_millis(300), shelm_ssh::disconnect(&conn))
-                        .await;
-            }
-        }
-    }
-
-    fn tab_index(&self, id: TabId) -> Option<usize> {
-        self.tabs.iter().position(|t| t.id == id)
-    }
-
-    fn is_active(&self, idx: usize) -> bool {
-        self.view == View::Tab(idx)
-    }
-
     fn on_app_event(&mut self, ev: AppEvent) {
         match ev {
             AppEvent::Dirty(id) => {
-                let Some(i) = self.tab_index(id) else { return };
-                if self.is_active(i) {
-                    self.schedule();
-                } else if !self.tabs[i].activity {
-                    self.tabs[i].activity = true;
+                if self.on_dirty(id) {
                     self.schedule();
                 }
             }
             AppEvent::Term(id, ev) => {
-                if let Some(i) = self.tab_index(id) {
+                if let Some(p) = self.pane_mut(id) {
                     match ev {
-                        TermEvent::Title(t) => self.tabs[i].title = Some(t),
-                        TermEvent::ResetTitle => self.tabs[i].title = None,
+                        TermEvent::Title(t) => p.title = Some(t),
+                        TermEvent::ResetTitle => p.title = None,
                         TermEvent::Bell => {}
+                        TermEvent::Clipboard(text) => self.clipboard_out.push(osc52(&text)),
                     }
                     self.schedule();
                 }
             }
             AppEvent::Closed(id, status) => {
-                if let Some(i) = self.tab_index(id) {
-                    let msg = match status {
-                        Some(code) => format!("Sesi selesai (exit {code})"),
-                        None => "Koneksi ditutup oleh server".to_string(),
-                    };
-                    let old = std::mem::replace(&mut self.tabs[i].state, TabState::Ended(msg));
-                    disconnect_in_background(old);
-                    self.schedule();
-                }
+                self.on_closed(id, status);
+                self.schedule();
             }
             AppEvent::Connected(id, c) => {
-                let Connected { session, conn } = *c;
-                match self.tab_index(id) {
-                    Some(i) => {
-                        let pane = self.pane();
-                        session.resize(pane.width, pane.height);
-                        self.tabs[i].state = TabState::Live {
-                            session,
-                            conn: Arc::new(conn),
-                        };
-                        self.save_pending_for(id);
-                        self.schedule();
-                    }
-                    // Tab sudah ditutup selama proses koneksi.
-                    None => {
-                        self.discard_pending_for(id);
-                        tokio::spawn(async move { shelm_ssh::disconnect(&conn).await });
-                    }
-                }
+                self.on_connected(id, *c);
+                self.schedule();
+            }
+            AppEvent::ConnectFailed(id, err) => {
+                self.on_connect_failed(id, err);
+                self.schedule();
             }
             AppEvent::VaultKey(purpose, result) => {
                 self.on_vault_key(purpose, result);
                 self.schedule();
             }
-            AppEvent::ConnectFailed(id, err) => {
-                self.discard_pending_for(id);
-                if let Some(i) = self.tab_index(id) {
-                    self.tabs[i].state = TabState::Ended(format!("Gagal terhubung: {err}"));
-                    self.schedule();
-                }
-            }
-        }
-    }
-
-    fn live_session(&self) -> Option<&SessionHandle> {
-        match self.view {
-            View::Tab(i) => match &self.tabs.get(i)?.state {
-                TabState::Live { session, .. } => Some(session),
-                _ => None,
-            },
-            View::Hosts => None,
         }
     }
 
@@ -334,25 +281,39 @@ impl App {
                 if !self.terminal_has_focus() {
                     return;
                 }
-                if let Some(s) = self.live_session() {
-                    let a = self.pane();
-                    match input::encode_mouse(
-                        &m,
-                        (a.x, a.y, a.width, a.height),
-                        &s.backend.input_mode(),
-                    ) {
-                        MouseAction::Send(b) => s.send_input(b),
-                        MouseAction::Scroll(d) => s.backend.scroll(d),
-                        MouseAction::None => return,
-                    }
-                } else if self.view == View::Hosts {
+                if self.view == View::Hosts {
                     match m.kind {
                         MouseEventKind::ScrollUp => self.list.move_by(-1),
                         MouseEventKind::ScrollDown => self.list.move_by(1),
                         _ => return,
                     }
                 } else {
-                    return;
+                    // Event mouse ke pane di bawah kursor; klik memindah fokus.
+                    let hit = self.visible_rects().into_iter().find(|(_, r)| {
+                        m.column >= r.x
+                            && m.column < r.right()
+                            && m.row >= r.y
+                            && m.row < r.bottom()
+                    });
+                    let Some((id, r)) = hit else { return };
+                    if matches!(m.kind, MouseEventKind::Down(MouseButton::Left)) {
+                        self.focus_pane(id);
+                    }
+                    let session = self
+                        .active_tab()
+                        .and_then(|t| t.pane(id))
+                        .and_then(|p| p.session());
+                    if let Some(s) = session {
+                        match input::encode_mouse(
+                            &m,
+                            (r.x, r.y, r.width, r.height),
+                            &s.backend.input_mode(),
+                        ) {
+                            MouseAction::Send(b) => s.send_input(b),
+                            MouseAction::Scroll(d) => s.backend.scroll(d),
+                            MouseAction::None => {}
+                        }
+                    }
                 }
             }
             Event::FocusGained | Event::FocusLost => {
@@ -366,12 +327,7 @@ impl App {
             }
             Event::Resize(w, h) => {
                 self.screen = (w, h);
-                let pane = self.pane();
-                for t in &self.tabs {
-                    if let TabState::Live { session, .. } = &t.state {
-                        session.resize(pane.width, pane.height);
-                    }
-                }
+                self.relayout();
             }
         }
         self.schedule();
@@ -406,9 +362,8 @@ impl App {
                 let q = self.search.text().to_string();
                 self.list.set_query(&q);
             }
-        } else if let Some(s) = self.live_session() {
-            s.backend.scroll(0);
-            s.send_input(input::encode_paste(text, &s.backend.input_mode()));
+        } else {
+            self.send_to_active(|s| Some(input::encode_paste(text, &s.backend.input_mode())));
         }
     }
 
@@ -510,6 +465,7 @@ impl App {
             KeyCode::Char('G') | KeyCode::End => self.list.select_last(),
             KeyCode::Char('/') => self.searching = true,
             KeyCode::Enter => self.connect_selected(),
+            KeyCode::Char('v') => self.connect_selected_split(),
             KeyCode::Char('n') => {
                 let form = Form::host(&Default::default(), &self.file, &self.ids, FormMode::New);
                 self.modal = Some(Modal::Form(form));
@@ -518,7 +474,10 @@ impl App {
             KeyCode::Char('m') => self.open_manager(ManageKind::Groups),
             KeyCode::Char('e') => self.edit_selected(),
             KeyCode::Char('d') | KeyCode::Delete => self.confirm_delete(),
-            KeyCode::Tab if !self.tabs.is_empty() => self.view = View::Tab(0),
+            KeyCode::Tab if !self.tabs.is_empty() => {
+                let t = self.last_tab.min(self.tabs.len() - 1);
+                self.goto_tab(t + 1);
+            }
             KeyCode::Char(c @ '1'..='9') => self.goto_tab(c as usize - '0' as usize),
             KeyCode::Char('?') => self.modal = Some(Modal::Help),
             KeyCode::Char('L') => self.toggle_vault(),
@@ -539,14 +498,21 @@ impl App {
             KeyOutcome::GotoTab(n) => self.goto_tab(n),
             KeyOutcome::NextTab => self.cycle(1),
             KeyOutcome::PrevTab => self.cycle(-1),
+            KeyOutcome::ClosePane => self.close_focused_pane(),
             KeyOutcome::CloseTab => {
                 if let View::Tab(i) = self.view {
                     self.close_tab(i);
                 }
             }
+            KeyOutcome::Split(dir) => self.split_focused(dir),
+            KeyOutcome::FocusPane(dir) => self.focus_dir(dir),
+            KeyOutcome::Zoom => self.toggle_zoom(),
+            KeyOutcome::Broadcast => self.toggle_broadcast(),
+            KeyOutcome::CopyMode => self.enter_copy_mode(),
+            KeyOutcome::Help => self.modal = Some(Modal::Help),
             KeyOutcome::ScrollPageUp | KeyOutcome::ScrollPageDown => {
                 if let Some(s) = self.live_session() {
-                    let page = (self.pane().height as i32 - 1).max(1);
+                    let page = (self.pane().height as i32 / 2).max(1);
                     let d = if outcome == KeyOutcome::ScrollPageUp {
                         page
                     } else {
@@ -555,17 +521,16 @@ impl App {
                     s.backend.scroll(d);
                 }
             }
-            KeyOutcome::SendBytes(b) => {
-                if let Some(s) = self.live_session() {
-                    s.backend.scroll(0);
-                    s.send_input(b);
-                }
-            }
+            KeyOutcome::SendBytes(b) => self.send_to_active(|_| Some(b.clone())),
             KeyOutcome::Forward(_) | KeyOutcome::Consumed => {}
         }
     }
 
     fn tab_key(&mut self, i: usize, k: KeyEvent) {
+        if self.copy.is_some() {
+            self.copy_mode_key(k);
+            return;
+        }
         let k = match self.prefix.on_key(k) {
             KeyOutcome::Forward(k) => k,
             other => {
@@ -573,22 +538,22 @@ impl App {
                 return;
             }
         };
-        let Some(tab) = self.tabs.get(i) else { return };
-        match &tab.state {
-            TabState::Live { session, .. } => {
-                if let Some(bytes) = input::encode_key(&k, &session.backend.input_mode()) {
-                    session.backend.scroll(0);
-                    session.send_input(bytes);
-                }
+        let Some(pane) = self.tabs.get(i).and_then(Tab::focused) else {
+            return;
+        };
+        let id = pane.id;
+        match &pane.state {
+            PaneState::Live { .. } => {
+                self.send_to_active(|s| input::encode_key(&k, &s.backend.input_mode()))
             }
-            TabState::Connecting => {
+            PaneState::Connecting => {
                 if k.code == KeyCode::Esc {
-                    self.close_tab(i);
+                    self.close_pane(i, id);
                 }
             }
-            TabState::Ended(_) => match k.code {
-                KeyCode::Char('r') => self.reconnect(i),
-                KeyCode::Char('x') | KeyCode::Enter => self.close_tab(i),
+            PaneState::Ended(_) => match k.code {
+                KeyCode::Char('r') => self.reconnect(id),
+                KeyCode::Char('x') | KeyCode::Enter => self.close_pane(i, id),
                 KeyCode::Esc => self.view = View::Hosts,
                 _ => {}
             },
@@ -598,6 +563,7 @@ impl App {
     fn goto_tab(&mut self, n: usize) {
         if (1..=self.tabs.len()).contains(&n) {
             self.view = View::Tab(n - 1);
+            self.last_tab = n - 1;
             self.tabs[n - 1].activity = false;
         }
     }
@@ -617,25 +583,8 @@ impl App {
         }
     }
 
-    fn close_tab(&mut self, i: usize) {
-        if i >= self.tabs.len() {
-            return;
-        }
-        let tab = self.tabs.remove(i);
-        disconnect_in_background(tab.state);
-        self.view = if self.tabs.is_empty() {
-            View::Hosts
-        } else {
-            View::Tab(i.min(self.tabs.len() - 1))
-        };
-    }
-
     fn request_quit(&mut self) {
-        let open = self
-            .tabs
-            .iter()
-            .filter(|t| !matches!(t.state, TabState::Ended(_)))
-            .count();
+        let open = self.open_pane_count();
         if open == 0 {
             self.quit = true;
         } else {
@@ -646,67 +595,29 @@ impl App {
         }
     }
 
-    fn connect_selected(&mut self) {
-        let Some(entry) = self.list.selected_entry().cloned() else {
-            return;
-        };
+    /// Entri terpilih yang siap di-connect (menampilkan error/peringatan).
+    fn selected_for_connect(&mut self) -> Option<crate::hostlist::Entry> {
+        let entry = self.list.selected_entry().cloned()?;
         if let Some(e) = &entry.error {
             self.flash(format!("Tidak bisa connect: {e}"), true);
-            return;
+            return None;
         }
         if let Some(w) = &entry.warning {
             self.flash(w.clone(), false);
         }
-        let id = self.next_id;
-        self.next_id += 1;
-        self.tabs.push(Tab {
-            id,
-            name: entry.host.name.clone(),
-            source: entry.source.clone(),
-            target: entry.target.clone(),
-            state: TabState::Connecting,
-            activity: false,
-            title: None,
-        });
-        self.view = View::Tab(self.tabs.len() - 1);
-        self.start_connect(id, entry.target);
+        Some(entry)
     }
 
-    fn reconnect(&mut self, i: usize) {
-        let tab = &mut self.tabs[i];
-        tab.state = TabState::Connecting;
-        tab.title = None;
-        let (id, target) = (tab.id, tab.target.clone());
-        self.start_connect(id, target);
+    fn connect_selected(&mut self) {
+        if let Some(entry) = self.selected_for_connect() {
+            self.connect_in_new_tab(&entry);
+        }
     }
 
-    fn start_connect(&self, id: TabId, target: HostTarget) {
-        let tx = self.tx.clone();
-        let prompter = self.prompter.with_context(id);
-        let known_hosts = self.paths.known_hosts();
-        let pane = self.pane();
-        tokio::spawn(async move {
-            let opened = async {
-                let conn = shelm_ssh::connect(&target, known_hosts, prompter).await?;
-                let shell = ShellChannel::open(&conn, pane.width, pane.height).await?;
-                anyhow::Ok((conn, shell))
-            }
-            .await;
-            let ev = match opened {
-                Ok((conn, shell)) => {
-                    let (backend, (replies, events)) =
-                        AlacrittyBackend::new(pane.width, pane.height);
-                    let session =
-                        spawn_session(id, Arc::new(backend), shell, replies, events, tx.clone());
-                    if let Some(cmd) = &target.startup {
-                        session.send_input(format!("{cmd}\r").into_bytes());
-                    }
-                    AppEvent::Connected(id, Box::new(Connected { session, conn }))
-                }
-                Err(e) => AppEvent::ConnectFailed(id, format!("{e:#}")),
-            };
-            let _ = tx.send(ev).await;
-        });
+    fn connect_selected_split(&mut self) {
+        if let Some(entry) = self.selected_for_connect() {
+            self.connect_in_split(&entry);
+        }
     }
 
     fn edit_selected(&mut self) {
@@ -788,11 +699,5 @@ impl App {
             }
             Err(e) => self.flash(format!("Gagal menyimpan: {e:#}"), true),
         }
-    }
-}
-
-fn disconnect_in_background(state: TabState) {
-    if let TabState::Live { conn, .. } = state {
-        tokio::spawn(async move { shelm_ssh::disconnect(&conn).await });
     }
 }

@@ -8,4 +8,6 @@ pub mod palette;
 mod render;
 
 pub use alacritty::AlacrittyBackend;
-pub use backend::{CursorInfo, InputMode, MouseEnc, MouseMode, TermEvent, TerminalBackend};
+pub use backend::{
+    CursorInfo, GridPos, InputMode, MouseEnc, MouseMode, TermEvent, TerminalBackend,
+};

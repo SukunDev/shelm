@@ -54,7 +54,13 @@ pub enum TermEvent {
     Title(String),
     ResetTitle,
     Bell,
+    /// Aplikasi remote meminta menyalin teks ke clipboard (OSC 52).
+    Clipboard(String),
 }
+
+/// Posisi absolut di grid: baris (`0` = baris teratas layar, negatif =
+/// history) dan kolom.
+pub type GridPos = (i32, u16);
 
 /// Kontrak emulator terminal. Semua method mengunci state internal sendiri,
 /// sehingga aman dipanggil dari session task dan UI task bersamaan.
@@ -73,4 +79,13 @@ pub trait TerminalBackend: Send + Sync + 'static {
     fn sync_deadline(&self) -> Option<Instant>;
     /// Akhiri synchronized update yang melewati batas waktu.
     fn flush_sync(&self);
+    /// (kolom, baris) layar.
+    fn size(&self) -> (u16, u16);
+    /// Jumlah baris history di atas layar.
+    fn history_len(&self) -> usize;
+    /// Posisi kursor terminal.
+    fn cursor(&self) -> GridPos;
+    /// Teks dari `a` sampai `b` (inklusif, urutan bebas). Baris yang
+    /// ter-wrap otomatis disambung tanpa newline; spasi di ujung baris dibuang.
+    fn text(&self, a: GridPos, b: GridPos) -> String;
 }

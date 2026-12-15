@@ -9,10 +9,11 @@ use ratatui::widgets::{
 };
 use shelm_ssh::Prompt;
 
-use crate::app::{ActivePrompt, App, Modal, TabState, View};
+use crate::app::{ActivePrompt, App, Modal, View};
 use crate::form::{Form, FormMode};
 use crate::hostlist::{Row, SSH_CONFIG_GROUP, Source};
 use crate::manage::{ManageKind, Manager};
+use crate::tabs::{Pane, PaneState, TabStatus};
 use crate::textinput::LineInput;
 use crate::vault_ui::{PromptStage, VaultModal};
 
@@ -93,10 +94,10 @@ impl App {
         spans.push(Span::raw(" "));
         spans.push(Span::styled(" ≡ Hosts ", hosts_style));
         for (i, t) in self.tabs.iter().enumerate() {
-            let (sym, color) = match t.state {
-                TabState::Connecting => ("◐", Color::Yellow),
-                TabState::Live { .. } => ("●", Color::Green),
-                TabState::Ended(_) => ("✖", Color::Red),
+            let (sym, color) = match t.status() {
+                TabStatus::Connecting => ("◐", Color::Yellow),
+                TabStatus::Live => ("●", Color::Green),
+                TabStatus::Ended => ("✖", Color::Red),
             };
             let active = self.view == View::Tab(i);
             let base = if active {
@@ -105,7 +106,7 @@ impl App {
                 Style::new()
             };
             spans.push(Span::raw(" "));
-            spans.push(Span::styled(format!(" {}:{} ", i + 1, t.name), base));
+            spans.push(Span::styled(format!(" {}:{} ", i + 1, t.name()), base));
             spans.push(Span::styled(sym, base.fg(color)));
             spans.push(Span::styled(
                 if t.activity { "* " } else { " " },
@@ -175,29 +176,61 @@ impl App {
                     ("?", "bantuan"),
                     ("q", "keluar"),
                 ])),
+                View::Tab(_) if self.copy.is_some() => {
+                    let mut s = vec![Span::styled(
+                        " COPY ",
+                        Style::new().fg(Color::Black).bg(Color::Magenta).bold(),
+                    )];
+                    s.extend(hints(&[
+                        ("hjkl", "gerak"),
+                        ("v/V", "pilih"),
+                        ("y", "salin"),
+                        ("^u/^d g/G", "gulir"),
+                        ("q", "keluar"),
+                    ]));
+                    Line::from(s)
+                }
                 View::Tab(i) => {
                     let t = &self.tabs[i];
-                    let mut s = vec![Span::styled(
-                        format!(" {}@{}:{} ", t.target.user, t.target.host, t.target.port),
-                        Style::new().fg(ACCENT),
-                    )];
-                    if let Some(title) = &t.title {
-                        s.push(Span::raw(format!("{title} ")));
+                    let mut s = Vec::new();
+                    if t.broadcast {
+                        s.push(Span::styled(
+                            " BROADCAST ",
+                            Style::new().fg(Color::White).bg(Color::Red).bold(),
+                        ));
                     }
-                    if let TabState::Live { session, .. } = &t.state {
-                        let off = session.backend.display_offset();
-                        if off > 0 {
-                            s.push(Span::styled(
-                                format!("[scroll +{off}] "),
-                                Style::new().fg(Color::Yellow),
-                            ));
+                    if t.zoom {
+                        s.push(Span::styled(
+                            " ZOOM ",
+                            Style::new().fg(Color::Black).bg(Color::Yellow).bold(),
+                        ));
+                    }
+                    if let Some(p) = t.focused() {
+                        s.push(Span::styled(
+                            format!(" {}@{}:{} ", p.target.user, p.target.host, p.target.port),
+                            Style::new().fg(ACCENT),
+                        ));
+                        if let Some(title) = &p.title {
+                            s.push(Span::raw(format!("{title} ")));
                         }
+                        if let Some(session) = p.session() {
+                            let off = session.backend.display_offset();
+                            if off > 0 {
+                                s.push(Span::styled(
+                                    format!("[scroll +{off}] "),
+                                    Style::new().fg(Color::Yellow),
+                                ));
+                            }
+                        }
+                    }
+                    if t.panes.len() > 1 {
+                        s.push(Span::styled(format!("[{} pane] ", t.panes.len()), DIM));
                     }
                     s.extend(hints(&[
                         ("^a w", "hosts"),
-                        ("^a n/p", "tab"),
+                        ("^a | -", "split"),
                         ("^a x", "tutup"),
-                        ("^a q", "keluar"),
+                        ("^a ?", "bantuan"),
                     ]));
                     Line::from(s)
                 }
@@ -331,11 +364,16 @@ impl App {
     /// Simbol status host berdasarkan tab yang terbuka.
     fn host_status(&self, src: &Source) -> (&'static str, Color) {
         let mut best = ("○", Color::DarkGray);
-        for t in self.tabs.iter().filter(|t| &t.source == src) {
-            match t.state {
-                TabState::Live { .. } => return ("●", Color::Green),
-                TabState::Connecting => best = ("◐", Color::Yellow),
-                TabState::Ended(_) => {}
+        for p in self
+            .tabs
+            .iter()
+            .flat_map(|t| &t.panes)
+            .filter(|p| &p.source == src)
+        {
+            match p.state {
+                PaneState::Live { .. } => return ("●", Color::Green),
+                PaneState::Connecting => best = ("◐", Color::Yellow),
+                PaneState::Ended(_) => {}
             }
         }
         best
@@ -421,7 +459,8 @@ impl App {
         let open = self
             .tabs
             .iter()
-            .filter(|x| x.source == e.source && matches!(x.state, TabState::Live { .. }))
+            .flat_map(|t| &t.panes)
+            .filter(|p| p.source == e.source && matches!(p.state, PaneState::Live { .. }))
             .count();
         if open > 0 {
             lines.push(Line::from(vec![
@@ -452,20 +491,85 @@ impl App {
     }
 
     fn draw_tab(&self, f: &mut Frame, i: usize) {
-        let pane = self.pane();
+        let area = self.pane();
         let Some(tab) = self.tabs.get(i) else { return };
-        match &tab.state {
-            TabState::Live { session, .. } => {
-                let cursor = session.backend.render(pane, f.buffer_mut());
-                if let Some(pos) = cursor.pos
-                    && self.prompts.is_empty()
-                    && self.modal.is_none()
+        let rects = tab.rects(area);
+        let overlay = !self.prompts.is_empty() || self.modal.is_some();
+        let multi = rects.len() > 1;
+
+        // Garis pemisah: isi seluruh area dengan latar, pane menimpanya.
+        if multi {
+            let sep = Style::new().fg(Color::DarkGray);
+            let buf = f.buffer_mut();
+            for y in area.y..area.bottom() {
+                for x in area.x..area.right() {
+                    if !rects
+                        .iter()
+                        .any(|(_, r)| x >= r.x && x < r.right() && y >= r.y && y < r.bottom())
+                    {
+                        let vertical = rects.iter().any(|(_, r)| {
+                            (x + 1 == r.x || x == r.right()) && y >= r.y && y < r.bottom()
+                        });
+                        if let Some(c) = buf.cell_mut((x, y)) {
+                            c.set_symbol(if vertical { "│" } else { "─" })
+                                .set_style(sep);
+                        }
+                    }
+                }
+            }
+        }
+
+        for (id, r) in &rects {
+            let Some(pane) = tab.pane(*id) else { continue };
+            let focused = *id == tab.focus;
+            self.draw_pane(f, pane, *r, focused && !overlay);
+        }
+
+        // Sorot pemisah di sekeliling pane aktif.
+        if multi && let Some((_, r)) = rects.iter().find(|(id, _)| *id == tab.focus) {
+            let hl = Style::new().fg(if tab.broadcast { Color::Red } else { ACCENT });
+            let buf = f.buffer_mut();
+            let mut paint = |x: u16, y: u16| {
+                if x >= area.x
+                    && x < area.right()
+                    && y >= area.y
+                    && y < area.bottom()
+                    && let Some(c) = buf.cell_mut((x, y))
+                    && matches!(c.symbol(), "│" | "─")
+                {
+                    c.set_style(hl);
+                }
+            };
+            for y in r.y..r.bottom() {
+                if r.x > area.x {
+                    paint(r.x - 1, y);
+                }
+                paint(r.right(), y);
+            }
+            for x in r.x..r.right() {
+                if r.y > area.y {
+                    paint(x, r.y - 1);
+                }
+                paint(x, r.bottom());
+            }
+        }
+    }
+
+    fn draw_pane(&self, f: &mut Frame, pane: &Pane, r: Rect, show_cursor: bool) {
+        match &pane.state {
+            PaneState::Live { session, .. } => {
+                let cursor = session.backend.render(r, f.buffer_mut());
+                let in_copy = self.copy.as_ref().is_some_and(|c| c.pane == pane.id);
+                if in_copy {
+                    self.draw_copy_overlay(f, session.backend.display_offset() as i32, r);
+                } else if let Some(pos) = cursor.pos
+                    && show_cursor
                 {
                     f.set_cursor_position(pos);
                 }
             }
-            TabState::Connecting => {
-                let t = &tab.target;
+            PaneState::Connecting => {
+                let t = &pane.target;
                 let text = Text::from(vec![
                     Line::from(Span::styled(
                         format!("◐ Menghubungkan ke {}@{}:{} …", t.user, t.host, t.port),
@@ -480,11 +584,11 @@ impl App {
                     ]),
                 ]);
                 f.render_widget(
-                    Paragraph::new(text).centered(),
-                    centered(pane, pane.width, 3),
+                    Paragraph::new(text).centered().wrap(Wrap { trim: true }),
+                    centered(r, r.width, 4),
                 );
             }
-            TabState::Ended(msg) => {
+            PaneState::Ended(msg) => {
                 let text = Text::from(vec![
                     Line::from(Span::styled(
                         format!("✖ {msg}"),
@@ -495,17 +599,50 @@ impl App {
                         key("r"),
                         Span::styled(" sambung ulang  ·  ", DIM),
                         key("x"),
-                        Span::styled(" tutup tab  ·  ", DIM),
+                        Span::styled(" tutup  ·  ", DIM),
                         key("Esc"),
                         Span::styled(" daftar host", DIM),
                     ]),
                 ]);
-                let w = pane.width.saturating_sub(4);
+                let w = r.width.saturating_sub(2);
                 f.render_widget(
                     Paragraph::new(text).centered().wrap(Wrap { trim: true }),
-                    centered(pane, w, 5),
+                    centered(r, w, 6),
                 );
             }
+        }
+    }
+
+    /// Sorot seleksi dan kursor copy mode di atas pane.
+    fn draw_copy_overlay(&self, f: &mut Frame, offset: i32, r: Rect) {
+        let Some(copy) = &self.copy else { return };
+        let buf = f.buffer_mut();
+        let to_screen = |(line, col): (i32, u16)| -> Option<(u16, u16)> {
+            let row = line + offset;
+            (row >= 0 && (row as u16) < r.height && col < r.width)
+                .then(|| (r.x + col, r.y + row as u16))
+        };
+        if let Some((a, b)) = self.copy_selection() {
+            for line in a.0..=b.0 {
+                let c0 = if line == a.0 { a.1 } else { 0 };
+                let c1 = if line == b.0 {
+                    b.1
+                } else {
+                    r.width.saturating_sub(1)
+                };
+                for col in c0..=c1 {
+                    if let Some(pos) = to_screen((line, col))
+                        && let Some(cell) = buf.cell_mut(pos)
+                    {
+                        cell.set_style(Style::new().fg(Color::Black).bg(Color::Cyan));
+                    }
+                }
+            }
+        }
+        if let Some(pos) = to_screen(copy.cursor)
+            && let Some(cell) = buf.cell_mut(pos)
+        {
+            cell.set_style(Style::new().fg(Color::Black).bg(Color::Yellow));
         }
     }
 
@@ -536,7 +673,7 @@ impl App {
             Modal::Help => {
                 let rows: &[(&str, &str)] = &[
                     ("Daftar host", ""),
-                    ("Enter", "connect (tab baru)"),
+                    ("Enter / v", "connect di tab baru / di split tab terakhir"),
                     ("/", "cari (nama, alamat, user, grup, tag)"),
                     ("n / e / d", "host baru / edit / hapus"),
                     ("e (ssh config)", "impor ke hosts.toml"),
@@ -548,8 +685,13 @@ impl App {
                     ("Di dalam sesi (prefix Ctrl+a)", ""),
                     ("^a w / ^a 0", "kembali ke daftar host"),
                     ("^a 1-9, ^a n/p", "pindah tab"),
-                    ("^a x", "tutup tab (putuskan)"),
-                    ("^a [ / ^a ]", "scroll history"),
+                    ("^a | / ^a -", "split kiri-kanan / atas-bawah"),
+                    ("^a h j k l", "pindah pane (atau panah)"),
+                    ("^a z", "zoom pane"),
+                    ("^a b", "broadcast ketikan ke semua pane"),
+                    ("^a [", "copy mode (v pilih, y salin)"),
+                    ("^a x / ^a &", "tutup pane / tutup tab"),
+                    ("^a PgUp / PgDn", "scroll history"),
                     ("^a ^a", "kirim Ctrl+a ke remote"),
                     ("^a q", "keluar shelm"),
                 ];

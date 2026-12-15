@@ -2,6 +2,8 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
+use crate::layout::{Dir, SplitDir};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyOutcome {
     /// Bukan perintah prefix: diproses oleh view aktif.
@@ -15,7 +17,15 @@ pub enum KeyOutcome {
     GotoTab(usize),
     NextTab,
     PrevTab,
+    /// Tutup pane aktif (tab ikut tertutup bila pane terakhir).
+    ClosePane,
     CloseTab,
+    Split(SplitDir),
+    FocusPane(Dir),
+    Zoom,
+    Broadcast,
+    CopyMode,
+    Help,
     ScrollPageUp,
     ScrollPageDown,
     /// Tombol dipakai oleh state machine; tidak ada aksi lanjutan.
@@ -56,10 +66,21 @@ impl Prefix {
             KeyCode::Char('q') => KeyOutcome::Quit,
             KeyCode::Char('0' | 'w' | 'c') => KeyOutcome::Hosts,
             KeyCode::Char(d @ '1'..='9') => KeyOutcome::GotoTab(d as usize - '0' as usize),
-            KeyCode::Char('n') | KeyCode::Right => KeyOutcome::NextTab,
-            KeyCode::Char('p') | KeyCode::Left => KeyOutcome::PrevTab,
-            KeyCode::Char('x') => KeyOutcome::CloseTab,
-            KeyCode::Char('[') | KeyCode::PageUp => KeyOutcome::ScrollPageUp,
+            KeyCode::Char('n') => KeyOutcome::NextTab,
+            KeyCode::Char('p') => KeyOutcome::PrevTab,
+            KeyCode::Char('x') => KeyOutcome::ClosePane,
+            KeyCode::Char('&') => KeyOutcome::CloseTab,
+            KeyCode::Char('|' | '\\' | '%') => KeyOutcome::Split(SplitDir::Vertical),
+            KeyCode::Char('-' | '"') => KeyOutcome::Split(SplitDir::Horizontal),
+            KeyCode::Char('h') | KeyCode::Left => KeyOutcome::FocusPane(Dir::Left),
+            KeyCode::Char('l') | KeyCode::Right => KeyOutcome::FocusPane(Dir::Right),
+            KeyCode::Char('k') | KeyCode::Up => KeyOutcome::FocusPane(Dir::Up),
+            KeyCode::Char('j') | KeyCode::Down => KeyOutcome::FocusPane(Dir::Down),
+            KeyCode::Char('z') => KeyOutcome::Zoom,
+            KeyCode::Char('b') => KeyOutcome::Broadcast,
+            KeyCode::Char('[') => KeyOutcome::CopyMode,
+            KeyCode::Char('?') => KeyOutcome::Help,
+            KeyCode::PageUp => KeyOutcome::ScrollPageUp,
             KeyCode::Char(']') | KeyCode::PageDown => KeyOutcome::ScrollPageDown,
             _ => KeyOutcome::Consumed,
         }
@@ -109,9 +130,17 @@ mod tests {
             (KeyCode::Char('3'), KeyOutcome::GotoTab(3)),
             (KeyCode::Char('n'), KeyOutcome::NextTab),
             (KeyCode::Char('p'), KeyOutcome::PrevTab),
-            (KeyCode::Char('x'), KeyOutcome::CloseTab),
-            (KeyCode::Char('['), KeyOutcome::ScrollPageUp),
-            (KeyCode::Char('z'), KeyOutcome::Consumed),
+            (KeyCode::Char('x'), KeyOutcome::ClosePane),
+            (KeyCode::Char('&'), KeyOutcome::CloseTab),
+            (KeyCode::Char('|'), KeyOutcome::Split(SplitDir::Vertical)),
+            (KeyCode::Char('-'), KeyOutcome::Split(SplitDir::Horizontal)),
+            (KeyCode::Char('l'), KeyOutcome::FocusPane(Dir::Right)),
+            (KeyCode::Up, KeyOutcome::FocusPane(Dir::Up)),
+            (KeyCode::Char('z'), KeyOutcome::Zoom),
+            (KeyCode::Char('b'), KeyOutcome::Broadcast),
+            (KeyCode::Char('['), KeyOutcome::CopyMode),
+            (KeyCode::PageUp, KeyOutcome::ScrollPageUp),
+            (KeyCode::Char('Q'), KeyOutcome::Consumed),
         ];
         for (code, want) in cases {
             arm(&mut p);

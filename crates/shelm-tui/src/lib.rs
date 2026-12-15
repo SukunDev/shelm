@@ -1,11 +1,14 @@
 //! Lapisan UI shelm: host manager, tab sesi, prompt koneksi, prefix key.
 
 mod app;
+mod copy;
 mod form;
 mod hostlist;
+mod layout;
 mod manage;
 mod prefix;
 mod session;
+mod tabs;
 mod textinput;
 mod ui;
 mod vault_ui;

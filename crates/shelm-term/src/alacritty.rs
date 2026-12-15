@@ -11,7 +11,9 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::backend::{CursorInfo, InputMode, MouseEnc, MouseMode, TermEvent, TerminalBackend};
+use crate::backend::{
+    CursorInfo, GridPos, InputMode, MouseEnc, MouseMode, TermEvent, TerminalBackend,
+};
 use crate::{palette, render};
 
 /// Ukuran grid yang dipakai untuk membuat/resize `Term`.
@@ -72,7 +74,10 @@ impl EventListener for Listener {
             Event::Bell => {
                 let _ = self.event_tx.send(TermEvent::Bell);
             }
-            // ClipboardStore/Load: menyusul bersama copy mode (M2).
+            Event::ClipboardStore(_, text) => {
+                let _ = self.event_tx.send(TermEvent::Clipboard(text));
+            }
+            // ClipboardLoad (membaca clipboard host) sengaja tidak didukung.
             _ => {}
         }
     }
@@ -166,6 +171,66 @@ impl TerminalBackend for AlacrittyBackend {
 
     fn sync_deadline(&self) -> Option<Instant> {
         self.inner.lock().parser.sync_timeout().sync_timeout()
+    }
+
+    fn size(&self) -> (u16, u16) {
+        let g = self.inner.lock();
+        (g.term.columns() as u16, g.term.screen_lines() as u16)
+    }
+
+    fn history_len(&self) -> usize {
+        self.inner.lock().term.grid().history_size()
+    }
+
+    fn cursor(&self) -> GridPos {
+        let g = self.inner.lock();
+        let p = g.term.grid().cursor.point;
+        (p.line.0, p.column.0 as u16)
+    }
+
+    fn text(&self, a: GridPos, b: GridPos) -> String {
+        use alacritty_terminal::index::{Column, Line};
+        use alacritty_terminal::term::cell::Flags;
+        let (start, end) = if a <= b { (a, b) } else { (b, a) };
+        let g = self.inner.lock();
+        let grid = g.term.grid();
+        let top = -(grid.history_size() as i32);
+        let bottom = grid.screen_lines() as i32 - 1;
+        let last_col = grid.columns().saturating_sub(1);
+        let mut out = String::new();
+        for line in start.0.max(top)..=end.0.min(bottom) {
+            let row = &grid[Line(line)];
+            let c0 = if line == start.0 { start.1 as usize } else { 0 };
+            let c1 = if line == end.0 {
+                (end.1 as usize).min(last_col)
+            } else {
+                last_col
+            };
+            let mut s = String::new();
+            for c in c0..=c1 {
+                let cell = &row[Column(c)];
+                if cell
+                    .flags
+                    .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+                {
+                    continue;
+                }
+                s.push(if cell.c == '\0' { ' ' } else { cell.c });
+                if let Some(extra) = cell.zerowidth() {
+                    s.extend(extra.iter());
+                }
+            }
+            let wrapped = row[Column(last_col)].flags.contains(Flags::WRAPLINE);
+            if wrapped && line != end.0 {
+                out.push_str(&s);
+            } else {
+                out.push_str(s.trim_end());
+                if line != end.0 {
+                    out.push('\n');
+                }
+            }
+        }
+        out
     }
 
     fn flush_sync(&self) {
@@ -283,6 +348,29 @@ mod tests {
         assert_eq!(b.display_offset(), 2);
         b.scroll(0);
         assert_eq!(b.display_offset(), 0);
+    }
+
+    #[test]
+    fn text_extraction_with_wrap_and_history() {
+        let (b, _ch) = backend(5, 3);
+        // "abcdefg" ter-wrap di kolom 5; lalu baris baru "x".
+        b.process(b"abcdefg\r\nx  \r\n1\r\n2\r\n3");
+        assert!(b.history_len() > 0);
+        let all = b.text((-(b.history_len() as i32), 0), (2, 4));
+        assert!(all.starts_with("abcdefg\nx\n1"), "{all:?}");
+        let (row, col) = b.cursor();
+        assert_eq!((row, col), (2, 1));
+        assert_eq!(b.text((2, 0), (2, 0)), "3");
+    }
+
+    #[test]
+    fn clipboard_event_from_osc52() {
+        let (b, (_, mut events)) = backend(20, 4);
+        b.process(b"\x1b]52;c;aGFsbw==\x07");
+        assert_eq!(
+            events.try_recv().unwrap(),
+            TermEvent::Clipboard("halo".into())
+        );
     }
 
     #[test]

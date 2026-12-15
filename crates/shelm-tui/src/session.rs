@@ -9,23 +9,24 @@ use tokio::sync::mpsc::{self, UnboundedReceiver};
 use tokio::time::{Instant, sleep_until};
 use tracing::{debug, warn};
 
-pub type TabId = u64;
+pub use crate::layout::PaneId;
 
 /// Hasil koneksi yang berhasil.
 pub struct Connected {
     pub session: SessionHandle,
-    pub conn: Connection,
+    /// Dipakai bersama oleh semua pane ke host yang sama (split).
+    pub conn: Arc<Connection>,
 }
 
 /// Event untuk UI.
 pub enum AppEvent {
     /// Ada output baru di tab ini.
-    Dirty(TabId),
-    Term(TabId, TermEvent),
+    Dirty(PaneId),
+    Term(PaneId, TermEvent),
     /// Channel tertutup. Berisi exit status bila server mengirimnya.
-    Closed(TabId, Option<u32>),
-    Connected(TabId, Box<Connected>),
-    ConnectFailed(TabId, String),
+    Closed(PaneId, Option<u32>),
+    Connected(PaneId, Box<Connected>),
+    ConnectFailed(PaneId, String),
     /// Hasil derivasi kunci vault (dijalankan di thread terpisah).
     VaultKey(
         crate::vault_ui::KdfPurpose,
@@ -62,7 +63,7 @@ impl SessionHandle {
 }
 
 pub fn spawn_session(
-    id: TabId,
+    id: PaneId,
     backend: Arc<dyn TerminalBackend>,
     shell: ShellChannel,
     mut replies: UnboundedReceiver<Vec<u8>>,
