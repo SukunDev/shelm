@@ -8,6 +8,7 @@ mod layout;
 mod manage;
 mod prefix;
 mod session;
+mod sftp_ui;
 mod tabs;
 mod textinput;
 mod ui;

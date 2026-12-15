@@ -27,6 +27,10 @@ pub enum AppEvent {
     Closed(PaneId, Option<u32>),
     Connected(PaneId, Box<Connected>),
     ConnectFailed(PaneId, String),
+    /// Subsystem SFTP siap untuk pane ini.
+    SftpReady(PaneId, Box<crate::sftp_ui::SftpReady>),
+    /// Hasil operasi async SFTP (daftar isi, mkdir, transfer, ...).
+    Sftp(PaneId, crate::sftp_ui::SftpEvent),
     /// Hasil derivasi kunci vault (dijalankan di thread terpisah).
     VaultKey(
         crate::vault_ui::KdfPurpose,

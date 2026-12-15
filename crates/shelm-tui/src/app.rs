@@ -182,6 +182,7 @@ impl App {
     pub async fn run(mut self, terminal: &mut DefaultTerminal) -> Result<()> {
         let mut input = EventStream::new();
         let mut lock_tick = tokio::time::interval(Duration::from_secs(30));
+        let mut transfer_tick = tokio::time::interval(Duration::from_millis(150));
         while !self.quit {
             let frame_at = self.next_frame;
             let flash_at = self.flash.as_ref().map(|f| f.until);
@@ -195,6 +196,11 @@ impl App {
                 Some(req) = self.prompt_rx.recv() => {
                     self.on_prompt_request(req);
                     self.schedule();
+                }
+                _ = transfer_tick.tick(), if self.any_transfer_running() => {
+                    if self.active_tab().is_some() {
+                        self.schedule();
+                    }
                 }
                 _ = lock_tick.tick() => {
                     self.auto_lock_tick();
@@ -260,6 +266,14 @@ impl App {
                 self.on_connect_failed(id, err);
                 self.schedule();
             }
+            AppEvent::SftpReady(id, ready) => {
+                self.on_sftp_ready(id, *ready);
+                self.schedule();
+            }
+            AppEvent::Sftp(id, ev) => {
+                self.on_sftp_event(id, ev);
+                self.schedule();
+            }
             AppEvent::VaultKey(purpose, result) => {
                 self.on_vault_key(purpose, result);
                 self.schedule();
@@ -298,6 +312,19 @@ impl App {
                     let Some((id, r)) = hit else { return };
                     if matches!(m.kind, MouseEventKind::Down(MouseButton::Left)) {
                         self.focus_pane(id);
+                    }
+                    let is_sftp = self
+                        .active_tab()
+                        .and_then(|t| t.pane(id))
+                        .is_some_and(|p| matches!(p.state, PaneState::Sftp(_)));
+                    if is_sftp {
+                        match m.kind {
+                            MouseEventKind::ScrollUp => self.sftp_scroll(id, -3),
+                            MouseEventKind::ScrollDown => self.sftp_scroll(id, 3),
+                            _ => {}
+                        }
+                        self.schedule();
+                        return;
                     }
                     let session = self
                         .active_tab()
@@ -362,6 +389,11 @@ impl App {
                 let q = self.search.text().to_string();
                 self.list.set_query(&q);
             }
+        } else if let Some(p) = self.active_tab().and_then(|t| t.focused())
+            && matches!(p.state, PaneState::Sftp(_))
+        {
+            let id = p.id;
+            self.sftp_paste(id, text);
         } else {
             self.send_to_active(|s| Some(input::encode_paste(text, &s.backend.input_mode())));
         }
@@ -466,6 +498,11 @@ impl App {
             KeyCode::Char('/') => self.searching = true,
             KeyCode::Enter => self.connect_selected(),
             KeyCode::Char('v') => self.connect_selected_split(),
+            KeyCode::Char('s') => {
+                if let Some(entry) = self.selected_for_connect() {
+                    self.sftp_in_new_tab(&entry);
+                }
+            }
             KeyCode::Char('n') => {
                 let form = Form::host(&Default::default(), &self.file, &self.ids, FormMode::New);
                 self.modal = Some(Modal::Form(form));
@@ -509,6 +546,7 @@ impl App {
             KeyOutcome::Zoom => self.toggle_zoom(),
             KeyOutcome::Broadcast => self.toggle_broadcast(),
             KeyOutcome::CopyMode => self.enter_copy_mode(),
+            KeyOutcome::Sftp => self.sftp_beside(),
             KeyOutcome::Help => self.modal = Some(Modal::Help),
             KeyOutcome::ScrollPageUp | KeyOutcome::ScrollPageDown => {
                 if let Some(s) = self.live_session() {
@@ -551,6 +589,7 @@ impl App {
                     self.close_pane(i, id);
                 }
             }
+            PaneState::Sftp(_) => self.sftp_key(id, k),
             PaneState::Ended(_) => match k.code {
                 KeyCode::Char('r') => self.reconnect(id),
                 KeyCode::Char('x') | KeyCode::Enter => self.close_pane(i, id),

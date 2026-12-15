@@ -8,6 +8,10 @@ rust-version.workspace = true
 [dependencies]
 shelm-core.workspace = true
 russh.workspace = true
+russh-sftp.workspace = true
 tokio.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

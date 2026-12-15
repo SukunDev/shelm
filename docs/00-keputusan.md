@@ -25,6 +25,8 @@
 | 21 | 2026-12-15 | Keybinding M2: panah/hjkl setelah prefix = **pindah pane** (bukan tab); `^a x` tutup pane, `^a &` tutup tab | Konsisten dengan tmux; `n`/`p` tetap untuk tab |
 | 22 | 2026-12-15 | Clipboard lewat **OSC 52** (copy mode + teruskan dari remote). `ClipboardLoad` dari remote ditolak | Bekerja di dalam SSH/tmux; remote tidak boleh membaca clipboard user |
 | 23 | 2026-12-15 | **M2 selesai.** Auto-reconnect, seleksi mouse, resize pane ditunda. Detail: [`06-m2-multi-sesi.md`](06-m2-multi-sesi.md) | Sesuai urutan roadmap |
+| 24 | 2026-12-15 | SFTP sebagai **jenis pane**: `s` di daftar host (tab baru) atau `^a s` di samping terminal (koneksi bersama). Tata letak dua panel ala Midnight Commander, `c` menyalin ke panel seberang | Menyatu dengan split/zoom M2; tidak perlu login ulang |
+| 25 | 2026-12-15 | **M3 selesai.** Transfer paralel per file, resume, edit langsung, chmod ditunda. Detail: [`07-m3-sftp.md`](07-m3-sftp.md) | Sesuai urutan roadmap |
 
 ## Konsekuensi keputusan #2
 - Butuh terminal emulator di dalam aplikasi (parser VT + grid + scrollback) yang dirender ke buffer ratatui.

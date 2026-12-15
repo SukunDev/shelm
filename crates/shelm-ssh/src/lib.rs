@@ -1,6 +1,7 @@
 //! Lapisan SSH shelm di atas `russh`.
 
 mod auth;
+pub mod files;
 mod handler;
 mod prompt;
 mod shell;

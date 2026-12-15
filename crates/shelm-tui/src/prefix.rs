@@ -25,6 +25,8 @@ pub enum KeyOutcome {
     Zoom,
     Broadcast,
     CopyMode,
+    /// Buka SFTP di samping pane aktif.
+    Sftp,
     Help,
     ScrollPageUp,
     ScrollPageDown,
@@ -79,6 +81,7 @@ impl Prefix {
             KeyCode::Char('z') => KeyOutcome::Zoom,
             KeyCode::Char('b') => KeyOutcome::Broadcast,
             KeyCode::Char('[') => KeyOutcome::CopyMode,
+            KeyCode::Char('s') => KeyOutcome::Sftp,
             KeyCode::Char('?') => KeyOutcome::Help,
             KeyCode::PageUp => KeyOutcome::ScrollPageUp,
             KeyCode::Char(']') | KeyCode::PageDown => KeyOutcome::ScrollPageDown,

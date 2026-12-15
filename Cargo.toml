@@ -15,6 +15,7 @@ shelm-term = { path = "crates/shelm-term" }
 shelm-tui = { path = "crates/shelm-tui" }
 
 russh = "=0.66.1"
+russh-sftp = "=4.0.0"
 alacritty_terminal = "=0.26.0"
 ratatui = "0.30.2"
 crossterm = { version = "0.29", features = ["event-stream"] }

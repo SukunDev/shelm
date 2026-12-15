@@ -12,6 +12,7 @@ use crate::app::{App, View};
 use crate::hostlist::{Entry, Source};
 use crate::layout::{Dir, Node, PaneId, SplitDir, neighbor};
 use crate::session::{AppEvent, Connected, SessionHandle, spawn_session};
+use crate::sftp_ui::{SftpReady, SftpView};
 
 pub enum PaneState {
     Connecting,
@@ -19,7 +20,30 @@ pub enum PaneState {
         session: SessionHandle,
         conn: Arc<Connection>,
     },
+    /// Browser SFTP dua panel.
+    Sftp(Box<SftpView>),
     Ended(String),
+}
+
+impl PaneState {
+    /// Koneksi SSH yang dipakai pane ini, bila hidup.
+    pub fn conn(&self) -> Option<&Arc<Connection>> {
+        match self {
+            PaneState::Live { conn, .. } => Some(conn),
+            PaneState::Sftp(v) => Some(&v.conn),
+            _ => None,
+        }
+    }
+
+    pub fn is_live(&self) -> bool {
+        matches!(self, PaneState::Live { .. } | PaneState::Sftp(_))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaneKind {
+    Terminal,
+    Sftp,
 }
 
 pub struct Pane {
@@ -29,17 +53,27 @@ pub struct Pane {
     pub target: HostTarget,
     pub state: PaneState,
     pub title: Option<String>,
+    pub kind: PaneKind,
 }
 
 impl Pane {
-    fn new(id: PaneId, entry: &Entry) -> Self {
+    fn new(id: PaneId, entry: &Entry, kind: PaneKind) -> Self {
         Self {
+            kind,
             id,
             name: entry.host.name.clone(),
             source: entry.source.clone(),
             target: entry.target.clone(),
             state: PaneState::Connecting,
             title: None,
+        }
+    }
+
+    /// Nama untuk tab bar.
+    pub fn display_name(&self) -> String {
+        match self.kind {
+            PaneKind::Terminal => self.name.clone(),
+            PaneKind::Sftp => format!("SFTP {}", self.name),
         }
     }
 
@@ -86,7 +120,7 @@ impl Tab {
 
     /// Nama tab: pane aktif, plus jumlah pane lain.
     pub fn name(&self) -> String {
-        let base = self.focused().map(|p| p.name.clone()).unwrap_or_default();
+        let base = self.focused().map(Pane::display_name).unwrap_or_default();
         match self.panes.len() {
             0 | 1 => base,
             n => format!("{base} +{}", n - 1),
@@ -104,11 +138,7 @@ impl Tab {
 
     /// Ringkasan status untuk tab bar.
     pub fn status(&self) -> TabStatus {
-        if self
-            .panes
-            .iter()
-            .any(|p| matches!(p.state, PaneState::Live { .. }))
-        {
+        if self.panes.iter().any(|p| p.state.is_live()) {
             TabStatus::Live
         } else if self
             .panes
@@ -131,9 +161,18 @@ pub enum TabStatus {
 
 /// Lepas satu referensi koneksi; putuskan bila tidak ada pane lain yang memakainya.
 fn release(state: PaneState) {
-    if let PaneState::Live { conn, .. } = state
-        && Arc::strong_count(&conn) == 1
-    {
+    let conn = match state {
+        PaneState::Live { conn, .. } => conn,
+        PaneState::Sftp(v) => {
+            // Batalkan transfer yang masih berjalan di pane ini.
+            for t in &v.transfers {
+                t.progress.cancel();
+            }
+            v.conn
+        }
+        _ => return,
+    };
+    if Arc::strong_count(&conn) == 1 {
         tokio::spawn(async move { shelm_ssh::disconnect(&conn).await });
     }
 }
@@ -197,8 +236,17 @@ impl App {
     }
 
     pub(crate) fn connect_in_new_tab(&mut self, entry: &Entry) {
+        self.open_in_new_tab(entry, PaneKind::Terminal);
+    }
+
+    /// Buka SFTP ke host `entry` di tab baru.
+    pub(crate) fn sftp_in_new_tab(&mut self, entry: &Entry) {
+        self.open_in_new_tab(entry, PaneKind::Sftp);
+    }
+
+    fn open_in_new_tab(&mut self, entry: &Entry, kind: PaneKind) {
         let id = self.new_pane_id();
-        self.tabs.push(Tab::new(Pane::new(id, entry)));
+        self.tabs.push(Tab::new(Pane::new(id, entry, kind)));
         self.view = View::Tab(self.tabs.len() - 1);
         self.last_tab = self.tabs.len() - 1;
         self.start_connect(id, entry.target.clone());
@@ -214,7 +262,7 @@ impl App {
         let id = self.new_pane_id();
         let tab = &mut self.tabs[ti];
         tab.layout.split(tab.focus, SplitDir::Vertical, id);
-        tab.panes.push(Pane::new(id, entry));
+        tab.panes.push(Pane::new(id, entry, PaneKind::Terminal));
         tab.focus = id;
         tab.zoom = false;
         self.view = View::Tab(ti);
@@ -224,6 +272,15 @@ impl App {
 
     /// Split pane aktif: host yang sama, memakai koneksi yang sudah ada bila hidup.
     pub(crate) fn split_focused(&mut self, dir: SplitDir) {
+        self.split_with(dir, PaneKind::Terminal);
+    }
+
+    /// `^a s`: buka SFTP di samping pane aktif (koneksi bersama).
+    pub(crate) fn sftp_beside(&mut self) {
+        self.split_with(SplitDir::Vertical, PaneKind::Sftp);
+    }
+
+    fn split_with(&mut self, dir: SplitDir, kind: PaneKind) {
         let View::Tab(ti) = self.view else { return };
         let id = self.new_pane_id();
         let tab = &mut self.tabs[ti];
@@ -235,11 +292,9 @@ impl App {
             target: src.target.clone(),
             state: PaneState::Connecting,
             title: None,
+            kind,
         };
-        let conn = match &src.state {
-            PaneState::Live { conn, .. } => Some(conn.clone()),
-            _ => None,
-        };
+        let conn = src.state.conn().cloned();
         tab.layout.split(tab.focus, dir, id);
         tab.focus = id;
         tab.zoom = false;
@@ -248,7 +303,7 @@ impl App {
         tab.panes.push(pane);
         self.relayout();
         match conn {
-            Some(conn) => self.start_shell_on(id, conn, target),
+            Some(conn) => self.start_on(id, conn, target),
             None => self.start_connect(id, target),
         }
     }
@@ -395,26 +450,34 @@ impl App {
             .unwrap_or((area.width, area.height))
     }
 
+    fn pane_kind(&self, id: PaneId) -> PaneKind {
+        self.locate(id)
+            .map(|(ti, pi)| self.tabs[ti].panes[pi].kind)
+            .unwrap_or(PaneKind::Terminal)
+    }
+
     pub(crate) fn start_connect(&self, id: PaneId, target: HostTarget) {
         let tx = self.tx.clone();
         let prompter = self.prompter.with_context(id);
         let known_hosts = self.paths.known_hosts();
-        let (w, h) = self.pane_size(id);
+        let size = self.pane_size(id);
+        let kind = self.pane_kind(id);
         tokio::spawn(async move {
             let ev = match shelm_ssh::connect(&target, known_hosts, prompter).await {
-                Ok(conn) => open_session(id, Arc::new(conn), &target, (w, h), tx.clone()).await,
+                Ok(conn) => open_pane(id, kind, Arc::new(conn), &target, size, tx.clone()).await,
                 Err(e) => AppEvent::ConnectFailed(id, format!("{e:#}")),
             };
             let _ = tx.send(ev).await;
         });
     }
 
-    /// Buka shell baru di koneksi yang sudah ada (tanpa login ulang).
-    fn start_shell_on(&self, id: PaneId, conn: Arc<Connection>, target: HostTarget) {
+    /// Buka shell / SFTP baru di koneksi yang sudah ada (tanpa login ulang).
+    fn start_on(&self, id: PaneId, conn: Arc<Connection>, target: HostTarget) {
         let tx = self.tx.clone();
         let size = self.pane_size(id);
+        let kind = self.pane_kind(id);
         tokio::spawn(async move {
-            let ev = open_session(id, conn, &target, size, tx.clone()).await;
+            let ev = open_pane(id, kind, conn, &target, size, tx.clone()).await;
             let _ = tx.send(ev).await;
         });
     }
@@ -422,10 +485,10 @@ impl App {
     pub(crate) async fn shutdown(&mut self) {
         let mut conns: Vec<Arc<Connection>> = Vec::new();
         for p in self.tabs.drain(..).flat_map(|t| t.panes) {
-            if let PaneState::Live { conn, .. } = p.state
-                && !conns.iter().any(|c| Arc::ptr_eq(c, &conn))
+            if let Some(conn) = p.state.conn()
+                && !conns.iter().any(|c| Arc::ptr_eq(c, conn))
             {
-                conns.push(conn);
+                conns.push(conn.clone());
             }
         }
         for c in conns {
@@ -484,6 +547,33 @@ impl App {
         if let Some(p) = self.pane_mut(id) {
             p.state = PaneState::Ended(format!("Gagal terhubung: {err}"));
         }
+    }
+}
+
+async fn open_pane(
+    id: PaneId,
+    kind: PaneKind,
+    conn: Arc<Connection>,
+    target: &HostTarget,
+    size: (u16, u16),
+    tx: tokio::sync::mpsc::Sender<AppEvent>,
+) -> AppEvent {
+    match kind {
+        PaneKind::Terminal => open_session(id, conn, target, size, tx).await,
+        PaneKind::Sftp => match shelm_ssh::files::open_sftp(&conn).await {
+            Ok(sftp) => {
+                let remote_home = shelm_ssh::files::Fs::Remote(sftp.clone()).home().await;
+                AppEvent::SftpReady(
+                    id,
+                    Box::new(SftpReady {
+                        conn,
+                        sftp,
+                        remote_home,
+                    }),
+                )
+            }
+            Err(e) => AppEvent::ConnectFailed(id, format!("gagal membuka SFTP: {e:#}")),
+        },
     }
 }
 
