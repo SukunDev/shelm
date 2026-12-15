@@ -1,0 +1,52 @@
+//! Core model shelm: lokasi file, daftar host (`hosts.toml`) dengan pewarisan
+//! setting dari group, dan pembaca `~/.ssh/config` (read-only).
+
+pub mod hosts;
+pub mod identities;
+pub mod paths;
+pub mod persist;
+pub mod ssh_config;
+pub mod vault;
+
+pub use hosts::{Defaults, Group, Host, HostsFile};
+pub use identities::{IdentitiesFile, Identity};
+pub use paths::Paths;
+pub use vault::Vault;
+
+use std::path::PathBuf;
+
+/// Target koneksi SSH hasil resolusi pewarisan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostTarget {
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub identity_file: Option<PathBuf>,
+    pub startup: Option<String>,
+    /// Identity yang berlaku (id), bila ada.
+    pub identity: Option<String>,
+    /// Awalan nama entri vault untuk host ini, mis. `host/web-prod`.
+    pub vault_scope: Option<String>,
+}
+
+impl HostTarget {
+    /// Nama entri vault untuk password login.
+    pub fn password_key(&self) -> Option<String> {
+        self.vault_scope.as_ref().map(|s| format!("{s}/password"))
+    }
+}
+
+/// Ekspansi `~/` di awal path.
+pub fn expand_tilde(path: &str) -> PathBuf {
+    match path.strip_prefix("~/") {
+        Some(rest) => directories::BaseDirs::new()
+            .map(|d| d.home_dir().join(rest))
+            .unwrap_or_else(|| PathBuf::from(path)),
+        None => PathBuf::from(path),
+    }
+}
+
+/// User lokal saat ini, dipakai bila host tidak menyebut user.
+pub fn local_user() -> String {
+    std::env::var("USER").unwrap_or_else(|_| "root".into())
+}

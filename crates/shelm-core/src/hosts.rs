@@ -1,0 +1,434 @@
+//! `hosts.toml`: defaults, groups, hosts.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+
+use crate::{HostTarget, IdentitiesFile, expand_tilde, local_user};
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Defaults {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// Identity (id di identities.toml).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Group {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// Identity (id di identities.toml).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Host {
+    pub name: String,
+    pub address: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    /// Path private key (boleh diawali `~/`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// Identity (id di identities.toml).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// Perintah yang dijalankan sekali setelah shell siap.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub startup: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HostsFile {
+    pub defaults: Defaults,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub groups: BTreeMap<String, Group>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub hosts: BTreeMap<String, Host>,
+}
+
+const HEADER: &str =
+    "# Daftar host shelm. Boleh diedit manual; rahasia TIDAK disimpan di sini.\n\n";
+
+impl HostsFile {
+    /// Baca file; file yang belum ada dianggap kosong.
+    pub fn load(path: &Path) -> Result<Self> {
+        match std::fs::read_to_string(path) {
+            Ok(s) => {
+                toml::from_str(&s).with_context(|| format!("format {} tidak valid", path.display()))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e).with_context(|| format!("gagal membaca {}", path.display())),
+        }
+    }
+
+    /// Tulis atomik; komentar & format pada entri yang tidak berubah dipertahankan.
+    pub fn save(&self, path: &Path) -> Result<()> {
+        crate::persist::save_toml(path, self, HEADER)
+    }
+
+    /// Rantai group dari yang terdekat ke terjauh (aman terhadap siklus).
+    fn group_chain(&self, start: Option<&str>) -> Vec<&Group> {
+        let mut chain = Vec::new();
+        let mut seen = Vec::new();
+        let mut cur = start;
+        while let Some(id) = cur {
+            if seen.contains(&id) {
+                break;
+            }
+            seen.push(id);
+            match self.groups.get(id) {
+                Some(g) => {
+                    chain.push(g);
+                    cur = g.parent.as_deref();
+                }
+                None => break,
+            }
+        }
+        chain
+    }
+
+    /// Resolusi setting. Urutan tiap field: host → identity host → grup
+    /// terdekat → identity grup → … → `[defaults]` → identity defaults → bawaan.
+    pub fn resolve(&self, host: &Host, ids: &IdentitiesFile) -> HostTarget {
+        let chain = self.group_chain(host.group.as_deref());
+        // (user, key, identity) per tingkat, dari yang paling spesifik.
+        type Level<'a> = (Option<&'a String>, Option<&'a String>, Option<&'a String>);
+        let mut levels: Vec<Level> = vec![(
+            host.user.as_ref(),
+            host.key.as_ref(),
+            host.identity.as_ref(),
+        )];
+        levels.extend(
+            chain
+                .iter()
+                .map(|g| (g.user.as_ref(), g.key.as_ref(), g.identity.as_ref())),
+        );
+        levels.push((
+            self.defaults.user.as_ref(),
+            self.defaults.key.as_ref(),
+            self.defaults.identity.as_ref(),
+        ));
+
+        let nonempty = |v: Option<&String>| v.filter(|s| !s.is_empty()).cloned();
+        let identity_of =
+            |id: Option<&String>| id.filter(|s| !s.is_empty()).and_then(|id| ids.get(id));
+        // 0 = user, 1 = key.
+        let field = |which: usize| -> Option<String> {
+            levels.iter().find_map(|l| {
+                let id = identity_of(l.2);
+                let (own, inherited) = if which == 0 {
+                    (l.0, id.and_then(|i| i.user.as_ref()))
+                } else {
+                    (l.1, id.and_then(|i| i.key.as_ref()))
+                };
+                nonempty(own).or_else(|| nonempty(inherited))
+            })
+        };
+        let user = field(0).unwrap_or_else(local_user);
+        let key = field(1);
+        let identity = levels
+            .iter()
+            .find_map(|l| l.2.filter(|id| ids.get(id).is_some()).cloned());
+        let port = host
+            .port
+            .or_else(|| chain.iter().find_map(|g| g.port))
+            .or(self.defaults.port)
+            .unwrap_or(22);
+        HostTarget {
+            host: host.address.clone(),
+            port,
+            user,
+            identity_file: key.map(|k| expand_tilde(&k)),
+            startup: host.startup.clone().filter(|s| !s.trim().is_empty()),
+            identity,
+            vault_scope: None,
+        }
+    }
+
+    /// Cari id group berdasarkan nama tampilan (case-insensitive); buat bila belum ada.
+    pub fn ensure_group(&mut self, name: &str) -> Option<String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        if let Some((id, _)) = self
+            .groups
+            .iter()
+            .find(|(id, g)| g.name.eq_ignore_ascii_case(name) || id.eq_ignore_ascii_case(name))
+        {
+            return Some(id.clone());
+        }
+        let id = unique_id(&slug(name), |c| self.groups.contains_key(c));
+        self.groups.insert(
+            id.clone(),
+            Group {
+                name: name.to_string(),
+                ..Default::default()
+            },
+        );
+        Some(id)
+    }
+
+    /// `true` bila `candidate` sama dengan `group` atau salah satu turunannya
+    /// (menjadikannya parent dari `group` akan membuat siklus).
+    pub fn is_ancestor_or_self(&self, group: &str, candidate: &str) -> bool {
+        let mut cur = Some(candidate);
+        let mut steps = 0;
+        while let Some(id) = cur {
+            if id == group {
+                return true;
+            }
+            steps += 1;
+            if steps > self.groups.len() {
+                return true;
+            }
+            cur = self.groups.get(id).and_then(|g| g.parent.as_deref());
+        }
+        false
+    }
+
+    /// (jumlah host, jumlah sub-grup) yang memakai grup ini.
+    pub fn group_usage(&self, id: &str) -> (usize, usize) {
+        let hosts = self
+            .hosts
+            .values()
+            .filter(|h| h.group.as_deref() == Some(id))
+            .count();
+        let subs = self
+            .groups
+            .values()
+            .filter(|g| g.parent.as_deref() == Some(id))
+            .count();
+        (hosts, subs)
+    }
+
+    /// Jumlah host + grup + defaults yang memakai identity ini.
+    pub fn identity_usage(&self, id: &str) -> usize {
+        let is = |v: &Option<String>| v.as_deref() == Some(id);
+        self.hosts.values().filter(|h| is(&h.identity)).count()
+            + self.groups.values().filter(|g| is(&g.identity)).count()
+            + usize::from(is(&self.defaults.identity))
+    }
+
+    /// Nama tampilan group (fallback ke id).
+    pub fn group_name<'a>(&'a self, id: &'a str) -> &'a str {
+        self.groups
+            .get(id)
+            .map(|g| g.name.as_str())
+            .filter(|n| !n.is_empty())
+            .unwrap_or(id)
+    }
+
+    /// Id baru yang belum dipakai untuk grup bernama `name`.
+    pub fn new_group_id(&self, name: &str) -> String {
+        unique_id(&slug(name), |c| self.groups.contains_key(c))
+    }
+
+    /// Id baru yang belum dipakai untuk host bernama `name`.
+    pub fn new_host_id(&self, name: &str) -> String {
+        unique_id(&slug(name), |c| self.hosts.contains_key(c))
+    }
+}
+
+/// Slug ASCII huruf kecil: "Web Prod #1" → "web-prod-1".
+pub fn slug(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+    }
+    let out = out.trim_end_matches('-').to_string();
+    if out.is_empty() { "host".into() } else { out }
+}
+
+pub(crate) fn unique_id(base: &str, taken: impl Fn(&str) -> bool) -> String {
+    if !taken(base) {
+        return base.to_string();
+    }
+    (2..)
+        .map(|n| format!("{base}-{n}"))
+        .find(|c| !taken(c))
+        .unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = r#"
+[defaults]
+user = "root"
+port = 22
+
+[groups.production]
+name = "Production"
+key = "/keys/prod"
+port = 2200
+
+[groups.production-web]
+name = "Web"
+parent = "production"
+user = "deploy"
+
+[hosts.web-prod]
+name = "Web Prod"
+address = "203.0.113.10"
+group = "production-web"
+tags = ["nginx"]
+
+[hosts.solo]
+name = "Solo"
+address = "198.51.100.7"
+port = 2222
+"#;
+
+    #[test]
+    fn parse_and_inherit() {
+        let f: HostsFile = toml::from_str(SAMPLE).unwrap();
+        let t = f.resolve(&f.hosts["web-prod"], &IdentitiesFile::default());
+        assert_eq!(t.user, "deploy"); // dari group terdekat
+        assert_eq!(t.port, 2200); // dari parent group
+        assert_eq!(t.identity_file.as_deref(), Some(Path::new("/keys/prod")));
+        let s = f.resolve(&f.hosts["solo"], &IdentitiesFile::default());
+        assert_eq!(
+            (s.user.as_str(), s.port, s.identity_file.is_none()),
+            ("root", 2222, true)
+        );
+    }
+
+    #[test]
+    fn identity_inheritance() {
+        let f: HostsFile = toml::from_str(
+            r#"
+[defaults]
+identity = "personal"
+[groups.work]
+name = "Work"
+identity = "deploy"
+[hosts.a]
+name = "A"
+address = "a"
+group = "work"
+[hosts.b]
+name = "B"
+address = "b"
+[hosts.c]
+name = "C"
+address = "c"
+group = "work"
+user = "admin"
+"#,
+        )
+        .unwrap();
+        let ids: IdentitiesFile = toml::from_str(
+            r#"
+[identities.personal]
+name = "Personal"
+user = "alan"
+key = "/k/personal"
+[identities.deploy]
+name = "Deploy"
+user = "deploy"
+"#,
+        )
+        .unwrap();
+        let a = f.resolve(&f.hosts["a"], &ids);
+        // user dari identity grup; key jatuh ke identity defaults.
+        assert_eq!(
+            (a.user.as_str(), a.identity.as_deref()),
+            ("deploy", Some("deploy"))
+        );
+        assert_eq!(a.identity_file.as_deref(), Some(Path::new("/k/personal")));
+        let b = f.resolve(&f.hosts["b"], &ids);
+        assert_eq!(
+            (b.user.as_str(), b.identity.as_deref()),
+            ("alan", Some("personal"))
+        );
+        let c = f.resolve(&f.hosts["c"], &ids);
+        assert_eq!(c.user, "admin");
+    }
+
+    #[test]
+    fn group_cycle_does_not_hang() {
+        let mut f = HostsFile::default();
+        f.groups.insert(
+            "a".into(),
+            Group {
+                name: "A".into(),
+                parent: Some("b".into()),
+                ..Default::default()
+            },
+        );
+        f.groups.insert(
+            "b".into(),
+            Group {
+                name: "B".into(),
+                parent: Some("a".into()),
+                ..Default::default()
+            },
+        );
+        let h = Host {
+            name: "x".into(),
+            address: "x".into(),
+            group: Some("a".into()),
+            ..Default::default()
+        };
+        assert_eq!(f.resolve(&h, &IdentitiesFile::default()).port, 22);
+    }
+
+    #[test]
+    fn save_load_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sub/hosts.toml");
+        let f: HostsFile = toml::from_str(SAMPLE).unwrap();
+        f.save(&path).unwrap();
+        assert_eq!(HostsFile::load(&path).unwrap(), f);
+        assert_eq!(
+            HostsFile::load(&dir.path().join("nope.toml")).unwrap(),
+            HostsFile::default()
+        );
+    }
+
+    #[test]
+    fn slugs_and_ids() {
+        assert_eq!(slug("Web Prod #1"), "web-prod-1");
+        assert_eq!(slug("!!!"), "host");
+        let mut f = HostsFile::default();
+        f.hosts.insert("web".into(), Host::default());
+        assert_eq!(f.new_host_id("Web"), "web-2");
+        let id = f.ensure_group("Staging Servers").unwrap();
+        assert_eq!(id, "staging-servers");
+        assert_eq!(f.ensure_group("staging servers").unwrap(), id);
+        assert_eq!(f.ensure_group("  "), None);
+    }
+}

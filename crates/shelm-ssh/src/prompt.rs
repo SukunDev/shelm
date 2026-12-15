@@ -1,0 +1,106 @@
+//! Permintaan interaksi dari proses koneksi ke UI.
+
+use anyhow::{Result, anyhow};
+use tokio::sync::{mpsc, oneshot};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Prompt {
+    /// Host belum ada di known_hosts.
+    UnknownHostKey {
+        host: String,
+        port: u16,
+        algorithm: String,
+        fingerprint: String,
+    },
+    Passphrase {
+        path: String,
+        retry: bool,
+        vault_key: Option<String>,
+    },
+    Password {
+        user: String,
+        host: String,
+        retry: bool,
+        vault_key: Option<String>,
+    },
+}
+
+impl Prompt {
+    /// Nama entri vault untuk rahasia yang diminta, bila ada.
+    pub fn vault_key(&self) -> Option<&str> {
+        match self {
+            Prompt::Passphrase { vault_key, .. } | Prompt::Password { vault_key, .. } => {
+                vault_key.as_deref()
+            }
+            Prompt::UnknownHostKey { .. } => None,
+        }
+    }
+
+    /// `true` bila ini percobaan ulang setelah rahasia sebelumnya ditolak.
+    pub fn is_retry(&self) -> bool {
+        matches!(
+            self,
+            Prompt::Passphrase { retry: true, .. } | Prompt::Password { retry: true, .. }
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PromptReply {
+    /// Terima host key; `save` = simpan ke known_hosts.
+    Accept {
+        save: bool,
+    },
+    Secret(String),
+    Cancel,
+}
+
+#[derive(Debug)]
+pub struct PromptRequest {
+    /// Konteks pemanggil (mis. id tab) agar UI tahu prompt milik siapa.
+    pub context: u64,
+    pub prompt: Prompt,
+    pub reply: oneshot::Sender<PromptReply>,
+}
+
+/// Saluran ke UI untuk menanyakan sesuatu kepada user.
+#[derive(Debug, Clone)]
+pub struct Prompter {
+    tx: mpsc::Sender<PromptRequest>,
+    context: u64,
+}
+
+impl Prompter {
+    pub fn new(tx: mpsc::Sender<PromptRequest>) -> Self {
+        Self { tx, context: 0 }
+    }
+
+    /// Salinan prompter dengan konteks tertentu.
+    pub fn with_context(&self, context: u64) -> Self {
+        Self {
+            tx: self.tx.clone(),
+            context,
+        }
+    }
+
+    pub async fn ask(&self, prompt: Prompt) -> Result<PromptReply> {
+        let (reply, rx) = oneshot::channel();
+        self.tx
+            .send(PromptRequest {
+                context: self.context,
+                prompt,
+                reply,
+            })
+            .await
+            .map_err(|_| anyhow!("UI tidak tersedia"))?;
+        Ok(rx.await.unwrap_or(PromptReply::Cancel))
+    }
+
+    /// Tanya rahasia; `None` bila dibatalkan.
+    pub async fn secret(&self, prompt: Prompt) -> Result<Option<String>> {
+        Ok(match self.ask(prompt).await? {
+            PromptReply::Secret(s) => Some(s),
+            _ => None,
+        })
+    }
+}

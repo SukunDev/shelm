@@ -1,0 +1,48 @@
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+
+/// Lokasi file shelm (Linux: XDG; Windows: %APPDATA%).
+#[derive(Debug, Clone)]
+pub struct Paths {
+    pub config_dir: PathBuf,
+    pub data_dir: PathBuf,
+    pub state_dir: PathBuf,
+}
+
+impl Paths {
+    pub fn discover() -> Result<Self> {
+        let dirs = directories::ProjectDirs::from("", "", "shelm")
+            .context("tidak bisa menentukan direktori home")?;
+        let state_dir = dirs
+            .state_dir()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| dirs.data_local_dir().join("state"));
+        Ok(Self {
+            config_dir: dirs.config_dir().to_path_buf(),
+            data_dir: dirs.data_dir().to_path_buf(),
+            state_dir,
+        })
+    }
+
+    pub fn hosts_file(&self) -> PathBuf {
+        self.config_dir.join("hosts.toml")
+    }
+
+    /// known_hosts milik shelm (OpenSSH `~/.ssh/known_hosts` hanya dibaca).
+    pub fn known_hosts(&self) -> PathBuf {
+        self.data_dir.join("known_hosts")
+    }
+
+    pub fn identities_file(&self) -> PathBuf {
+        self.config_dir.join("identities.toml")
+    }
+
+    pub fn vault_file(&self) -> PathBuf {
+        self.data_dir.join("vault.shelm")
+    }
+
+    pub fn log_dir(&self) -> PathBuf {
+        self.state_dir.clone()
+    }
+}

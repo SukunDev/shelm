@@ -1,0 +1,22 @@
+[package]
+name = "shelm-tui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+shelm-ssh.workspace = true
+shelm-term.workspace = true
+ratatui.workspace = true
+crossterm.workspace = true
+tokio.workspace = true
+futures.workspace = true
+anyhow.workspace = true
+bytes.workspace = true
+tracing.workspace = true
+shelm-core.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+toml.workspace = true

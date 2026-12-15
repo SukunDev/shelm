@@ -1,0 +1,13 @@
+[package]
+name = "shelm-ssh"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+shelm-core.workspace = true
+russh.workspace = true
+tokio.workspace = true
+anyhow.workspace = true
+tracing.workspace = true

@@ -1,0 +1,123 @@
+//! State machine prefix key ala tmux. Default prefix: `Ctrl+a`.
+
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyOutcome {
+    /// Bukan perintah prefix: diproses oleh view aktif.
+    Forward(KeyEvent),
+    /// Kirim byte mentah ke remote (prefix literal).
+    SendBytes(Vec<u8>),
+    Quit,
+    /// Kembali ke daftar host.
+    Hosts,
+    /// Pindah ke tab sesi ke-n (1-based).
+    GotoTab(usize),
+    NextTab,
+    PrevTab,
+    CloseTab,
+    ScrollPageUp,
+    ScrollPageDown,
+    /// Tombol dipakai oleh state machine; tidak ada aksi lanjutan.
+    Consumed,
+}
+
+#[derive(Debug, Default)]
+pub struct Prefix {
+    armed: bool,
+}
+
+fn is_prefix(k: &KeyEvent) -> bool {
+    k.modifiers.contains(KeyModifiers::CONTROL)
+        && matches!(k.code, KeyCode::Char(c) if c.eq_ignore_ascii_case(&'a'))
+}
+
+impl Prefix {
+    pub fn is_armed(&self) -> bool {
+        self.armed
+    }
+
+    pub fn on_key(&mut self, k: KeyEvent) -> KeyOutcome {
+        if k.kind == KeyEventKind::Release {
+            return KeyOutcome::Consumed;
+        }
+        if !self.armed {
+            if is_prefix(&k) {
+                self.armed = true;
+                return KeyOutcome::Consumed;
+            }
+            return KeyOutcome::Forward(k);
+        }
+        self.armed = false;
+        if is_prefix(&k) {
+            return KeyOutcome::SendBytes(vec![0x01]);
+        }
+        match k.code {
+            KeyCode::Char('q') => KeyOutcome::Quit,
+            KeyCode::Char('0' | 'w' | 'c') => KeyOutcome::Hosts,
+            KeyCode::Char(d @ '1'..='9') => KeyOutcome::GotoTab(d as usize - '0' as usize),
+            KeyCode::Char('n') | KeyCode::Right => KeyOutcome::NextTab,
+            KeyCode::Char('p') | KeyCode::Left => KeyOutcome::PrevTab,
+            KeyCode::Char('x') => KeyOutcome::CloseTab,
+            KeyCode::Char('[') | KeyCode::PageUp => KeyOutcome::ScrollPageUp,
+            KeyCode::Char(']') | KeyCode::PageDown => KeyOutcome::ScrollPageDown,
+            _ => KeyOutcome::Consumed,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossterm::event::KeyModifiers as M;
+
+    fn k(code: KeyCode, m: M) -> KeyEvent {
+        KeyEvent::new(code, m)
+    }
+    fn arm(p: &mut Prefix) {
+        assert_eq!(
+            p.on_key(k(KeyCode::Char('a'), M::CONTROL)),
+            KeyOutcome::Consumed
+        );
+    }
+
+    #[test]
+    fn plain_keys_forwarded() {
+        let mut p = Prefix::default();
+        let a = k(KeyCode::Char('a'), M::NONE);
+        assert_eq!(p.on_key(a), KeyOutcome::Forward(a));
+    }
+
+    #[test]
+    fn double_prefix_sends_literal() {
+        let mut p = Prefix::default();
+        arm(&mut p);
+        assert!(p.is_armed());
+        assert_eq!(
+            p.on_key(k(KeyCode::Char('a'), M::CONTROL)),
+            KeyOutcome::SendBytes(vec![1])
+        );
+        assert!(!p.is_armed());
+    }
+
+    #[test]
+    fn prefix_commands() {
+        let mut p = Prefix::default();
+        let cases = [
+            (KeyCode::Char('q'), KeyOutcome::Quit),
+            (KeyCode::Char('w'), KeyOutcome::Hosts),
+            (KeyCode::Char('3'), KeyOutcome::GotoTab(3)),
+            (KeyCode::Char('n'), KeyOutcome::NextTab),
+            (KeyCode::Char('p'), KeyOutcome::PrevTab),
+            (KeyCode::Char('x'), KeyOutcome::CloseTab),
+            (KeyCode::Char('['), KeyOutcome::ScrollPageUp),
+            (KeyCode::Char('z'), KeyOutcome::Consumed),
+        ];
+        for (code, want) in cases {
+            arm(&mut p);
+            assert_eq!(p.on_key(k(code, M::NONE)), want, "{code:?}");
+        }
+        let b = k(KeyCode::Char('b'), M::NONE);
+        assert_eq!(p.on_key(b), KeyOutcome::Forward(b));
+    }
+}
