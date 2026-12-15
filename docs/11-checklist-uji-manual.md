@@ -43,7 +43,10 @@
 - [ ] Copy dari vim atau tmux di server (OSC 52) masuk ke clipboard komputer
 - [ ] Klik mouse untuk memindah fokus pane
 - [ ] Resize pane (M6): `^a H` lalu `H H` tanpa prefix, `^a Shift+panah`, `^a =`, dan drag garis pemisah. vim/htop di pane ikut menyesuaikan ukuran
-- [ ] Koneksi putus (matikan wifi sebentar), lalu tekan `r` untuk sambung ulang
+- [ ] Koneksi putus (matikan wifi sebentar): muncul kotak hitungan mundur, lalu tersambung lagi sendiri dan scrollback masih ada (M7)
+- [ ] Saat kotak hitungan mundur tampil: `Enter` mencoba sekarang, `Esc` membatalkan, lalu `r` untuk sambung ulang manual
+- [ ] Split dua pane + SFTP ke host yang sama, lalu koneksi putus: hanya sekali login ulang, dan panel SFTP kembali ke direktori yang sama
+- [ ] `exit` di shell tidak memunculkan kotak sambung ulang
 
 ## SFTP (M3)
 - [ ] Upload dan download file besar lewat internet: kecepatan wajar, progress bergerak

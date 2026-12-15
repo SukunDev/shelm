@@ -83,6 +83,8 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 
 Pane yang sesinya berakhir menampilkan pilihan: `r` sambung ulang, `x` tutup, `Esc` ke daftar host.
 
+Bila **koneksi SSH putus**, pane tidak langsung berakhir. Muncul hitungan mundur sambung ulang: percobaan pertama setelah 5 detik, lalu 10, 20, 40, dan 60 detik (maksimal 5 kali). `Enter` mencoba sekarang, `Esc` membatalkan, `x` menutup pane. Pane lain yang memakai koneksi yang sama ikut tersambung lewat satu login. Scrollback terminal dan direktori SFTP dipulihkan. `exit` di shell tidak memicu sambung ulang.
+
 ## Login & keamanan
 - Urutan login: **private key (keychain atau file) → password**. ssh-agent sistem tidak dipakai. Key dan user bisa diwariskan dari identitas, grup, atau `[defaults]`.
 - **Keychain** (`m` → tab Keychain): `g` buat key ed25519, `i` impor key dari file, `c` salin public key. Di form, field **Key** diisi nama key keychain atau path file.

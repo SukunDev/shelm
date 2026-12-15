@@ -79,5 +79,5 @@
   - keluar bersih
 
 ## Belum dikerjakan (ditunda)
-- Sambung ulang **otomatis** dengan backoff. Yang ada baru sambung ulang manual (`r`).
+- ~~Sambung ulang otomatis dengan backoff~~: selesai di M7, lihat [`15-m7-reconnect-sesi.md`](15-m7-reconnect-sesi.md).
 - Menyimpan layout sebagai workspace template (fitur Termius, pasca-MVP).

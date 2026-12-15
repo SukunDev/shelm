@@ -16,6 +16,7 @@ use crate::form::Form;
 use crate::fwd_ui::{FwdPanel, FwdRuntime};
 use crate::hostlist::{Row, Source};
 use crate::manage::{ManageKind, Manager};
+use crate::reconnect::{Lost, MAX_ATTEMPTS, Resume};
 use crate::sftp_ui::{
     LOCAL, REMOTE, Row as FileRow, SftpInput, SftpView, Transfer, TransferState, format_time,
     human_size,
@@ -394,7 +395,7 @@ impl App {
             match p.state {
                 PaneState::Live { .. } | PaneState::Sftp(_) => return ("●", Color::Green),
                 PaneState::Snippet(_) => {}
-                PaneState::Connecting => best = ("◐", Color::Yellow),
+                PaneState::Connecting | PaneState::Lost(_) => best = ("◐", Color::Yellow),
                 PaneState::Ended(_) => {}
             }
         }
@@ -623,6 +624,7 @@ impl App {
                     centered(r, r.width, 4),
                 );
             }
+            PaneState::Lost(lost) => self.draw_lost(f, lost, r),
             PaneState::Ended(msg) => {
                 let text = Text::from(vec![
                     Line::from(Span::styled(
@@ -646,6 +648,73 @@ impl App {
                 );
             }
         }
+    }
+
+    /// Pane yang koneksinya putus: layar lama (bila terminal) diredupkan,
+    /// lalu kotak hitungan mundur sambung ulang di tengah.
+    fn draw_lost(&self, f: &mut Frame, lost: &Lost, r: Rect) {
+        if let Resume::Terminal(Some(old)) = &lost.resume {
+            old.backend.render(r, f.buffer_mut());
+            f.buffer_mut()
+                .set_style(r, Style::new().add_modifier(Modifier::DIM));
+        }
+        let now = tokio::time::Instant::now();
+        let status = match lost.seconds_left(now) {
+            Some(s) => format!(
+                "Sambung ulang dalam {s} dtk (percobaan {}/{MAX_ATTEMPTS})",
+                lost.attempt + 1
+            ),
+            None => format!(
+                "Menyambung ulang… (percobaan {}/{MAX_ATTEMPTS})",
+                lost.attempt.max(1)
+            ),
+        };
+        let mut lines = vec![
+            Line::from(Span::styled(
+                format!("⚠ {}", lost.reason),
+                Style::new().fg(Color::Yellow).bold(),
+            )),
+            Line::raw(status),
+        ];
+        if let Some(err) = &lost.last_error {
+            lines.push(Line::from(Span::styled(format!("Gagal: {err}"), DIM)));
+        }
+        lines.push(Line::raw(""));
+        lines.push(Line::from(vec![
+            key("Enter"),
+            Span::styled(" sekarang  ·  ", DIM),
+            key("Esc"),
+            Span::styled(" batal  ·  ", DIM),
+            key("x"),
+            Span::styled(" tutup", DIM),
+        ]));
+        let w = r.width.saturating_sub(2).min(64);
+        // Tinggi mengikuti teks yang di-wrap, agar baris tombol tidak
+        // terpotong. Wrap per kata bisa butuh satu baris lebih dari hitungan
+        // per karakter, jadi baris yang ter-wrap diberi cadangan satu baris.
+        let inner = w.saturating_sub(2).max(1) as usize;
+        let h = lines
+            .iter()
+            .map(|l| {
+                let n = l.width().div_ceil(inner).max(1);
+                (if n > 1 { n + 1 } else { n }) as u16
+            })
+            .sum::<u16>()
+            + 2;
+        let text = Text::from(lines);
+        let area = centered(r, w, h.min(r.height));
+        f.render_widget(Clear, area);
+        f.render_widget(
+            Paragraph::new(text)
+                .centered()
+                .wrap(Wrap { trim: true })
+                .block(
+                    Block::bordered()
+                        .border_type(BorderType::Rounded)
+                        .border_style(Style::new().fg(Color::Yellow)),
+                ),
+            area,
+        );
     }
 
     /// Sorot seleksi dan kursor copy mode di atas pane.

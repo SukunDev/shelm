@@ -112,6 +112,8 @@ pub struct App {
     pub(crate) vault: Vault,
     /// Rahasia yang dicentang "simpan", menunggu login tab berhasil.
     pub(crate) pending_saves: HashMap<PaneId, Vec<PendingSecret>>,
+    /// Pane yang sedang login ulang mewakili grupnya (pane → id grup).
+    pub(crate) reconnect_leaders: HashMap<PaneId, usize>,
     pub(crate) tx: mpsc::Sender<AppEvent>,
     rx: mpsc::Receiver<AppEvent>,
     prompt_rx: mpsc::Receiver<PromptRequest>,
@@ -164,6 +166,7 @@ impl App {
             clipboard_out: Vec::new(),
             vault,
             pending_saves: HashMap::new(),
+            reconnect_leaders: HashMap::new(),
             tx,
             rx,
             prompt_rx,
@@ -204,7 +207,9 @@ impl App {
         let mut input = EventStream::new();
         let mut lock_tick = tokio::time::interval(Duration::from_secs(30));
         let mut transfer_tick = tokio::time::interval(Duration::from_millis(150));
-        let mut fwd_tick = tokio::time::interval(Duration::from_secs(1));
+        // Tick kesehatan: forward yang putus, pane SFTP yang putus, dan
+        // hitungan mundur sambung ulang.
+        let mut health_tick = tokio::time::interval(Duration::from_secs(1));
         self.autostart_forwards();
         while !self.quit {
             let frame_at = self.next_frame;
@@ -225,9 +230,10 @@ impl App {
                         self.schedule();
                     }
                 }
-                _ = fwd_tick.tick(), if !self.fwd_rt.is_empty() => {
-                    let changed = self.check_forwards();
-                    if changed || matches!(self.modal, Some(Modal::Forwards(_))) {
+                _ = health_tick.tick(), if self.needs_health_tick() => {
+                    let fwd = self.check_forwards();
+                    let panes = self.reconnect_tick();
+                    if fwd || panes || matches!(self.modal, Some(Modal::Forwards(_))) {
                         self.schedule();
                     }
                 }
@@ -283,8 +289,8 @@ impl App {
                     self.schedule();
                 }
             }
-            AppEvent::Closed(id, status) => {
-                self.on_closed(id, status);
+            AppEvent::Closed(id, status, lost) => {
+                self.on_closed(id, status, lost);
                 self.schedule();
             }
             AppEvent::Connected(id, c) => {
@@ -316,6 +322,17 @@ impl App {
                 self.schedule();
             }
         }
+    }
+
+    /// Tick 1 detik hanya perlu bila ada forward, pane SFTP, atau pane yang
+    /// menunggu sambung ulang.
+    fn needs_health_tick(&self) -> bool {
+        !self.fwd_rt.is_empty()
+            || self
+                .tabs
+                .iter()
+                .flat_map(|t| &t.panes)
+                .any(|p| matches!(p.state, PaneState::Sftp(_) | PaneState::Lost(_)))
     }
 
     /// Terminal menerima input langsung hanya bila tidak ada overlay.
@@ -699,6 +716,7 @@ impl App {
             }
             PaneState::Sftp(_) => self.sftp_key(id, k),
             PaneState::Snippet(_) => self.snippet_pane_key(id, k),
+            PaneState::Lost(_) => self.lost_key(i, id, k.code),
             PaneState::Ended(_) => match k.code {
                 KeyCode::Char('r') => self.reconnect(id),
                 KeyCode::Char('x') | KeyCode::Enter => self.close_pane(i, id),

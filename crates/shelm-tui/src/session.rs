@@ -1,7 +1,7 @@
 //! Session task: satu per terminal. Memompa data antara channel SSH dan emulator.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use shelm_ssh::{ChannelMsg, Connection, ShellChannel};
 use shelm_term::{TermEvent, TerminalBackend};
@@ -23,8 +23,9 @@ pub enum AppEvent {
     /// Ada output baru di tab ini.
     Dirty(PaneId),
     Term(PaneId, TermEvent),
-    /// Channel tertutup. Berisi exit status bila server mengirimnya.
-    Closed(PaneId, Option<u32>),
+    /// Channel tertutup. Berisi exit status bila server mengirimnya, dan
+    /// `true` bila channel hilang tanpa ditutup server (koneksi putus).
+    Closed(PaneId, Option<u32>, bool),
     Connected(PaneId, Box<Connected>),
     ConnectFailed(PaneId, String),
     /// Subsystem SFTP siap untuk pane ini.
@@ -47,11 +48,31 @@ enum SessionCmd {
     Resize(u16, u16),
 }
 
+/// Channel keluaran emulator: balasan ke remote dan event (judul, clipboard).
+pub type BackendChannels = (UnboundedReceiver<Vec<u8>>, UnboundedReceiver<TermEvent>);
+
+/// Sisa sesi yang sudah berakhir: emulator (berisi scrollback) dan
+/// channel-nya, agar bisa dipakai lagi saat sambung ulang.
+#[derive(Clone)]
+pub struct Leftover {
+    pub backend: Arc<dyn TerminalBackend>,
+    chans: Arc<Mutex<Option<BackendChannels>>>,
+}
+
+impl Leftover {
+    /// Ambil channel emulator; `None` bila sudah diambil.
+    pub fn take(&self) -> Option<BackendChannels> {
+        self.chans.lock().unwrap().take()
+    }
+}
+
 /// Pegangan UI ke sebuah session.
 pub struct SessionHandle {
     pub backend: Arc<dyn TerminalBackend>,
     cmd_tx: mpsc::UnboundedSender<SessionCmd>,
     dirty: Arc<AtomicBool>,
+    /// Diisi task sesi saat berakhir.
+    chans: Arc<Mutex<Option<BackendChannels>>>,
 }
 
 impl SessionHandle {
@@ -72,6 +93,14 @@ impl SessionHandle {
     pub fn clear_dirty(&self) {
         self.dirty.store(false, Ordering::Release);
     }
+
+    /// Emulator dan channel-nya untuk dipakai lagi (setelah sesi berakhir).
+    pub fn leftover(&self) -> Leftover {
+        Leftover {
+            backend: self.backend.clone(),
+            chans: self.chans.clone(),
+        }
+    }
 }
 
 pub fn spawn_session(
@@ -84,10 +113,12 @@ pub fn spawn_session(
 ) -> SessionHandle {
     let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
     let dirty = Arc::new(AtomicBool::new(false));
+    let chans = Arc::new(Mutex::new(None));
     let handle = SessionHandle {
         backend: backend.clone(),
         cmd_tx,
         dirty: dirty.clone(),
+        chans: chans.clone(),
     };
 
     tokio::spawn(async move {
@@ -99,6 +130,7 @@ pub fn spawn_session(
             }
         };
         let mut exit_status = None;
+        let mut lost = false;
 
         loop {
             let deadline = backend.sync_deadline();
@@ -108,6 +140,7 @@ pub fn spawn_session(
                     Some(SessionCmd::Input(b)) => {
                         if let Err(e) = writer.data_bytes(b).await {
                             warn!(error = %e, "gagal menulis ke channel");
+                            lost = true;
                             break;
                         }
                     }
@@ -131,7 +164,11 @@ pub fn spawn_session(
                         mark_dirty();
                     }
                     Some(ChannelMsg::ExitStatus { exit_status: s }) => exit_status = Some(s),
-                    Some(ChannelMsg::Close) | None => break,
+                    Some(ChannelMsg::Close) => break,
+                    None => {
+                        lost = true;
+                        break;
+                    }
                     Some(other) => debug!(?other, "channel msg diabaikan"),
                 },
                 _ = sleep_until(deadline.map(Instant::from_std).unwrap_or_else(Instant::now)), if deadline.is_some() => {
@@ -140,7 +177,8 @@ pub fn spawn_session(
                 }
             }
         }
-        let _ = app_tx.send(AppEvent::Closed(id, exit_status)).await;
+        *chans.lock().unwrap() = Some((replies, term_events));
+        let _ = app_tx.send(AppEvent::Closed(id, exit_status, lost)).await;
     });
 
     handle

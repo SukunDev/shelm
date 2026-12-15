@@ -11,6 +11,7 @@ use shelm_ssh::files::{self, FileEntry, Fs, Item, Progress};
 
 use crate::app::App;
 use crate::layout::PaneId;
+use crate::reconnect::Resume;
 use crate::session::AppEvent;
 use crate::tabs::PaneState;
 use crate::textinput::LineInput;
@@ -233,9 +234,27 @@ impl App {
 
     /// Dipanggil saat SFTP siap: muat kedua panel.
     pub(crate) fn on_sftp_ready(&mut self, id: PaneId, ready: SftpReady) {
-        let Some(p) = self.pane_mut(id) else { return };
+        self.resume_followers(id, &ready.conn);
+        let Some(p) = self
+            .pane_mut(id)
+            .filter(|p| !matches!(p.state, PaneState::Ended(_)))
+        else {
+            // Pane sudah ditutup atau sambung ulang dibatalkan.
+            self.discard_pending_for(id);
+            let conn = ready.conn;
+            if Arc::strong_count(&conn) == 1 {
+                tokio::spawn(async move { shelm_ssh::disconnect(&conn).await });
+            }
+            return;
+        };
         let label = format!("{}@{}", p.target.user, p.target.host);
-        let view = SftpView::new(ready, label);
+        let mut view = SftpView::new(ready, label);
+        // Sambung ulang: kembali ke direktori sebelumnya.
+        if let Some(Resume::Sftp(paths)) = p.state.lost().map(|l| &l.resume) {
+            for (panel, path) in view.panels.iter_mut().zip(paths) {
+                panel.cwd = path.clone();
+            }
+        }
         let jobs = (0..2)
             .map(|side| Job::List {
                 side,

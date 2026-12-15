@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use tokio::time::Instant;
+
 use ratatui::layout::Rect;
 use shelm_core::HostTarget;
 use shelm_ssh::{Connection, ShellChannel};
@@ -11,7 +13,8 @@ use shelm_term::AlacrittyBackend;
 use crate::app::{App, View};
 use crate::hostlist::{Entry, Source};
 use crate::layout::{Dir, Node, PaneId, RATIO_STEP, SepHit, SplitDir, neighbor};
-use crate::session::{AppEvent, Connected, SessionHandle, spawn_session};
+use crate::reconnect::{Lost, Resume};
+use crate::session::{AppEvent, Connected, Leftover, SessionHandle, spawn_session};
 use crate::sftp_ui::{SftpReady, SftpView};
 use crate::snip_ui::SnippetRun;
 
@@ -25,6 +28,8 @@ pub enum PaneState {
     Sftp(Box<SftpView>),
     /// Hasil snippet di banyak host.
     Snippet(Box<SnippetRun>),
+    /// Koneksi putus; menunggu atau sedang menyambung ulang.
+    Lost(Box<Lost>),
     Ended(String),
 }
 
@@ -34,6 +39,20 @@ impl PaneState {
         match self {
             PaneState::Live { conn, .. } => Some(conn),
             PaneState::Sftp(v) => Some(&v.conn),
+            _ => None,
+        }
+    }
+
+    pub fn lost(&self) -> Option<&Lost> {
+        match self {
+            PaneState::Lost(l) => Some(l),
+            _ => None,
+        }
+    }
+
+    fn lost_mut(&mut self) -> Option<&mut Lost> {
+        match self {
+            PaneState::Lost(l) => Some(l),
             _ => None,
         }
     }
@@ -151,7 +170,7 @@ impl Tab {
         } else if self
             .panes
             .iter()
-            .any(|p| matches!(p.state, PaneState::Connecting))
+            .any(|p| matches!(p.state, PaneState::Connecting | PaneState::Lost(_)))
         {
             TabStatus::Connecting
         } else {
@@ -504,7 +523,10 @@ impl App {
             .filter(|p| {
                 matches!(
                     p.state,
-                    PaneState::Connecting | PaneState::Live { .. } | PaneState::Sftp(_)
+                    PaneState::Connecting
+                        | PaneState::Live { .. }
+                        | PaneState::Sftp(_)
+                        | PaneState::Lost(_)
                 )
             })
             .count()
@@ -529,15 +551,28 @@ impl App {
             .unwrap_or(PaneKind::Terminal)
     }
 
+    /// Emulator lama pane yang sedang disambung ulang, bila ada.
+    fn leftover(&self, id: PaneId) -> Option<Leftover> {
+        let (ti, pi) = self.locate(id)?;
+        match &self.tabs[ti].panes[pi].state.lost()?.resume {
+            Resume::Terminal(l) => l.clone(),
+            Resume::Sftp(_) => None,
+        }
+    }
+
     pub(crate) fn start_connect(&self, id: PaneId, target: HostTarget) {
         let tx = self.tx.clone();
         let prompter = self.prompter.with_context(id);
         let known_hosts = self.paths.known_hosts();
         let size = self.pane_size(id);
         let kind = self.pane_kind(id);
+        let leftover = self.leftover(id);
         tokio::spawn(async move {
             let ev = match shelm_ssh::connect(&target, known_hosts, prompter).await {
-                Ok(conn) => open_pane(id, kind, Arc::new(conn), &target, size, tx.clone()).await,
+                Ok(conn) => {
+                    let conn = Arc::new(conn);
+                    open_pane(id, kind, conn, &target, size, tx.clone(), leftover).await
+                }
                 Err(e) => AppEvent::ConnectFailed(id, format!("{e:#}")),
             };
             let _ = tx.send(ev).await;
@@ -549,8 +584,9 @@ impl App {
         let tx = self.tx.clone();
         let size = self.pane_size(id);
         let kind = self.pane_kind(id);
+        let leftover = self.leftover(id);
         tokio::spawn(async move {
-            let ev = open_pane(id, kind, conn, &target, size, tx.clone()).await;
+            let ev = open_pane(id, kind, conn, &target, size, tx.clone(), leftover).await;
             let _ = tx.send(ev).await;
         });
     }
@@ -591,27 +627,195 @@ impl App {
         !std::mem::replace(&mut t.activity, true)
     }
 
-    pub(crate) fn on_closed(&mut self, id: PaneId, status: Option<u32>) {
-        let Some(p) = self.pane_mut(id) else { return };
-        let msg = match status {
-            Some(code) => format!("Sesi selesai (exit {code})"),
-            None => "Server menutup koneksi".to_string(),
+    pub(crate) fn on_closed(&mut self, id: PaneId, status: Option<u32>, lost: bool) {
+        let now = Instant::now();
+        let Some((ti, pi)) = self.locate(id) else {
+            return;
         };
-        let old = std::mem::replace(&mut p.state, PaneState::Ended(msg));
-        release(old);
+        let p = &mut self.tabs[ti].panes[pi];
+        let dropped = status.is_none()
+            && (lost || p.state.conn().is_some_and(|c| c.is_closed()))
+            && matches!(p.state, PaneState::Live { .. });
+        if !dropped {
+            let msg = match status {
+                Some(code) => format!("Sesi selesai (exit {code})"),
+                None => "Server menutup koneksi".to_string(),
+            };
+            let old = std::mem::replace(&mut p.state, PaneState::Ended(msg));
+            release(old);
+            return;
+        }
+        let PaneState::Live { session, conn } =
+            std::mem::replace(&mut p.state, PaneState::Connecting)
+        else {
+            unreachable!()
+        };
+        let resume = Resume::Terminal(Some(session.leftover()));
+        self.mark_lost(ti, pi, conn, resume, now);
+    }
+
+    /// Pindahkan pane ke state `Lost`. Bila pane lain di grup yang sama
+    /// sudah menunggu, ikuti jadwal grup itu.
+    fn mark_lost(
+        &mut self,
+        ti: usize,
+        pi: usize,
+        conn: Arc<Connection>,
+        resume: Resume,
+        now: Instant,
+    ) {
+        let mut lost = Lost::new("Koneksi SSH terputus".into(), conn, resume, now);
+        let group = lost.group();
+        if let Some(peer) = self
+            .tabs
+            .iter()
+            .flat_map(|t| &t.panes)
+            .find_map(|p| p.state.lost().filter(|l| l.group() == group))
+        {
+            lost.attempt = peer.attempt;
+            lost.retry_at = peer.retry_at;
+        }
+        self.tabs[ti].panes[pi].state = PaneState::Lost(Box::new(lost));
+    }
+
+    /// Tick 1 detik: tandai pane SFTP yang koneksinya putus, lalu mulai
+    /// percobaan sambung ulang yang hitungan mundurnya habis. `true` bila
+    /// layar perlu digambar ulang.
+    pub(crate) fn reconnect_tick(&mut self) -> bool {
+        let now = Instant::now();
+        let mut changed = false;
+        // Pane SFTP tidak menerima `Closed`; cek koneksinya langsung.
+        let dead_sftp: Vec<(usize, usize)> = self
+            .tabs
+            .iter()
+            .enumerate()
+            .flat_map(|(ti, t)| t.panes.iter().enumerate().map(move |(pi, p)| (ti, pi, p)))
+            .filter(|(_, _, p)| matches!(&p.state, PaneState::Sftp(v) if v.conn.is_closed()))
+            .map(|(ti, pi, _)| (ti, pi))
+            .collect();
+        for (ti, pi) in dead_sftp {
+            let PaneState::Sftp(v) =
+                std::mem::replace(&mut self.tabs[ti].panes[pi].state, PaneState::Connecting)
+            else {
+                continue;
+            };
+            for t in &v.transfers {
+                t.progress.cancel();
+            }
+            let paths = [v.panels[0].cwd.clone(), v.panels[1].cwd.clone()];
+            self.mark_lost(ti, pi, v.conn.clone(), Resume::Sftp(paths), now);
+            changed = true;
+        }
+        // Satu percobaan per grup.
+        let due: Vec<PaneId> = self
+            .tabs
+            .iter()
+            .flat_map(|t| &t.panes)
+            .filter(|p| p.state.lost().is_some_and(|l| l.due(now)))
+            .map(|p| p.id)
+            .collect();
+        for id in due {
+            let Some(group) = self.lost_group(id) else {
+                continue;
+            };
+            if self.reconnect_leaders.values().any(|g| *g == group) {
+                continue;
+            }
+            self.for_group(group, |l| l.start_attempt());
+            self.reconnect_leaders.insert(id, group);
+            if let Some(p) = self.pane_mut(id) {
+                p.title = None;
+                let target = p.target.clone();
+                self.start_connect(id, target);
+            }
+            changed = true;
+        }
+        // Hitungan mundur yang terlihat perlu digambar ulang tiap detik.
+        changed
+            || self
+                .active_tab()
+                .is_some_and(|t| t.panes.iter().any(|p| p.state.lost().is_some()))
+    }
+
+    fn lost_group(&self, id: PaneId) -> Option<usize> {
+        let (ti, pi) = self.locate(id)?;
+        self.tabs[ti].panes[pi].state.lost().map(Lost::group)
+    }
+
+    /// Jalankan `f` untuk setiap pane `Lost` di grup `group`.
+    fn for_group(&mut self, group: usize, mut f: impl FnMut(&mut Lost)) {
+        for p in self.tabs.iter_mut().flat_map(|t| &mut t.panes) {
+            if let Some(l) = p.state.lost_mut().filter(|l| l.group() == group) {
+                f(l);
+            }
+        }
+    }
+
+    /// Tombol di pane `Lost`: Enter = sambung sekarang, Esc = batal, x = tutup.
+    pub(crate) fn lost_key(&mut self, ti: usize, id: PaneId, code: crossterm::event::KeyCode) {
+        use crossterm::event::KeyCode;
+        let Some(group) = self.lost_group(id) else {
+            return;
+        };
+        match code {
+            KeyCode::Enter => {
+                let now = Instant::now();
+                self.for_group(group, |l| {
+                    if l.retry_at.is_some() {
+                        l.retry_at = Some(now);
+                    }
+                });
+                self.reconnect_tick();
+            }
+            KeyCode::Esc => self.end_group(group, "Sambung ulang dibatalkan".into()),
+            KeyCode::Char('x') => self.close_pane(ti, id),
+            _ => {}
+        }
+    }
+
+    /// Akhiri semua pane di grup: kembali ke `Ended` (sambung ulang manual `r`).
+    fn end_group(&mut self, group: usize, msg: String) {
+        self.reconnect_leaders.retain(|_, g| *g != group);
+        for p in self.tabs.iter_mut().flat_map(|t| &mut t.panes) {
+            if p.state.lost().is_some_and(|l| l.group() == group) {
+                p.state = PaneState::Ended(msg.clone());
+            }
+        }
+    }
+
+    /// Leader grup tersambung: pane lain di grup memakai koneksi barunya.
+    pub(crate) fn resume_followers(&mut self, leader: PaneId, conn: &Arc<Connection>) {
+        let Some(group) = self.reconnect_leaders.remove(&leader) else {
+            return;
+        };
+        let followers: Vec<(PaneId, HostTarget)> = self
+            .tabs
+            .iter()
+            .flat_map(|t| &t.panes)
+            .filter(|p| p.id != leader && p.state.lost().is_some_and(|l| l.group() == group))
+            .map(|p| (p.id, p.target.clone()))
+            .collect();
+        for (id, target) in followers {
+            self.start_on(id, conn.clone(), target);
+        }
     }
 
     pub(crate) fn on_connected(&mut self, id: PaneId, c: Connected) {
+        self.resume_followers(id, &c.conn);
         let size = self.pane_size(id);
-        let Some(p) = self.pane_mut(id) else {
-            // Pane sudah ditutup selama proses koneksi.
+        let ended = self
+            .pane_mut(id)
+            .is_none_or(|p| matches!(p.state, PaneState::Ended(_)));
+        if ended {
+            // Pane sudah ditutup atau sambung ulang dibatalkan selama proses koneksi.
             self.discard_pending_for(id);
             release(PaneState::Live {
                 session: c.session,
                 conn: c.conn,
             });
             return;
-        };
+        }
+        let Some(p) = self.pane_mut(id) else { return };
         c.session.resize(size.0, size.1);
         p.state = PaneState::Live {
             session: c.session,
@@ -622,6 +826,25 @@ impl App {
 
     pub(crate) fn on_connect_failed(&mut self, id: PaneId, err: String) {
         self.discard_pending_for(id);
+        // Leader grup gagal: jadwalkan ulang seluruh grup, atau menyerah.
+        if let Some(group) = self.reconnect_leaders.remove(&id) {
+            let now = Instant::now();
+            let mut more = true;
+            self.for_group(group, |l| {
+                l.last_error = Some(err.clone());
+                more = l.schedule_retry(now);
+            });
+            if !more {
+                self.end_group(
+                    group,
+                    format!(
+                        "Gagal sambung ulang setelah {} percobaan: {err}",
+                        crate::reconnect::MAX_ATTEMPTS
+                    ),
+                );
+            }
+            return;
+        }
         if let Some(p) = self.pane_mut(id) {
             p.state = PaneState::Ended(format!("Gagal connect: {err}"));
         }
@@ -635,9 +858,10 @@ async fn open_pane(
     target: &HostTarget,
     size: (u16, u16),
     tx: tokio::sync::mpsc::Sender<AppEvent>,
+    leftover: Option<Leftover>,
 ) -> AppEvent {
     match kind {
-        PaneKind::Terminal => open_session(id, conn, target, size, tx).await,
+        PaneKind::Terminal => open_session(id, conn, target, size, tx, leftover).await,
         PaneKind::Sftp => match shelm_ssh::files::open_sftp(&conn).await {
             Ok(sftp) => {
                 let remote_home = shelm_ssh::files::Fs::Remote(sftp.clone()).home().await;
@@ -658,17 +882,35 @@ async fn open_pane(
     }
 }
 
+/// Kembalikan mode terminal ke normal sebelum shell baru (aplikasi layar
+/// penuh di sesi lama mungkin masih menyalakan alt screen / mouse), lalu
+/// beri penanda di scrollback.
+const RECONNECT_BANNER: &[u8] = b"\x1b[0m\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?25h\r\n\x1b[2m\xe2\x94\x80\xe2\x94\x80 tersambung ulang \xe2\x94\x80\xe2\x94\x80\x1b[0m\r\n";
+
 async fn open_session(
     id: PaneId,
     conn: Arc<Connection>,
     target: &HostTarget,
     (w, h): (u16, u16),
     tx: tokio::sync::mpsc::Sender<AppEvent>,
+    leftover: Option<Leftover>,
 ) -> AppEvent {
     match ShellChannel::open(&conn, w, h).await {
         Ok(shell) => {
-            let (backend, (replies, events)) = AlacrittyBackend::new(w, h);
-            let session = spawn_session(id, Arc::new(backend), shell, replies, events, tx);
+            // Pakai emulator lama bila ada, agar scrollback tetap utuh.
+            let reused = leftover.and_then(|l| l.take().map(|ch| (l.backend, ch)));
+            let (backend, (replies, events)) = match reused {
+                Some((backend, chans)) => {
+                    backend.resize(w, h);
+                    backend.process(RECONNECT_BANNER);
+                    (backend, chans)
+                }
+                None => {
+                    let (b, chans) = AlacrittyBackend::new(w, h);
+                    (Arc::new(b) as Arc<dyn shelm_term::TerminalBackend>, chans)
+                }
+            };
+            let session = spawn_session(id, backend, shell, replies, events, tx);
             if let Some(cmd) = &target.startup {
                 session.send_input(format!("{cmd}\r").into_bytes());
             }
