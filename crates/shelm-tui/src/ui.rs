@@ -2222,16 +2222,13 @@ impl App {
                 text_field(&mut lines, Field::Port, "Port", &w.port, "22");
             }
             1 => {
-                if w.auth() != Auth::Identity {
-                    text_field(
-                        &mut lines,
-                        Field::User,
-                        "User",
-                        &w.user,
-                        "mis. root / ubuntu (kosong = ikut grup / user lokal)",
-                    );
-                    lines.push(Line::raw(""));
-                }
+                let user_hint = if w.auth() == Auth::Identity {
+                    "kosong = pakai user dari identitas"
+                } else {
+                    "mis. root / ubuntu (kosong = ikut grup / user lokal)"
+                };
+                text_field(&mut lines, Field::User, "User", &w.user, user_hint);
+                lines.push(Line::raw(""));
                 let methods: Vec<String> = AUTHS.iter().map(|(_, n)| n.to_string()).collect();
                 radio(
                     &mut lines,
@@ -2259,7 +2256,7 @@ impl App {
                     ))),
                     Auth::Keychain => {
                         let items: Vec<String> = c.keys.iter().map(|(_, n)| n.clone()).collect();
-                        radio(&mut lines, Field::KeyPick, "Key", &items, w.key_sel, 4);
+                        radio(&mut lines, Field::KeyPick, "Key", &items, w.key_index(&c), 4);
                     }
                     Auth::NewKey => match &w.generated {
                         Some(id) => {
@@ -2289,7 +2286,7 @@ impl App {
                                 format!("{n}  (user {u})")
                             })
                             .collect();
-                        radio(&mut lines, Field::IdentityPick, "Identitas", &items, w.identity_sel, 4);
+                        radio(&mut lines, Field::IdentityPick, "Identitas", &items, w.identity_index(&c), 4);
                     }
                     Auth::Password => {}
                 }
@@ -2343,7 +2340,7 @@ impl App {
                     Auth::Password => "password / ikut grup".to_string(),
                     Auth::Keychain => format!(
                         "key keychain \"{}\"",
-                        c.keys.get(w.key_sel).map(|k| k.1.as_str()).unwrap_or("?")
+                        w.selected_key(&c).map(|k| k.1.as_str()).unwrap_or("?")
                     ),
                     Auth::NewKey => format!(
                         "key baru \"{}\"",
@@ -2357,7 +2354,7 @@ impl App {
                     Auth::Identity => format!(
                         "identitas \"{}\"",
                         c.identities
-                            .get(w.identity_sel)
+                            .get(w.identity_index(&c))
                             .map(|k| k.1.as_str())
                             .unwrap_or("?")
                     ),

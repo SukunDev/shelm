@@ -70,15 +70,28 @@ pub enum Field {
     Startup,
 }
 
+/// Hasil penanganan tombol oleh wizard yang perlu ditindaklanjuti App.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    None,
+    Next,
+    Cancel,
+    Save,
+    SaveConnect,
+    CopyPublic,
+}
+
 pub struct HostWizard {
     pub step: usize,
-    pub focus: usize,
+    /// Field yang difokus (bukan indeks: daftar field berubah sesuai pilihan).
+    pub focus: Field,
     pub name: LineInput,
     pub address: LineInput,
     pub port: LineInput,
     pub user: LineInput,
     pub method: usize,
-    pub key_sel: usize,
+    /// Key keychain terpilih (id, bukan indeks: daftar bisa berubah).
+    pub key_id: Option<String>,
     pub new_key_name: LineInput,
     pub key_path: LineInput,
     pub identity_sel: usize,
@@ -141,13 +154,13 @@ impl Default for HostWizard {
     fn default() -> Self {
         Self {
             step: 0,
-            focus: 0,
+            focus: Field::Name,
             name: LineInput::default(),
             address: LineInput::default(),
             port: LineInput::new("22"),
             user: LineInput::default(),
             method: 0,
-            key_sel: 0,
+            key_id: None,
             new_key_name: LineInput::default(),
             key_path: LineInput::new("~/.ssh/id_ed25519"),
             identity_sel: 0,
@@ -159,6 +172,23 @@ impl Default for HostWizard {
             error: None,
             generated: None,
         }
+    }
+}
+
+/// Geser indeks pilihan dalam daftar berisi `n`; `false` bila sudah di ujung.
+fn shift(i: &mut usize, n: usize, down: bool) -> bool {
+    if n == 0 {
+        return false;
+    }
+    *i = (*i).min(n - 1);
+    if down && *i + 1 < n {
+        *i += 1;
+        true
+    } else if !down && *i > 0 {
+        *i -= 1;
+        true
+    } else {
+        false
     }
 }
 
@@ -177,11 +207,8 @@ impl HostWizard {
         match self.step {
             0 => vec![Field::Name, Field::Address, Field::Port],
             1 => {
-                let mut f = Vec::new();
-                if self.auth() != Auth::Identity {
-                    f.push(Field::User);
-                }
-                f.push(Field::Method);
+                // User selalu tampil agar susunan layar tidak berubah-ubah.
+                let mut f = vec![Field::User, Field::Method];
                 match self.auth() {
                     Auth::Keychain if !c.keys.is_empty() => f.push(Field::KeyPick),
                     Auth::NewKey if self.generated.is_none() => f.push(Field::NewKeyName),
@@ -205,7 +232,116 @@ impl HostWizard {
     }
 
     pub fn focused(&self, c: &Choices) -> Option<Field> {
-        self.fields(c).get(self.focus).copied()
+        self.fields(c).contains(&self.focus).then_some(self.focus)
+    }
+
+    /// Pindah ke langkah `step`, fokus ke field pertamanya.
+    pub fn enter_step(&mut self, step: usize, c: &Choices) {
+        self.step = step;
+        self.focus = self.fields(c).first().copied().unwrap_or(Field::Name);
+        self.error = None;
+    }
+
+    /// Bila field yang difokus hilang (mis. ganti metode), fokus ke field yang masuk akal.
+    fn normalize_focus(&mut self, c: &Choices) {
+        let fields = self.fields(c);
+        if !fields.contains(&self.focus) {
+            self.focus = if fields.contains(&Field::Method) {
+                Field::Method
+            } else {
+                fields.first().copied().unwrap_or(Field::Name)
+            };
+        }
+    }
+
+    /// Indeks key terpilih di daftar keychain (default: pertama).
+    pub fn key_index(&self, c: &Choices) -> usize {
+        self.key_id
+            .as_ref()
+            .and_then(|id| c.keys.iter().position(|(k, _)| k == id))
+            .unwrap_or(0)
+    }
+
+    pub fn selected_key<'a>(&self, c: &'a Choices) -> Option<&'a (String, String)> {
+        c.keys.get(self.key_index(c))
+    }
+
+    pub fn identity_index(&self, c: &Choices) -> usize {
+        self.identity_sel.min(c.identities.len().saturating_sub(1))
+    }
+
+    /// Tangani satu tombol. Navigasi & isian diurus di sini; lanjut / simpan
+    /// dikembalikan sebagai [`Action`] untuk App.
+    pub fn on_key(&mut self, k: &KeyEvent, c: &Choices) -> Action {
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        let last = STEPS.len() - 1;
+        if self.step == last {
+            match k.code {
+                KeyCode::Esc | KeyCode::Left | KeyCode::Backspace => self.enter_step(last - 1, c),
+                KeyCode::Enter => return Action::Save,
+                KeyCode::Char('c') => return Action::SaveConnect,
+                KeyCode::Char('p') => return Action::CopyPublic,
+                KeyCode::Char(d @ '1'..='4') => self.enter_step(d as usize - '1' as usize, c),
+                _ => {}
+            }
+            return Action::None;
+        }
+
+        self.normalize_focus(c);
+        let fields = self.fields(c);
+        let pos = fields.iter().position(|f| *f == self.focus).unwrap_or(0);
+        let n = fields.len().max(1);
+        match k.code {
+            KeyCode::Char('s') if ctrl => return Action::Save,
+            KeyCode::Esc => {
+                if self.step == 0 {
+                    return Action::Cancel;
+                }
+                self.enter_step(self.step - 1, c);
+                return Action::None;
+            }
+            KeyCode::Enter => return Action::Next,
+            KeyCode::Tab => self.focus = fields[(pos + 1) % n],
+            KeyCode::BackTab => self.focus = fields[(pos + n - 1) % n],
+            KeyCode::Up | KeyCode::Down => {
+                let down = k.code == KeyCode::Down;
+                // Daftar: geser pilihan; di ujung daftar, pindah ke field sebelah.
+                let moved = match self.focus {
+                    Field::Method => shift(&mut self.method, AUTHS.len(), down),
+                    Field::KeyPick => {
+                        let mut i = self.key_index(c);
+                        let m = shift(&mut i, c.keys.len(), down);
+                        self.key_id = c.keys.get(i).map(|(id, _)| id.clone());
+                        m
+                    }
+                    Field::IdentityPick => {
+                        let mut i = self.identity_index(c);
+                        let m = shift(&mut i, c.identities.len(), down);
+                        self.identity_sel = i;
+                        m
+                    }
+                    Field::Group => shift(&mut self.group_sel, c.groups.len() + 2, down),
+                    Field::Jump => shift(&mut self.jump_sel, c.hosts.len() + 1, down),
+                    _ => false,
+                };
+                if moved {
+                    self.error = None;
+                } else if down && pos + 1 < fields.len() {
+                    self.focus = fields[pos + 1];
+                } else if !down && pos > 0 {
+                    self.focus = fields[pos - 1];
+                }
+            }
+            _ => {
+                let f = self.focus;
+                if let Some(inp) = self.input_mut(f) {
+                    inp.handle_key(k);
+                    self.error = None;
+                }
+            }
+        }
+        self.normalize_focus(c);
+        Action::None
     }
 
     fn input_mut(&mut self, f: Field) -> Option<&mut LineInput> {
@@ -244,7 +380,13 @@ impl HostWizard {
                 Auth::NewKey if self.generated.is_none() && val(&self.new_key_name).is_none() => {
                     Err("Beri nama untuk key baru".into())
                 }
-                Auth::KeyFile if val(&self.key_path).is_none() => Err("Isi path file key".into()),
+                Auth::KeyFile => match val(&self.key_path) {
+                    None => Err("Isi path file key".into()),
+                    Some(p) if !shelm_core::expand_tilde(&p).is_file() => {
+                        Err(format!("File key tidak ditemukan: {p}"))
+                    }
+                    Some(_) => Ok(()),
+                },
                 Auth::Identity if c.identities.is_empty() => Err(
                     "Belum ada identitas. Buat dulu lewat menu i, atau pilih metode lain".into(),
                 ),
@@ -266,12 +408,10 @@ impl HostWizard {
         let port: u16 = self.port.text().trim().parse().unwrap_or(22);
         let (key, identity) = match self.auth() {
             Auth::Password => (None, None),
-            Auth::Keychain => (
-                c.keys
-                    .get(self.key_sel)
-                    .map(|(id, _)| format!("{VAULT_PREFIX}{id}")),
-                None,
-            ),
+            Auth::Keychain => match self.selected_key(c) {
+                Some((id, _)) => (Some(format!("{VAULT_PREFIX}{id}")), None),
+                None => return Err("Pilih key dari keychain".into()),
+            },
             Auth::NewKey => match &self.generated {
                 Some(id) => (Some(format!("{VAULT_PREFIX}{id}")), None),
                 None => return Err("Key baru belum dibuat".into()),
@@ -280,7 +420,7 @@ impl HostWizard {
             Auth::Identity => (
                 None,
                 c.identities
-                    .get(self.identity_sel)
+                    .get(self.identity_index(c))
                     .map(|(id, _)| id.clone()),
             ),
         };
@@ -336,89 +476,14 @@ impl App {
 
     pub(crate) fn wizard_key(&mut self, k: KeyEvent) {
         let c = self.wizard_choices();
-        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let Some(w) = &mut self.wizard else { return };
-        let fields = w.fields(&c);
-        let focused = fields.get(w.focus).copied();
-        let last = STEPS.len() - 1;
-
-        // Langkah ringkasan.
-        if w.step == last {
-            match k.code {
-                KeyCode::Esc | KeyCode::Left => {
-                    w.step -= 1;
-                    w.focus = 0;
-                }
-                KeyCode::Enter => self.wizard_save(false),
-                KeyCode::Char('c') => self.wizard_save(true),
-                KeyCode::Char('p') => self.wizard_copy_public(),
-                KeyCode::Char(d @ '1'..='4') => {
-                    w.step = d as usize - '1' as usize;
-                    w.focus = 0;
-                }
-                _ => {}
-            }
-            return;
-        }
-
-        match k.code {
-            KeyCode::Char('s') if ctrl => self.wizard_save(false),
-            KeyCode::Esc => {
-                if w.step == 0 {
-                    self.wizard = None;
-                } else {
-                    w.step -= 1;
-                    w.focus = 0;
-                    w.error = None;
-                }
-            }
-            KeyCode::Enter => self.wizard_next(),
-            KeyCode::Tab => w.focus = (w.focus + 1) % fields.len().max(1),
-            KeyCode::BackTab => w.focus = (w.focus + fields.len().max(1) - 1) % fields.len().max(1),
-            KeyCode::Up | KeyCode::Down => {
-                let down = k.code == KeyCode::Down;
-                let step = |v: usize, n: usize| {
-                    if down {
-                        (v + 1).min(n.saturating_sub(1))
-                    } else {
-                        v.saturating_sub(1)
-                    }
-                };
-                match focused {
-                    Some(Field::Method) => {
-                        w.method = step(w.method, AUTHS.len());
-                        w.error = None;
-                    }
-                    Some(Field::KeyPick) => w.key_sel = step(w.key_sel, c.keys.len()),
-                    Some(Field::IdentityPick) => {
-                        w.identity_sel = step(w.identity_sel, c.identities.len())
-                    }
-                    Some(Field::Group) => w.group_sel = step(w.group_sel, c.groups.len() + 2),
-                    Some(Field::Jump) => w.jump_sel = step(w.jump_sel, c.hosts.len() + 1),
-                    _ => {
-                        // Di field teks, panah = pindah field.
-                        let n = fields.len().max(1);
-                        w.focus = if down {
-                            (w.focus + 1).min(n - 1)
-                        } else {
-                            w.focus.saturating_sub(1)
-                        };
-                    }
-                }
-            }
-            _ => {
-                if let Some(f) = focused
-                    && let Some(inp) = w.input_mut(f)
-                {
-                    inp.handle_key(&k);
-                    w.error = None;
-                }
-            }
-        }
-        // Daftar field bisa berubah (mis. metode login); jaga fokus tetap valid.
-        if let Some(w) = &mut self.wizard {
-            let n = w.fields(&c).len().max(1);
-            w.focus = w.focus.min(n - 1);
+        match w.on_key(&k, &c) {
+            Action::None => {}
+            Action::Next => self.wizard_next(),
+            Action::Cancel => self.wizard = None,
+            Action::Save => self.wizard_save(false),
+            Action::SaveConnect => self.wizard_save(true),
+            Action::CopyPublic => self.wizard_copy_public(),
         }
     }
 
@@ -446,6 +511,7 @@ impl App {
                     Some(id) => {
                         self.flash("Key baru dibuat. Salin public key (p di ringkasan) ke ~/.ssh/authorized_keys server", false);
                         if let Some(w) = &mut self.wizard {
+                            w.key_id = Some(id.clone());
                             w.generated = Some(id);
                         }
                     }
@@ -459,10 +525,9 @@ impl App {
                 }
             }
         }
+        let c = self.wizard_choices();
         if let Some(w) = &mut self.wizard {
-            w.step += 1;
-            w.focus = 0;
-            w.error = None;
+            w.enter_step(w.step + 1, &c);
         }
     }
 
@@ -483,7 +548,7 @@ impl App {
         let c = self.wizard_choices();
         let Some(w) = &mut self.wizard else { return };
         if w.auth() == Auth::NewKey && w.generated.is_none() {
-            w.step = 1;
+            w.enter_step(1, &c);
             w.error = Some("Tekan Enter di langkah Login untuk membuat key baru dulu".into());
             return;
         }
@@ -492,10 +557,10 @@ impl App {
             Ok(h) => h,
             Err(e) => {
                 // Kembali ke langkah pertama yang bermasalah.
-                w.step = (0..4)
+                let bad = (0..4)
                     .find(|&s| w.validate_step(s, &c).is_err())
                     .unwrap_or(w.step);
-                w.focus = 0;
+                w.enter_step(bad, &c);
                 w.error = Some(e);
                 return;
             }
@@ -572,10 +637,153 @@ mod tests {
         w.method = 1;
         assert_eq!(w.fields(&c), [Field::User, Field::Method, Field::KeyPick]);
         w.method = 4;
-        assert_eq!(w.fields(&c), [Field::Method, Field::IdentityPick]);
+        assert_eq!(
+            w.fields(&c),
+            [Field::User, Field::Method, Field::IdentityPick]
+        );
         w.step = 2;
         w.group_sel = c.groups.len() + 1;
         assert_eq!(w.fields(&c), [Field::Group, Field::NewGroup, Field::Tags]);
+    }
+
+    fn press(w: &mut HostWizard, c: &Choices, code: KeyCode) -> Action {
+        w.on_key(&KeyEvent::from(code), c)
+    }
+
+    fn at_login(c: &Choices) -> HostWizard {
+        let mut w = HostWizard {
+            address: LineInput::new("10.0.0.1"),
+            ..Default::default()
+        };
+        w.enter_step(1, c);
+        w
+    }
+
+    /// Regresi: fokus tidak boleh "lompat" ke daftar lain saat cara login diganti.
+    #[test]
+    fn focus_stays_on_method_while_switching() {
+        let c = choices();
+        let mut w = at_login(&c);
+        assert_eq!(w.focus, Field::User);
+        press(&mut w, &c, KeyCode::Down);
+        assert_eq!(w.focus, Field::Method);
+        for _ in 0..4 {
+            press(&mut w, &c, KeyCode::Down);
+            assert_eq!(
+                w.focus,
+                Field::Method,
+                "fokus pindah saat metode = {:?}",
+                w.auth()
+            );
+        }
+        assert_eq!(w.auth(), Auth::Identity);
+        press(&mut w, &c, KeyCode::Up);
+        assert_eq!((w.auth(), w.focus), (Auth::KeyFile, Field::Method));
+        press(&mut w, &c, KeyCode::Up);
+        assert_eq!((w.auth(), w.focus), (Auth::NewKey, Field::Method));
+    }
+
+    /// Regresi: panah di ujung daftar pindah ke field sebelah (bukan terjebak).
+    #[test]
+    fn arrows_leave_list_at_edges() {
+        let c = choices();
+        let mut w = at_login(&c);
+        w.focus = Field::Method;
+        press(&mut w, &c, KeyCode::Up); // metode pertama → ke User
+        assert_eq!(w.focus, Field::User);
+        w.focus = Field::Method;
+        w.method = 4; // identitas, pilihan terakhir
+        press(&mut w, &c, KeyCode::Down);
+        assert_eq!(w.focus, Field::IdentityPick);
+        press(&mut w, &c, KeyCode::Up); // identitas pertama → kembali ke metode
+        assert_eq!((w.focus, w.auth()), (Field::Method, Auth::Identity));
+    }
+
+    /// Regresi: pilihan key disimpan per id, tidak bergeser saat daftar berubah.
+    #[test]
+    fn key_choice_survives_list_change() {
+        let mut keys = KeysFile::default();
+        for (id, name) in [("a", "Alpha"), ("z", "Zeta")] {
+            keys.keys.insert(
+                id.into(),
+                shelm_core::KeyMeta {
+                    name: name.into(),
+                    ..Default::default()
+                },
+            );
+        }
+        let file = HostsFile::default();
+        let ids = IdentitiesFile::default();
+        let c1 = Choices::from(&file, &ids, &keys);
+        let mut w = at_login(&c1);
+        w.method = 1;
+        w.focus = Field::KeyPick;
+        press(&mut w, &c1, KeyCode::Down);
+        assert_eq!(w.selected_key(&c1).unwrap().0, "z");
+        keys.keys.insert(
+            "b".into(),
+            shelm_core::KeyMeta {
+                name: "Beta".into(),
+                ..Default::default()
+            },
+        );
+        let c2 = Choices::from(&file, &ids, &keys);
+        assert_eq!(w.selected_key(&c2).unwrap().0, "z");
+        let mut hf = HostsFile::default();
+        assert_eq!(
+            w.build(&mut hf, &c2).unwrap().key.as_deref(),
+            Some("vault:z")
+        );
+    }
+
+    #[test]
+    fn typing_goes_to_focused_field_and_keyfile_checked() {
+        let c = choices();
+        let mut w = at_login(&c);
+        for ch in "root".chars() {
+            press(&mut w, &c, KeyCode::Char(ch));
+        }
+        assert_eq!(w.user.text(), "root");
+        w.focus = Field::Method;
+        w.method = 3; // key file
+        press(&mut w, &c, KeyCode::Tab);
+        assert_eq!(w.focus, Field::KeyPath);
+        w.key_path = LineInput::new("/tidak/ada/key");
+        assert!(
+            w.validate_step(1, &c)
+                .unwrap_err()
+                .contains("tidak ditemukan")
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("k");
+        std::fs::write(&path, "x").unwrap();
+        w.key_path = LineInput::new(path.to_str().unwrap());
+        assert!(w.validate_step(1, &c).is_ok());
+    }
+
+    #[test]
+    fn step_keys() {
+        let c = choices();
+        let mut w = HostWizard::default();
+        assert_eq!(press(&mut w, &c, KeyCode::Esc), Action::Cancel);
+        assert_eq!(press(&mut w, &c, KeyCode::Enter), Action::Next);
+        let mut w = at_login(&c);
+        w.focus = Field::Method;
+        assert_eq!(press(&mut w, &c, KeyCode::Esc), Action::None);
+        assert_eq!((w.step, w.focus), (0, Field::Name));
+        // Tab berputar mengikuti daftar field yang sedang tampil.
+        let mut w = at_login(&c);
+        w.method = 1;
+        let order: Vec<Field> = (0..4)
+            .map(|_| {
+                press(&mut w, &c, KeyCode::Tab);
+                w.focus
+            })
+            .collect();
+        assert_eq!(
+            order,
+            [Field::Method, Field::KeyPick, Field::User, Field::Method]
+        );
     }
 
     #[test]

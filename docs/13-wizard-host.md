@@ -8,7 +8,7 @@
 | # | Langkah | Isi | Catatan |
 |---|---|---|---|
 | 1 | **Server** | Nama, Alamat, Port | Alamat wajib (IP/domain, tanpa spasi). Port default 22. Nama kosong berarti memakai alamat |
-| 2 | **Login** | User + cara login | User boleh kosong (ikut grup/identitas, atau user lokal) |
+| 2 | **Login** | User + cara login | User selalu tampil dan boleh kosong (ikut grup/identitas, atau user lokal) |
 | 3 | **Organisasi** | Grup, Tag | opsional. Grup dipilih dari daftar, atau **+ Grup baru…** |
 | 4 | **Lanjutan** | Jump host, Startup command | opsional. Jump host dipilih dari daftar host |
 | 5 | **Ringkasan** | Cek ulang semua isian | `Enter` simpan · `c` simpan & connect · `1–4` ubah langkah |
@@ -39,7 +39,7 @@ Untuk **key baru**:
 | `Enter` | lanjut ke langkah berikutnya (memvalidasi langkah ini) |
 | `Esc` | kembali satu langkah; di langkah 1 membatalkan wizard |
 | `Tab` / `Shift+Tab` | pindah field |
-| `↑` `↓` | memilih di daftar (cara login, key, identitas, grup, jump host); di field teks, pindah field |
+| `↑` `↓` | memilih di daftar (cara login, key, identitas, grup, jump host). **Di ujung daftar, pindah ke field sebelum/sesudahnya**. Di field teks, pindah field |
 | `Ctrl+S` | simpan dari langkah mana pun (semua langkah divalidasi, lalu kembali ke langkah yang bermasalah bila ada) |
 | `1`–`4` (di ringkasan) | lompat ke langkah itu |
 
@@ -47,13 +47,24 @@ Untuk **key baru**:
 - `hosts.toml` dan file TOML lain kini ditulis ringkas: array satu baris (`tags = ["web", "api"]`), dan `[defaults]` kosong tidak ditulis.
 - Wizard berada di "slot" sendiri, di bawah modal. Karena itu dialog vault dan prompt bisa tampil di atas wizard tanpa menutupnya.
 
+## Perbaikan bug langkah 2 (laporan user)
+| Bug | Penyebab | Perbaikan |
+|---|---|---|
+| Fokus "melompat" sendiri saat mengganti cara login, misalnya panah malah mengubah identitas | Fokus disimpan sebagai **indeks**, padahal daftar field berubah (User disembunyikan untuk identitas, sub-field muncul/hilang) | Fokus disimpan sebagai **field**. User selalu tampil. Bila field yang difokus hilang, fokus kembali ke "Cara login" |
+| Tidak bisa naik ke User / turun ke sub-field dengan panah | Panah di daftar hanya menggeser pilihan, tanpa pernah keluar | Di ujung daftar, panah pindah ke field sebelah |
+| Key keychain yang dipilih berganti diam-diam, atau host tersimpan tanpa key | Pilihan key disimpan sebagai indeks; daftar key berubah setelah key baru dibuat | Pilihan disimpan per **id**. Key yang tidak valid memunculkan error, bukan disimpan kosong |
+| Paste ke wizard masuk ke field yang salah | Memakai fokus berbasis indeks yang sama | Ikut terperbaiki oleh fokus berbasis field |
+| Path key file yang salah baru ketahuan saat connect | Path tidak divalidasi | Divalidasi di langkah 2: "File key tidak ditemukan" |
+
+Navigasi dipindah ke `HostWizard::on_key`, sehingga bisa diuji langsung. Unit test regresi: fokus tetap di daftar metode saat berganti pilihan, panah keluar dari daftar di ujung, pilihan key bertahan saat daftar key berubah, ketikan masuk ke field yang difokus, validasi key file, dan urutan Tab. Skenario E2E untuk langkah 2 **gagal pada build lama** dan lulus setelah perbaikan.
+
 ## Pengujian
 - Unit test:
   - validasi per langkah
   - field yang muncul mengikuti pilihan (metode login, grup baru)
   - pembentukan `Host` (port 22 tidak ditulis, grup baru dibuat, jump host, tag, key keychain)
   - key baru wajib dibuat dulu sebelum disimpan
-- **E2E wizard 20/20**:
+- **E2E wizard 23/23** (termasuk 3 regresi langkah 2):
   - penjelasan langkah, validasi alamat, port, dan nama key
   - penjelasan berubah sesuai metode login
   - **vault dibuat di atas wizard**, wizard tetap ada

@@ -19,4 +19,5 @@ shelm-core.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 toml.workspace = true
