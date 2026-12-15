@@ -45,9 +45,9 @@
   - Bila percobaan gagal, `on_connect_failed` menjadwalkan ulang seluruh grup atau mengakhirinya.
   - `open_session` memakai ulang emulator lama bila ada.
   - Hasil koneksi untuk pane yang sudah dibatalkan atau ditutup dilepas.
-- `sftp_ui.rs`: `on_sftp_ready` memulihkan path panel dan meneruskan koneksi ke grup.
+- `sftp_ui/jobs.rs` (dulu `sftp_ui.rs`): `on_sftp_ready` memulihkan path panel dan meneruskan koneksi ke grup.
 - `app.rs`: tick 1 detik (`health_tick`) menggantikan `fwd_tick`. Tick ini hanya aktif bila ada forward, pane SFTP, atau pane yang menunggu sambung ulang.
-- `ui.rs`: `draw_lost` menggambar layar lama yang diredupkan dan kotak status. Tinggi kotak mengikuti teks yang di-wrap.
+- `ui/pane.rs` (dulu `ui.rs`): `draw_lost` menggambar layar lama yang diredupkan dan kotak status. Tinggi kotak mengikuti teks yang di-wrap.
 
 ## Pengujian
 - Unit test `reconnect`: jadwal backoff (5/10/20/40/60/60 detik), hitungan mundur (`seconds_left`, `due`), dan batas 5 percobaan.

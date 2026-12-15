@@ -1,0 +1,356 @@
+//! Penanganan tombol pane SFTP: navigasi, input baris, dan konfirmasi.
+
+use super::jobs::{Op, open_dir, start_copy};
+use super::*;
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use shelm_ssh::files::{self, CopyMode};
+
+use crate::app::App;
+use crate::edit::EDIT_LIMIT;
+use crate::layout::PaneId;
+use crate::textinput::LineInput;
+
+impl App {
+    pub(crate) fn sftp_key(&mut self, id: PaneId, k: KeyEvent) {
+        let mut jobs = Vec::new();
+        let mut flash: Option<(String, bool)> = None;
+        {
+            let Some(v) = self.sftp_view_mut(id) else {
+                return;
+            };
+            if v.input.is_some() {
+                sftp_input_key(v, k, &mut jobs, &mut flash);
+            } else {
+                sftp_browse_key(v, k, &mut jobs, &mut flash);
+            }
+        }
+        if let Some((m, e)) = flash {
+            self.flash(m, e);
+        }
+        for j in jobs {
+            self.run_job(id, j);
+        }
+    }
+
+    pub(crate) fn sftp_paste(&mut self, id: PaneId, text: &str) {
+        let Some(v) = self.sftp_view_mut(id) else {
+            return;
+        };
+        let input = match &mut v.input {
+            Some(SftpInput::Mkdir(i))
+            | Some(SftpInput::Filter(i))
+            | Some(SftpInput::Rename { input: i, .. }) => i,
+            _ => return,
+        };
+        for c in text.lines().next().unwrap_or("").chars() {
+            input.handle_key(&KeyEvent::from(KeyCode::Char(c)));
+        }
+    }
+
+    pub(crate) fn sftp_scroll(&mut self, id: PaneId, delta: i32) {
+        if let Some(v) = self.sftp_view_mut(id) {
+            let show = v.show_hidden;
+            let p = &mut v.panels[v.active];
+            let n = p.rows(show).len() as i32;
+            p.selected = (p.selected as i32 + delta).clamp(0, (n - 1).max(0)) as usize;
+        }
+    }
+}
+
+pub(super) fn sftp_browse_key(
+    v: &mut SftpView,
+    k: KeyEvent,
+    jobs: &mut Vec<Job>,
+    flash: &mut Option<(String, bool)>,
+) {
+    let show = v.show_hidden;
+    let side = v.active;
+    let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+    let rows = v.panels[side].rows(show);
+    let n = rows.len();
+    let p = &mut v.panels[side];
+    match k.code {
+        KeyCode::Tab | KeyCode::BackTab => v.active = 1 - side,
+        KeyCode::Char('j') | KeyCode::Down => {
+            p.selected = (p.selected + 1).min(n.saturating_sub(1))
+        }
+        KeyCode::Char('k') | KeyCode::Up => p.selected = p.selected.saturating_sub(1),
+        KeyCode::PageDown => p.selected = (p.selected + 10).min(n.saturating_sub(1)),
+        KeyCode::PageUp => p.selected = p.selected.saturating_sub(10),
+        KeyCode::Char('g') | KeyCode::Home => p.selected = 0,
+        KeyCode::Char('G') | KeyCode::End => p.selected = n.saturating_sub(1),
+        KeyCode::Enter | KeyCode::Char('l') | KeyCode::Right => match rows.get(p.selected) {
+            Some(Row::Up) => {
+                let from = p.cwd.rsplit('/').next().map(str::to_string);
+                let up = files::parent(&p.cwd);
+                open_dir(v, side, up, from, jobs);
+            }
+            Some(Row::Entry(i)) if p.entries[*i].is_dir => {
+                let path = files::join(&p.cwd, &p.entries[*i].name);
+                open_dir(v, side, path, None, jobs);
+            }
+            _ => {}
+        },
+        KeyCode::Backspace | KeyCode::Char('h') | KeyCode::Left => {
+            if p.cwd != "/" {
+                let from = p
+                    .cwd
+                    .trim_end_matches('/')
+                    .rsplit('/')
+                    .next()
+                    .map(str::to_string);
+                let up = files::parent(&p.cwd);
+                open_dir(v, side, up, from, jobs);
+            }
+        }
+        KeyCode::Char('~') => {
+            let home = match side {
+                LOCAL => std::env::var("HOME").unwrap_or_else(|_| "/".into()),
+                _ => v.remote_home.clone(),
+            };
+            open_dir(v, side, home, None, jobs);
+        }
+        KeyCode::Char(' ') | KeyCode::Insert => {
+            if let Some(Row::Entry(i)) = rows.get(p.selected) {
+                let name = p.entries[*i].name.clone();
+                if !p.marked.remove(&name) {
+                    p.marked.insert(name);
+                }
+            }
+            p.selected = (p.selected + 1).min(n.saturating_sub(1));
+        }
+        KeyCode::Char('a') => {
+            if p.marked.is_empty() {
+                p.marked = rows
+                    .iter()
+                    .filter_map(|r| match r {
+                        Row::Entry(i) => Some(p.entries[*i].name.clone()),
+                        _ => None,
+                    })
+                    .collect();
+            } else {
+                p.marked.clear();
+            }
+        }
+        KeyCode::Char('.') => v.show_hidden = !v.show_hidden,
+        KeyCode::Char('r') if ctrl => open_dir(v, side, v.panels[side].cwd.clone(), None, jobs),
+        KeyCode::Char('R') => open_dir(v, side, v.panels[side].cwd.clone(), None, jobs),
+        KeyCode::Char('/') => v.input = Some(SftpInput::Filter(LineInput::new(p.filter.clone()))),
+        KeyCode::Esc if !p.filter.is_empty() => {
+            p.filter.clear();
+            p.selected = 0;
+        }
+        KeyCode::Char('m') | KeyCode::F(7) => {
+            v.input = Some(SftpInput::Mkdir(LineInput::default()))
+        }
+        KeyCode::Char('r') | KeyCode::F(2) => {
+            if let Some(Row::Entry(i)) = rows.get(p.selected) {
+                let name = p.entries[*i].name.clone();
+                v.input = Some(SftpInput::Rename {
+                    from: name.clone(),
+                    input: LineInput::new(name),
+                });
+            }
+        }
+        KeyCode::Char('e') | KeyCode::F(4) => {
+            if let Some(Row::Entry(i)) = rows.get(p.selected) {
+                let e = &p.entries[*i];
+                if e.is_dir {
+                    return;
+                }
+                if e.size > EDIT_LIMIT {
+                    *flash = Some(("File terlalu besar untuk diedit (maks 10 MB)".into(), true));
+                    return;
+                }
+                jobs.push(Job::FetchEdit {
+                    side,
+                    fs: p.fs.clone(),
+                    path: files::join(&p.cwd, &e.name),
+                });
+            }
+        }
+        KeyCode::Char('p') => {
+            let items = p.targets(show);
+            if items.is_empty() {
+                return;
+            }
+            let init = match (p.marked.is_empty(), rows.get(p.selected)) {
+                (true, Some(Row::Entry(i))) => p.entries[*i]
+                    .perms
+                    .map(|m| format!("{:o}", m & 0o7777))
+                    .unwrap_or_default(),
+                _ => String::new(),
+            };
+            v.input = Some(SftpInput::Chmod {
+                items,
+                input: LineInput::new(init),
+            });
+        }
+        KeyCode::Char('D') | KeyCode::Delete | KeyCode::F(8) => {
+            let items = p.targets(show);
+            if !items.is_empty() {
+                v.input = Some(SftpInput::ConfirmDelete(items));
+            }
+        }
+        KeyCode::Char('c') | KeyCode::F(5) => {
+            let items = p.targets(show);
+            if items.is_empty() {
+                return;
+            }
+            let other = &v.panels[1 - side];
+            if other.loading || other.error.is_some() {
+                *flash = Some(("Panel tujuan belum siap".into(), true));
+                return;
+            }
+            let clash = items
+                .iter()
+                .filter(|it| {
+                    let name = it.path.rsplit('/').next().unwrap_or("");
+                    other.entries.iter().any(|e| e.name == name)
+                })
+                .count();
+            if clash > 0 {
+                v.input = Some(SftpInput::ConfirmOverwrite { items, clash });
+            } else {
+                start_copy(v, items, CopyMode::Overwrite, jobs);
+            }
+        }
+        KeyCode::Char('C') => {
+            let mut n = 0;
+            for t in v
+                .transfers
+                .iter()
+                .filter(|t| t.state == TransferState::Running)
+            {
+                t.progress.cancel();
+                n += 1;
+            }
+            if n > 0 {
+                *flash = Some((format!("Membatalkan {n} transfer…"), false));
+            }
+        }
+        _ => {}
+    }
+}
+
+pub(super) fn sftp_input_key(
+    v: &mut SftpView,
+    k: KeyEvent,
+    jobs: &mut Vec<Job>,
+    flash: &mut Option<(String, bool)>,
+) {
+    let side = v.active;
+    let Some(input) = v.input.as_mut() else {
+        return;
+    };
+    let field = match input {
+        SftpInput::Mkdir(i)
+        | SftpInput::Filter(i)
+        | SftpInput::Rename { input: i, .. }
+        | SftpInput::Chmod { input: i, .. } => Some(i),
+        _ => None,
+    };
+    if let Some(field) = field {
+        match k.code {
+            KeyCode::Esc => {
+                if matches!(input, SftpInput::Filter(_)) {
+                    v.panels[side].filter.clear();
+                }
+                v.input = None;
+            }
+            KeyCode::Enter => {
+                let p = &v.panels[side];
+                match v.input.take() {
+                    Some(SftpInput::Mkdir(i)) => {
+                        let name = i.text().trim().to_string();
+                        if !name.is_empty() && !name.contains('/') {
+                            jobs.push(Job::Op {
+                                side,
+                                fs: p.fs.clone(),
+                                op: Op::Mkdir(files::join(&p.cwd, &name)),
+                                select: Some(name),
+                            });
+                        }
+                    }
+                    Some(SftpInput::Chmod { items, input }) => match parse_mode(input.text()) {
+                        Some(mode) => {
+                            let fs = p.fs.clone();
+                            v.panels[side].marked.clear();
+                            jobs.push(Job::Op {
+                                side,
+                                fs,
+                                op: Op::Chmod(items, mode),
+                                select: None,
+                            });
+                        }
+                        None => {
+                            *flash = Some((
+                                "Mode tidak valid: pakai 3–4 digit oktal, mis. 644 atau 0755"
+                                    .into(),
+                                true,
+                            ));
+                            v.input = Some(SftpInput::Chmod { items, input });
+                        }
+                    },
+                    Some(SftpInput::Rename { from, input }) => {
+                        let to = input.text().trim().to_string();
+                        if !to.is_empty() && to != from && !to.contains('/') {
+                            let op =
+                                Op::Rename(files::join(&p.cwd, &from), files::join(&p.cwd, &to));
+                            jobs.push(Job::Op {
+                                side,
+                                fs: p.fs.clone(),
+                                op,
+                                select: Some(to),
+                            });
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {
+                field.handle_key(&k);
+                if let SftpInput::Filter(i) = input {
+                    let f = i.text().to_string();
+                    let p = &mut v.panels[side];
+                    p.filter = f;
+                    p.selected = 0;
+                }
+            }
+        }
+        return;
+    }
+    // Konfirmasi y/n (timpa: t/y/Enter, l = lanjutkan).
+    let yes = matches!(k.code, KeyCode::Char('y') | KeyCode::Enter);
+    let overwrite = yes || matches!(k.code, KeyCode::Char('t'));
+    let resume = matches!(k.code, KeyCode::Char('l'));
+    match v.input.take() {
+        Some(SftpInput::EditConflict(job)) if matches!(k.code, KeyCode::Char('t')) => {
+            jobs.push(Job::PushEdit { job, force: true });
+        }
+        Some(SftpInput::EditConflict(job)) => {
+            let path = job.keep_copy();
+            *flash = Some((
+                format!("Tidak disimpan ke server · salinan di {path}"),
+                false,
+            ));
+        }
+        Some(SftpInput::ConfirmDelete(items)) if yes => {
+            let p = &v.panels[side];
+            jobs.push(Job::Op {
+                side,
+                fs: p.fs.clone(),
+                op: Op::Delete(items),
+                select: None,
+            });
+        }
+        Some(SftpInput::ConfirmOverwrite { items, .. }) if resume => {
+            start_copy(v, items, CopyMode::Resume, jobs)
+        }
+        Some(SftpInput::ConfirmOverwrite { items, .. }) if overwrite => {
+            start_copy(v, items, CopyMode::Overwrite, jobs)
+        }
+        _ => {}
+    }
+}
