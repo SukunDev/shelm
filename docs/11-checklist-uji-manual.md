@@ -36,6 +36,8 @@
 - [ ] Jump host / ProxyJump ke server di jaringan privat
 - [ ] Split `^a |` dan `^a -`, pindah pane, zoom, tutup pane
 - [ ] Broadcast `^a b` ke beberapa server
+- [ ] Drag mouse di shell: teks masuk clipboard. Klik 2× kata, klik 3× baris
+- [ ] Di vim `mouse=a` atau htop: `Shift+drag` tetap bisa copy
 - [ ] Copy mode `^a [`, lalu `y`: teks masuk ke clipboard komputer
 - [ ] Copy dari vim atau tmux di server (OSC 52) masuk ke clipboard komputer
 - [ ] Klik mouse untuk memindah fokus pane

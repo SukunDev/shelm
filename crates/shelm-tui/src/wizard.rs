@@ -536,7 +536,7 @@ impl App {
         else {
             return;
         };
-        self.clipboard_out.push(crate::copy::osc52(&public));
+        self.copy_to_clipboard(&public);
         self.flash(
             "Public key disalin. Tempel ke ~/.ssh/authorized_keys di server",
             false,

@@ -10,6 +10,7 @@ mod keychain;
 mod layout;
 mod manage;
 mod prefix;
+mod select;
 mod session;
 mod sftp_ui;
 mod snip_ui;

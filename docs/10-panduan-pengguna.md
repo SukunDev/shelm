@@ -66,6 +66,14 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `^a ?` | bantuan |
 | `^a q` | keluar |
 
+### Copy teks
+- **Drag mouse** untuk memilih teks. Teks langsung disalin saat tombol dilepas.
+- **Klik 2×** memilih satu kata (path, IP, dan `user@host` utuh). **Klik 3×** memilih satu baris.
+- Bila aplikasi di server memakai mouse (vim `mouse=a`, htop, tmux), tahan **Shift** saat drag.
+- Tanpa mouse: `^a [`, lalu `v` dan `y`.
+- Clipboard diisi lewat OSC 52, plus `wl-copy` / `xclip` / `xsel` bila terpasang.
+- Tempel dengan tombol paste terminalmu (mis. `Ctrl+Shift+V`).
+
 Pane yang sesinya berakhir menampilkan pilihan: `r` sambung ulang, `x` tutup, `Esc` ke daftar host.
 
 ## Login & keamanan

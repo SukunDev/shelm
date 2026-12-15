@@ -36,12 +36,61 @@ pub fn base64(data: &[u8]) -> String {
     out
 }
 
+/// Tulis ke clipboard desktop lewat program yang tersedia. Dilewati bila
+/// shelm berjalan di dalam SSH (clipboard-nya milik mesin lain) atau
+/// `SHELM_NO_LOCAL_CLIPBOARD` di-set.
+fn local_clipboard(text: &str) {
+    use std::env::var_os;
+    if var_os("SSH_CONNECTION").is_some() || var_os("SHELM_NO_LOCAL_CLIPBOARD").is_some() {
+        return;
+    }
+    let mut cmds: Vec<(&str, &[&str])> = Vec::new();
+    if var_os("WAYLAND_DISPLAY").is_some() {
+        cmds.push(("wl-copy", &[]));
+    }
+    if var_os("DISPLAY").is_some() {
+        cmds.push(("xclip", &["-selection", "clipboard"]));
+        cmds.push(("xsel", &["--clipboard", "--input"]));
+    }
+    if cmds.is_empty() {
+        return;
+    }
+    let text = text.to_string();
+    std::thread::spawn(move || {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        for (cmd, args) in cmds {
+            let Ok(mut child) = Command::new(cmd)
+                .args(args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            else {
+                continue;
+            };
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            let _ = child.wait();
+            return;
+        }
+    });
+}
+
 /// Escape sequence OSC 52 untuk menyalin `text` ke clipboard host terminal.
 pub fn osc52(text: &str) -> String {
     format!("\x1b]52;c;{}\x07", base64(text.as_bytes()))
 }
 
 impl App {
+    /// Salin ke clipboard: OSC 52 ke host terminal, plus `wl-copy`/`xclip`/`xsel`
+    /// bila shelm berjalan di desktop lokal (untuk terminal tanpa OSC 52).
+    pub(crate) fn copy_to_clipboard(&mut self, text: &str) {
+        self.clipboard_out.push(osc52(text));
+        local_clipboard(text);
+    }
+
     pub(crate) fn enter_copy_mode(&mut self) {
         let Some(tab) = self.active_tab() else { return };
         let Some(pane) = tab.focused() else { return };
@@ -118,7 +167,7 @@ impl App {
                 self.copy = None;
                 backend.scroll(0);
                 let n = text.chars().count();
-                self.clipboard_out.push(osc52(&text));
+                self.copy_to_clipboard(&text);
                 self.flash(format!("{n} karakter disalin"), false);
                 return;
             }

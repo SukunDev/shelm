@@ -7,7 +7,6 @@ use shelm_core::{KeyRef, KeysFile, expand_tilde};
 use shelm_ssh::keys::{self, ImportError, KeyMaterial};
 
 use crate::app::{App, Modal};
-use crate::copy::osc52;
 use crate::form::{Form, FormAction, FormKind, FormMode};
 use crate::manage::{Item, Manager};
 use crate::textinput::LineInput;
@@ -147,7 +146,7 @@ impl App {
             KeyCode::Char('c') | KeyCode::Enter => {
                 if let Some(id) = sel {
                     let public = self.keys.keys[&id].public.clone();
-                    self.clipboard_out.push(osc52(&public));
+                    self.copy_to_clipboard(&public);
                     self.flash(
                         "Public key disalin. Tempel ke ~/.ssh/authorized_keys di server",
                         false,

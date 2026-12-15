@@ -17,7 +17,7 @@ use shelm_term::input::{self, MouseAction};
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until};
 
-use crate::copy::{CopyState, osc52};
+use crate::copy::CopyState;
 use crate::form::{Form, FormAction, FormMode};
 use crate::fwd_ui::{FwdPanel, FwdRuntime};
 use crate::hostlist::{HostList, Source, build_entries};
@@ -102,6 +102,9 @@ pub struct App {
     pub(crate) flash: Option<Flash>,
     /// Copy mode aktif (pane, kursor, seleksi).
     pub(crate) copy: Option<CopyState>,
+    /// Seleksi mouse di pane terminal.
+    pub(crate) mouse_sel: Option<crate::select::MouseSel>,
+    pub(crate) last_click: Option<crate::select::LastClick>,
     /// Escape sequence OSC 52 yang menunggu ditulis ke host terminal.
     pub(crate) clipboard_out: Vec<String>,
     pub(crate) vault: Vault,
@@ -153,6 +156,8 @@ impl App {
             prefix: Prefix::default(),
             flash: None,
             copy: None,
+            mouse_sel: None,
+            last_click: None,
             clipboard_out: Vec::new(),
             vault,
             pending_saves: HashMap::new(),
@@ -270,7 +275,7 @@ impl App {
                         TermEvent::Title(t) => p.title = Some(t),
                         TermEvent::ResetTitle => p.title = None,
                         TermEvent::Bell => {}
-                        TermEvent::Clipboard(text) => self.clipboard_out.push(osc52(&text)),
+                        TermEvent::Clipboard(text) => self.copy_to_clipboard(&text),
                     }
                     self.schedule();
                 }
@@ -332,15 +337,25 @@ impl App {
                     }
                 } else {
                     // Event mouse ke pane di bawah kursor; klik memindah fokus.
-                    let hit = self.visible_rects().into_iter().find(|(_, r)| {
-                        m.column >= r.x
-                            && m.column < r.right()
-                            && m.row >= r.y
-                            && m.row < r.bottom()
+                    let rects = self.visible_rects();
+                    // Drag seleksi tetap milik pane asalnya walau kursor keluar.
+                    let dragging = self
+                        .mouse_sel
+                        .as_ref()
+                        .filter(|s| s.dragging)
+                        .and_then(|s| rects.iter().find(|(id, _)| *id == s.pane).copied());
+                    let hit = dragging.or_else(|| {
+                        rects.into_iter().find(|(_, r)| {
+                            m.column >= r.x
+                                && m.column < r.right()
+                                && m.row >= r.y
+                                && m.row < r.bottom()
+                        })
                     });
                     let Some((id, r)) = hit else { return };
                     if matches!(m.kind, MouseEventKind::Down(MouseButton::Left)) {
                         self.focus_pane(id);
+                        self.mouse_sel = None;
                     }
                     let is_sftp = self
                         .active_tab()
@@ -352,6 +367,10 @@ impl App {
                             MouseEventKind::ScrollDown => self.sftp_scroll(id, 3),
                             _ => {}
                         }
+                        self.schedule();
+                        return;
+                    }
+                    if self.copy.is_none() && self.mouse_select(&m, id, r) {
                         self.schedule();
                         return;
                     }
@@ -443,6 +462,8 @@ impl App {
     }
 
     fn on_key(&mut self, k: KeyEvent) {
+        // Ketikan apa pun menghapus sorotan seleksi mouse.
+        self.mouse_sel = None;
         if !self.prompts.is_empty() {
             self.prompt_key(k);
         } else if self.modal.is_some() {

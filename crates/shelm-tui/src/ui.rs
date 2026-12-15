@@ -588,8 +588,13 @@ impl App {
             PaneState::Live { session, .. } => {
                 let cursor = session.backend.render(r, f.buffer_mut());
                 let in_copy = self.copy.as_ref().is_some_and(|c| c.pane == pane.id);
+                let offset = session.backend.display_offset() as i32;
+                if let Some(sel) = self.mouse_sel.as_ref().filter(|s| s.pane == pane.id) {
+                    let (a, b) = sel.range();
+                    highlight(f, offset, r, a, b);
+                }
                 if in_copy {
-                    self.draw_copy_overlay(f, session.backend.display_offset() as i32, r);
+                    self.draw_copy_overlay(f, offset, r);
                 } else if let Some(pos) = cursor.pos
                     && show_cursor
                 {
@@ -646,29 +651,15 @@ impl App {
     /// Sorot seleksi dan kursor copy mode di atas pane.
     fn draw_copy_overlay(&self, f: &mut Frame, offset: i32, r: Rect) {
         let Some(copy) = &self.copy else { return };
-        let buf = f.buffer_mut();
         let to_screen = |(line, col): (i32, u16)| -> Option<(u16, u16)> {
             let row = line + offset;
             (row >= 0 && (row as u16) < r.height && col < r.width)
                 .then(|| (r.x + col, r.y + row as u16))
         };
         if let Some((a, b)) = self.copy_selection() {
-            for line in a.0..=b.0 {
-                let c0 = if line == a.0 { a.1 } else { 0 };
-                let c1 = if line == b.0 {
-                    b.1
-                } else {
-                    r.width.saturating_sub(1)
-                };
-                for col in c0..=c1 {
-                    if let Some(pos) = to_screen((line, col))
-                        && let Some(cell) = buf.cell_mut(pos)
-                    {
-                        cell.set_style(Style::new().fg(Color::Black).bg(Color::Cyan));
-                    }
-                }
-            }
+            highlight(f, offset, r, a, b);
         }
+        let buf = f.buffer_mut();
         if let Some(pos) = to_screen(copy.cursor)
             && let Some(cell) = buf.cell_mut(pos)
         {
@@ -725,6 +716,8 @@ impl App {
                     ("^a h j k l", "pindah pane (atau panah)"),
                     ("^a z", "zoom pane"),
                     ("^a b", "broadcast ke semua pane"),
+                    ("drag mouse", "pilih & salin (klik 2× kata, 3× baris)"),
+                    ("Shift+drag", "salin saat aplikasi memakai mouse"),
                     ("^a [", "copy mode (v pilih, y salin)"),
                     ("^a s", "SFTP di samping, tanpa login ulang"),
                     ("^a f", "port forwarding"),
@@ -2502,4 +2495,26 @@ fn wrap_text(text: &str, width: usize, _indent: usize) -> Vec<String> {
         out.push(line);
     }
     out
+}
+
+/// Sorot rentang grid `a..=b` (koordinat line/col backend) di dalam pane `r`.
+fn highlight(f: &mut Frame, offset: i32, r: Rect, a: (i32, u16), b: (i32, u16)) {
+    let buf = f.buffer_mut();
+    for line in a.0..=b.0 {
+        let row = line + offset;
+        if row < 0 || row >= r.height as i32 {
+            continue;
+        }
+        let c0 = if line == a.0 { a.1 } else { 0 };
+        let c1 = if line == b.0 {
+            b.1
+        } else {
+            r.width.saturating_sub(1)
+        };
+        for col in c0..=c1.min(r.width.saturating_sub(1)) {
+            if let Some(cell) = buf.cell_mut((r.x + col, r.y + row as u16)) {
+                cell.set_style(Style::new().fg(Color::Black).bg(Color::Cyan));
+            }
+        }
+    }
 }
