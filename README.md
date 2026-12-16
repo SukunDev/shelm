@@ -42,7 +42,24 @@ shelm adalah aplikasi TUI berbasis Rust untuk mengelola VPS. Host manager, termi
 
 ## Instalasi
 
-Kebutuhan: Linux (untuk saat ini), Rust 1.99+, `cmake`, dan compiler C.
+Unduh paket dari [halaman Releases](https://github.com/SukunDev/shelm/releases/latest) (Linux x86_64):
+
+```bash
+# Arch Linux / CachyOS
+sudo pacman -U shelm-*-x86_64.pkg.tar.zst
+
+# Debian / Ubuntu
+sudo apt install ./shelm_*_amd64.deb
+
+# Fedora / openSUSE
+sudo dnf install ./shelm-*.x86_64.rpm
+```
+
+Distro lain: ekstrak `shelm-*-x86_64-linux-musl.tar.gz` dan salin `shelm` ke `PATH`. Binary-nya static, jadi bisa dipakai di distro apa pun. Detail ada di [Rilis paket](docs/21-rilis-paket.md).
+
+### Dari source
+
+Kebutuhan: Rust 1.99+, `cmake`, dan compiler C.
 
 ```bash
 git clone git@github.com:SukunDev/shelm.git

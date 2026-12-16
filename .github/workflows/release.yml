@@ -1,0 +1,152 @@
+name: Release
+
+# Jalan saat tag versi di-push, misalnya: git tag v0.1.0 && git push origin v0.1.0
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag yang sudah ada untuk di-build ulang (misal v0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  TARGET: x86_64-unknown-linux-musl
+
+jobs:
+  build:
+    name: Build dan paketkan (x86_64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Tentukan versi
+        id: ver
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          CARGO_VERSION=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)".*/\1/')
+          if [ "$VERSION" != "$CARGO_VERSION" ]; then
+            echo "::error::Tag $TAG tidak cocok dengan versi Cargo.toml ($CARGO_VERSION)"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Pasang dependensi build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools cmake
+
+      - name: Siapkan toolchain Rust
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ env.TARGET }}
+
+      - name: Test
+        run: cargo test --locked --workspace
+
+      - name: Build binary static (musl)
+        run: cargo build --release --locked --target "$TARGET"
+
+      - name: Cek binary
+        run: |
+          BIN="target/$TARGET/release/shelm"
+          file "$BIN"
+          "$BIN" --version
+
+      - name: Paketkan tar.gz
+        id: tar
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          NAME="shelm-$V-x86_64-linux-musl"
+          mkdir -p "dist/$NAME"
+          cp "target/$TARGET/release/shelm" README.md LICENSE "dist/$NAME/"
+          tar -C dist -czf "dist/$NAME.tar.gz" "$NAME"
+          rm -rf "dist/$NAME"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Pasang nfpm
+        run: |
+          echo 'deb [trusted=yes] https://repo.goreleaser.com/apt/ /' | sudo tee /etc/apt/sources.list.d/goreleaser.list
+          sudo apt-get update
+          sudo apt-get install -y nfpm
+
+      - name: Paketkan .deb, .rpm, dan Arch (.pkg.tar.zst)
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          mkdir -p target/pkg
+          cp "target/$TARGET/release/shelm" target/pkg/shelm
+          nfpm package --config packaging/nfpm.yaml --packager deb       --target dist/
+          nfpm package --config packaging/nfpm.yaml --packager rpm       --target dist/
+          nfpm package --config packaging/nfpm.yaml --packager archlinux --target dist/
+
+      - name: Isi PKGBUILD shelm-bin dan shelm
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          SUM=$(sha256sum "dist/${{ steps.tar.outputs.name }}.tar.gz" | cut -d' ' -f1)
+          sed -e "s/^pkgver=.*/pkgver=$V/" -e "s/^sha256sums=.*/sha256sums=('$SUM')/" \
+            packaging/arch/shelm-bin/PKGBUILD > dist/PKGBUILD-shelm-bin
+          # Repo privat tidak bisa diunduh tanpa token; biarkan SKIP bila gagal.
+          if curl -fsSL -o src.tar.gz "https://github.com/${{ github.repository }}/archive/refs/tags/${{ steps.ver.outputs.tag }}.tar.gz"; then
+            SRC_SUM=$(sha256sum src.tar.gz | cut -d' ' -f1)
+          else
+            SRC_SUM=SKIP
+          fi
+          sed -e "s/^pkgver=.*/pkgver=$V/" -e "s/^sha256sums=.*/sha256sums=('$SRC_SUM')/" \
+            packaging/arch/shelm/PKGBUILD > dist/PKGBUILD-shelm
+
+      - name: Checksum
+        run: |
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shelm-${{ steps.ver.outputs.version }}
+          path: dist/*
+
+  arch-check:
+    name: Uji pasang di Arch Linux
+    needs: build
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: pacman -U lalu jalankan
+        run: |
+          pacman -Syu --noconfirm
+          pacman -U --noconfirm dist/*.pkg.tar.zst
+          pacman -Qi shelm
+          shelm --version
+
+  release:
+    name: Terbitkan GitHub Release
+    needs: [build, arch-check]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: shelm ${{ inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: dist/*

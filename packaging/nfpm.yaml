@@ -1,0 +1,45 @@
+# Konfigurasi nfpm: satu definisi untuk paket .deb, .rpm, dan Arch (.pkg.tar.zst).
+# Dipakai oleh .github/workflows/release.yml. Variabel diisi dari environment:
+#   VERSION  versi tanpa awalan "v", misalnya 0.1.0
+# Binary yang sudah di-build harus disalin dulu ke target/pkg/shelm
+# (nfpm tidak mengekspansi variabel di path contents).
+name: shelm
+arch: amd64
+platform: linux
+version: ${VERSION}
+release: 1
+section: net
+priority: optional
+maintainer: SukunDev <sukundev32@gmail.com>
+description: |
+  SSH workspace for the terminal.
+  TUI app to manage VPS hosts: host manager, multi-tab terminal with split
+  panes, SFTP, port forwarding, snippets, and an encrypted vault.
+vendor: SukunDev
+homepage: https://github.com/SukunDev/shelm
+license: MIT
+
+contents:
+  - src: ./target/pkg/shelm
+    dst: /usr/bin/shelm
+    file_info:
+      mode: 0755
+  - src: ./README.md
+    dst: /usr/share/doc/shelm/README.md
+    file_info:
+      mode: 0644
+  - src: ./LICENSE
+    dst: /usr/share/licenses/shelm/LICENSE
+    file_info:
+      mode: 0644
+
+# Clipboard lokal bersifat opsional (OSC 52 tetap jalan tanpa ini).
+suggests:
+  - wl-clipboard
+  - xclip
+
+rpm:
+  group: Applications/Internet
+
+archlinux:
+  packager: SukunDev <sukundev32@gmail.com>

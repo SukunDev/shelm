@@ -1,0 +1,45 @@
+# Maintainer: SukunDev <sukundev32 at gmail dot com>
+#
+# Build dari source tag rilis. Cocok untuk Arch/CachyOS yang ingin binary
+# dikompilasi dengan flag makepkg sendiri.
+pkgname=shelm
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="SSH workspace for the terminal: host manager, multi-tab terminal, SFTP, port forwarding"
+arch=('x86_64' 'aarch64')
+url="https://github.com/SukunDev/shelm"
+license=('MIT')
+depends=('glibc' 'gcc-libs')
+makedepends=('cargo' 'cmake')
+optdepends=('wl-clipboard: copy to the local clipboard on Wayland'
+            'xclip: copy to the local clipboard on X11')
+# aws-lc-sys (C) tidak bisa di-link oleh lld bila dikompilasi dengan -flto GCC.
+options=('!lto')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo test --frozen --workspace
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 target/release/shelm "$pkgdir/usr/bin/shelm"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

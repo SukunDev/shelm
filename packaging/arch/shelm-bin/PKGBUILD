@@ -1,0 +1,26 @@
+# Maintainer: SukunDev <sukundev32 at gmail dot com>
+#
+# Memasang binary rilis resmi (static musl) dari GitHub Releases.
+# Workflow rilis mengisi pkgver dan sha256sums lalu melampirkan file ini
+# ke rilis sebagai "PKGBUILD-shelm-bin".
+pkgname=shelm-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="SSH workspace for the terminal: host manager, multi-tab terminal, SFTP, port forwarding"
+arch=('x86_64')
+url="https://github.com/SukunDev/shelm"
+license=('MIT')
+provides=('shelm')
+conflicts=('shelm')
+optdepends=('wl-clipboard: copy to the local clipboard on Wayland'
+            'xclip: copy to the local clipboard on X11')
+options=('!strip' '!debug')
+source=("$url/releases/download/v$pkgver/shelm-$pkgver-x86_64-linux-musl.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  cd "shelm-$pkgver-x86_64-linux-musl"
+  install -Dm755 shelm "$pkgdir/usr/bin/shelm"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

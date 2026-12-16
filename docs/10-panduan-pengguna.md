@@ -3,6 +3,8 @@
 **shelm** adalah SSH workspace untuk terminal: host manager, terminal multi-tab dan split, SFTP, port forwarding, dan snippet dalam satu aplikasi TUI.
 
 ## Instalasi
+Paket siap pasang (Arch/CachyOS, Debian/Ubuntu, Fedora, tar.gz) ada di GitHub Releases; lihat [Rilis paket](21-rilis-paket.md). Build dari source:
+
 ```bash
 git clone git@github.com:SukunDev/shelm.git
 cd shelm
