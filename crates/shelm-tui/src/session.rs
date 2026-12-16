@@ -40,6 +40,8 @@ pub enum AppEvent {
     ConnUp(String, std::sync::Weak<Connection>),
     /// Hasil pengambilan specs VPS.
     Specs(String, Box<shelm_core::HostSpecs>),
+    /// Hasil derivasi dua kunci untuk ganti master password.
+    VaultRekey(Result<crate::vault_pw::RekeyKeys, String>),
     /// Hasil derivasi kunci vault (dijalankan di thread terpisah).
     VaultKey(
         crate::vault_ui::KdfPurpose,

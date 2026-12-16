@@ -30,6 +30,7 @@
 - [ ] Prompt fingerprint muncul sekali, lalu tidak lagi
 - [ ] Login dengan password, lalu simpan ke vault, lalu connect ulang tanpa ditanya password
 - [ ] Vault: `L` mengunci, connect ulang meminta master password
+- [ ] Vault: `P` ganti master password. Password lama yang salah ditolak; setelah berhasil, password lama tidak bisa membuka vault dan host tetap connect tanpa prompt
 - [ ] Keychain: buat key ed25519 (`g`), salin public key (`c`), pasang ke `authorized_keys` VPS, lalu login dengan key itu
 - [ ] Keychain: impor key ber-passphrase (`i`), lalu login tanpa ditanya passphrase lagi
 - [ ] Komentar di `hosts.toml` tetap ada setelah mengedit dari aplikasi

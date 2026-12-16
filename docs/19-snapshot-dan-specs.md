@@ -1,6 +1,6 @@
 # Rancangan: snapshot sesi (M11), specs VPS (M12), ganti master password (M13)
 
-> Tanggal: 2026-12-16 · Status: **M12 selesai** · M13 dan M11 sedang dikerjakan (urutan M12 → M13 → M11)
+> Tanggal: 2026-12-16 · Status: **M12 & M13 selesai** · M11 sedang dikerjakan (urutan M12 → M13 → M11)
 
 Keputusan user:
 
@@ -178,24 +178,38 @@ Semua diambil dari sumber standar, dengan nilai kosong bila tidak tersedia:
 5. Kedua derivasi Argon2 berjalan di luar thread UI, seperti `start_kdf` sekarang. Dialog menampilkan `Memproses…` selama derivasi berjalan.
 6. Password lama dan baru disimpan dalam `Zeroizing` dan dihapus dari memori setelah selesai.
 
-### Implementasi (rencana)
+### Implementasi M13
 - `shelm-core::vault`:
-  - `Vault::verify_key(&KdfInput, &VaultKey) -> bool`
-  - `Vault::rekey(new_kdf: KdfInput, new_key: VaultKey) -> Result<()>`: enkripsi ulang lalu tulis atomik
-- `shelm-tui::vault_ui`:
-  - `KdfPurpose::ChangeOld` lalu `ChangeNew`, sebagai alur dua tahap
-  - modal `VaultModal` mode "ganti"
+  - `decrypt_file` (dipisah dari `unlock_with_key`)
+  - `rekey(old, new_kdf, new)`:
+    - memverifikasi password lama terhadap **file**
+    - mengenkripsi ulang semua entri dengan salt baru
+    - mengembalikan state lama bila gagal menulis
+    - **menghapus `vault.shelm.bak`**, karena backup itu masih bisa dibuka dengan password lama
+- `shelm-tui::vault_pw`:
+  - `PasswordModal` dengan 3 field dan validasi berikut, dicek sebelum Argon2:
+    - password lama wajib diisi
+    - password baru minimal 8 karakter
+    - ulangan harus sama
+    - password baru harus berbeda dari yang lama
+  - Dua derivasi Argon2 berjalan dalam satu `spawn_blocking`, lalu hasilnya dikirim lewat `AppEvent::VaultRekey`.
+- `P` di daftar host. Ada juga branch paste untuk dialog ini dan baris bantuan di `?`.
 
-### Pengujian
+### Hasil uji M13
 - Unit:
-  - rekey: semua entri terbaca dengan password baru dan tidak terbuka dengan password lama
-  - salt berubah
-  - password lama salah ditolak
-  - file tetap utuh bila tulis gagal
-- E2E:
-  - `P` dengan password lama salah: pesan muncul, dan vault tidak berubah
-  - `P` dengan benar, `L` mengunci, lalu buka dengan password baru berhasil dan password lama ditolak
-  - host yang password-nya disimpan tetap connect tanpa prompt setelah ganti
+  - rekey ditolak bila password lama salah, dan file tidak berubah
+  - berhasil dari keadaan terkunci maupun terbuka
+  - entri dan index tetap utuh, dan salt berubah
+  - `.bak` terhapus
+  - setelah rekey, password lama ditolak
+  - aturan validasi dialog
+- **E2E 12/12:**
+  - `P` tanpa vault: muncul pesan
+  - password lama salah: ditolak
+  - ulangan berbeda: ditolak
+  - berhasil, dan `.bak` hilang
+  - setelah `L`, password lama ditolak dan password baru membuka vault
+  - connect ulang tanpa prompt password (password diambil dari vault yang sudah di-rekey)
 
 ---
 

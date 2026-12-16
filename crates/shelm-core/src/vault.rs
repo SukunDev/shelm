@@ -69,7 +69,7 @@ impl KdfInput {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum UnlockError {
     WrongPassword,
     Other(String),
@@ -217,8 +217,12 @@ impl Vault {
         })
     }
 
-    /// Buka vault dengan kunci yang sudah diturunkan.
-    pub fn unlock_with_key(&mut self, key: VaultKey) -> std::result::Result<(), UnlockError> {
+    /// Dekripsi file vault di disk dengan `key` (tanpa mengubah state).
+    #[allow(clippy::type_complexity)]
+    fn decrypt_file(
+        &self,
+        key: &VaultKey,
+    ) -> std::result::Result<(Parsed, BTreeMap<String, Zeroizing<String>>), UnlockError> {
         let bytes = std::fs::read(&self.path).map_err(|e| UnlockError::Other(e.to_string()))?;
         let p = parse_header(&bytes).map_err(|e| UnlockError::Other(e.to_string()))?;
         let cipher = XChaCha20Poly1305::new_from_slice(key.as_ref())
@@ -242,9 +246,45 @@ impl Vault {
             .into_iter()
             .map(|(k, v)| (k, Zeroizing::new(v)))
             .collect();
+        Ok((p, secrets))
+    }
+
+    /// Buka vault dengan kunci yang sudah diturunkan.
+    pub fn unlock_with_key(&mut self, key: VaultKey) -> std::result::Result<(), UnlockError> {
+        let (p, secrets) = self.decrypt_file(&key)?;
         self.kdf = Some(p.kdf);
         self.index = p.index;
         self.unlocked = Some(Unlocked { key, secrets });
+        self.last_used = Instant::now();
+        Ok(())
+    }
+
+    /// Ganti master password. `old` diverifikasi terhadap **file** (bukan
+    /// state di memori), jadi password lama selalu wajib walau vault terbuka.
+    /// Semua entri dienkripsi ulang dengan salt baru; setelah berhasil vault
+    /// terbuka dengan kunci baru dan backup lama (`.bak`, masih bisa dibuka
+    /// password lama) dihapus. Bila gagal menulis, state lama dipulihkan.
+    pub fn rekey(
+        &mut self,
+        old: VaultKey,
+        new_kdf: KdfInput,
+        new: VaultKey,
+    ) -> std::result::Result<(), UnlockError> {
+        if !self.exists() {
+            return Err(UnlockError::Other("vault belum dibuat".into()));
+        }
+        let (p, secrets) = self.decrypt_file(&old)?;
+        drop(old);
+        let prev_kdf = self.kdf.replace(new_kdf);
+        let prev_index = std::mem::replace(&mut self.index, p.index);
+        let prev_unlocked = self.unlocked.replace(Unlocked { key: new, secrets });
+        if let Err(e) = self.write() {
+            self.kdf = prev_kdf;
+            self.index = prev_index;
+            self.unlocked = prev_unlocked;
+            return Err(UnlockError::Other(format!("{e:#}")));
+        }
+        let _ = std::fs::remove_file(self.path.with_extension("shelm.bak"));
         self.last_used = Instant::now();
         Ok(())
     }
@@ -359,6 +399,52 @@ mod tests {
         let key = v.kdf_input().unwrap().derive(master).unwrap();
         let r = v.unlock_with_key(key);
         (v, r)
+    }
+
+    #[test]
+    fn rekey_requires_old_password_and_replaces_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.shelm");
+        let mut v = new_vault(dir.path(), "lama-12345");
+        v.set("host/web/password", "p@ss").unwrap();
+        v.set("key/deploy", "PEM").unwrap();
+        assert!(path.with_extension("shelm.bak").exists());
+        let old_salt = v.kdf_input().unwrap().salt;
+        let before = std::fs::read(&path).unwrap();
+
+        // Password lama salah: ditolak, file tidak berubah, vault tetap terbuka.
+        let wrong = v.kdf_input().unwrap().derive("salah-12345").unwrap();
+        let new_kdf = Vault::new_kdf_input(FAST).unwrap();
+        let new_key = new_kdf.derive("baru-67890").unwrap();
+        assert_eq!(
+            v.rekey(wrong, new_kdf.clone(), new_key.clone()),
+            Err(UnlockError::WrongPassword)
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert!(v.is_unlocked());
+
+        // Benar, dari keadaan terkunci.
+        v.lock();
+        let old = v.kdf_input().unwrap().derive("lama-12345").unwrap();
+        v.rekey(old, new_kdf, new_key).unwrap();
+        assert!(v.is_unlocked());
+        assert_eq!(v.get("key/deploy").as_deref(), Some("PEM"));
+        assert_ne!(v.kdf_input().unwrap().salt, old_salt);
+        assert!(!path.with_extension("shelm.bak").exists());
+
+        let (_, r) = unlock(&path, "lama-12345");
+        assert_eq!(r, Err(UnlockError::WrongPassword));
+        let (mut v2, r) = unlock(&path, "baru-67890");
+        r.unwrap();
+        assert_eq!(v2.get("host/web/password").as_deref(), Some("p@ss"));
+        assert!(v2.contains("key/deploy") && v2.len() == 2);
+
+        // Dari keadaan terbuka juga bisa.
+        let old = v2.kdf_input().unwrap().derive("baru-67890").unwrap();
+        let kdf3 = Vault::new_kdf_input(FAST).unwrap();
+        let key3 = kdf3.derive("ketiga-000").unwrap();
+        v2.rekey(old, kdf3, key3).unwrap();
+        unlock(&path, "ketiga-000").1.unwrap();
     }
 
     #[test]

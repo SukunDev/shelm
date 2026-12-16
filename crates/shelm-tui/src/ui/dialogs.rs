@@ -231,6 +231,69 @@ pub(super) fn draw_vault_modal(f: &mut Frame, m: &VaultModal, area: Rect) {
     }
 }
 
+pub(super) fn draw_password_modal(f: &mut Frame, m: &crate::vault_pw::PasswordModal, area: Rect) {
+    let w = 64.min(area.width);
+    let field_w = w.saturating_sub(10) as usize;
+    let mut lines = vec![
+        Line::raw("Masukkan password lama untuk konfirmasi."),
+        Line::raw(""),
+    ];
+    let mut cursor = None;
+    for (i, label) in ["Password lama", "Password baru", "Ulangi password baru"]
+        .into_iter()
+        .enumerate()
+    {
+        let style = if m.focus == i {
+            Style::new().fg(ACCENT).bold()
+        } else {
+            DIM
+        };
+        lines.push(Line::from(Span::styled(label, style)));
+        let (line, col) = input_line(&m.fields[i], field_w, m.focus == i);
+        if m.focus == i {
+            cursor = Some((lines.len(), col));
+        }
+        lines.push(line);
+    }
+    if let Some(e) = &m.error {
+        lines.push(Line::from(Span::styled(
+            format!("✖ {e}"),
+            Style::new().fg(Color::Red),
+        )));
+    }
+    lines.push(Line::raw(""));
+    lines.push(if m.busy {
+        Line::from(Span::styled("Memproses…", Style::new().fg(Color::Yellow)))
+    } else {
+        Line::from(vec![
+            key("Enter"),
+            Span::raw(" lanjut   "),
+            key("Esc"),
+            Span::raw(" batal   "),
+            key("Tab"),
+            Span::raw(" pindah"),
+        ])
+    });
+    let (r, block) = dialog(
+        f,
+        area,
+        w,
+        lines.len() as u16 + 2,
+        " Ganti master password ",
+        ACCENT,
+    );
+    let inner = block.inner(r);
+    f.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .block(block),
+        r,
+    );
+    if let (Some((row, col)), false) = (cursor, m.busy) {
+        f.set_cursor_position((inner.x + col, inner.y + row as u16));
+    }
+}
+
 /// Form generik: label │ nilai, dengan placeholder dan kursor.
 pub(super) fn draw_form(f: &mut Frame, form: &Form, area: Rect, show_cursor: bool) {
     let h = form.labels.len() as u16 + 6;

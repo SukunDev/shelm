@@ -21,6 +21,7 @@ mod tabs;
 pub mod termmode;
 mod textinput;
 mod ui;
+mod vault_pw;
 mod vault_ui;
 mod wizard;
 

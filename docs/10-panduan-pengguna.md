@@ -43,6 +43,7 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `I` | impor dari `~/.ssh/config` (host, ProxyJump, key → keychain) |
 | `i` `m` | kelola identitas / grup / **keychain** (`m`, lalu `Tab`) |
 | `L` | kunci / buka / buat vault |
+| `P` | ganti master password vault (password lama wajib) |
 | `j k g G ↑ ↓` | navigasi |
 | `1-9` `Tab` | buka tab sesi |
 | `?` | bantuan |
@@ -97,6 +98,7 @@ Bila **koneksi SSH putus**, pane tidak langsung berakhir. Muncul hitungan mundur
   - Master password diminta satu kali, hanya saat dibutuhkan.
   - Vault terkunci otomatis setelah 15 menit tidak dipakai.
   - **Master password tidak bisa dipulihkan bila lupa.**
+  - Ganti master password dengan `P` di daftar host. Password lama selalu diminta, dan backup vault lama ikut dihapus.
 - **Jump host:** isi field "Jump host" di host atau grup, atau pakai `ProxyJump` di ssh config.
 
 ## SFTP

@@ -66,6 +66,7 @@ pub enum Modal {
     },
     Help,
     Vault(VaultModal),
+    VaultPassword(crate::vault_pw::PasswordModal),
     Forwards(FwdPanel),
     Snippets(SnipPanel),
     Import(ImportDialog),
@@ -373,6 +374,10 @@ impl App {
                 self.on_specs(host, *specs);
                 self.schedule();
             }
+            AppEvent::VaultRekey(result) => {
+                self.on_vault_rekey(result);
+                self.schedule();
+            }
             AppEvent::VaultKey(purpose, result) => {
                 self.on_vault_key(purpose, result);
                 self.schedule();
@@ -517,6 +522,9 @@ impl App {
                 None if p.filtering => insert(&mut p.filter),
                 None => {}
             }
+        } else if let Some(Modal::VaultPassword(m)) = &mut self.modal {
+            let focus = m.focus;
+            insert(&mut m.fields[focus]);
         } else if let Some(Modal::Vault(m)) = &mut self.modal {
             let field = if m.focus == 0 {
                 &mut m.master
@@ -600,6 +608,7 @@ impl App {
             },
             Some(Modal::Help) => self.modal = None,
             Some(Modal::Vault(_)) => self.vault_modal_key(k),
+            Some(Modal::VaultPassword(_)) => self.password_modal_key(k),
             Some(Modal::Manager(_)) => self.manager_key(k),
             Some(Modal::Forwards(_)) => self.forwards_key(k),
             Some(Modal::Snippets(_)) => self.snippets_key(k),
@@ -674,6 +683,7 @@ impl App {
             KeyCode::Char(c @ '1'..='9') => self.goto_tab(c as usize - '0' as usize),
             KeyCode::Char('?') => self.modal = Some(Modal::Help),
             KeyCode::Char('L') => self.toggle_vault(),
+            KeyCode::Char('P') => self.open_password_modal(),
             KeyCode::Char('q') => self.request_quit(),
             KeyCode::Esc if !self.list.query().is_empty() => {
                 self.search.clear();

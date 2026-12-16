@@ -246,6 +246,7 @@ impl App {
                 f.render_widget(Paragraph::new(text).centered().block(block), r);
             }
             Modal::Vault(m) => draw_vault_modal(f, m, area),
+            Modal::VaultPassword(m) => dialogs::draw_password_modal(f, m, area),
             Modal::Forwards(p) => self.draw_forwards(f, p, area),
             Modal::Snippets(p) => self.draw_snippets(f, p, area),
             Modal::Import(d) => self.draw_import(f, d, area),
@@ -261,6 +262,7 @@ impl App {
                     ("I", "impor ~/.ssh/config"),
                     ("i / m", "kelola identitas / grup / keychain"),
                     ("L", "kunci / buka vault"),
+                    ("P", "ganti master password"),
                     ("j k ↑ ↓ g G", "navigasi"),
                     ("1-9 / Tab", "buka tab sesi"),
                     ("", ""),
