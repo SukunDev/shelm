@@ -22,6 +22,13 @@
 - [ ] `Ctrl+Backspace` menghapus satu kata di shell server dan di kolom isian shelm
 - [ ] Output deras (`cat` file besar / `yes | head -1000000`) tidak membuat UI macet, dan `Ctrl+C` cepat
 
+## Layar host (M14)
+- [ ] Grid kartu enak dilihat di ukuran terminalmu (lebar dan sempit). Warna kartu terpilih jelas
+- [ ] `h j k l` / panah terasa wajar saat pindah antar-kartu dan antar-grup
+- [ ] `[` `]` filter grup/tag, dan `o` urut terakhir dipakai
+- [ ] Klik kartu memilih, klik 2× connect
+- [ ] Kartu menampilkan OS dan "N lalu" setelah connect
+
 ## Host manager & keamanan (M1)
 - [ ] Wizard host baru (`n`): penjelasan tiap langkah mudah dipahami, dan "Buat key baru" + `p` + `c` langsung bisa login
 - [ ] Setelah connect, panel Detail menampilkan bagian **Server** (OS, CPU, RAM, Disk) yang cocok dengan VPS, dan tetap tampil setelah shelm dibuka ulang

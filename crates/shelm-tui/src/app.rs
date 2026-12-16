@@ -88,6 +88,12 @@ pub struct App {
     /// Cache specs VPS per host.
     pub(crate) specs: shelm_core::SpecsFile,
     pub(crate) specs_inflight: std::collections::HashSet<String>,
+    /// Kapan terakhir connect ke tiap host.
+    pub(crate) recent: shelm_core::RecentFile,
+    /// Geometri grid kartu hasil gambar terakhir (navigasi & mouse).
+    pub(crate) host_grid: std::cell::RefCell<crate::host_grid::HostGridGeom>,
+    /// Klik kartu terakhir (waktu, indeks) untuk klik ganda.
+    host_click: Option<(Instant, usize)>,
     /// Dump layar terakhir per pane (dipakai saat alt screen aktif).
     pub(crate) screen_cache: HashMap<PaneId, String>,
     /// Hash isi snapshot terakhir yang ditulis (`Some(0)` = file dihapus).
@@ -158,6 +164,7 @@ impl App {
         let forwards = ForwardsFile::load(&paths.forwards_file())?;
         let snippets = SnippetsFile::load(&paths.snippets_file())?;
         let specs = shelm_core::SpecsFile::load(&paths.specs_file());
+        let recent = shelm_core::RecentFile::load(&paths.recent_file());
         let keys = KeysFile::load(&paths.keys_file())?;
         let (tx, rx) = mpsc::channel(256);
         let (prompt_tx, prompt_rx) = mpsc::channel(16);
@@ -170,6 +177,9 @@ impl App {
             snippets,
             specs,
             specs_inflight: Default::default(),
+            recent,
+            host_grid: Default::default(),
+            host_click: None,
             screen_cache: HashMap::new(),
             snapshot_hash: None,
             quit_discard: false,
@@ -213,7 +223,10 @@ impl App {
     }
 
     pub(crate) fn reload_entries(&mut self, keep: Option<Source>) {
-        let entries = build_entries(&self.file, &self.ids);
+        let mut entries = build_entries(&self.file, &self.ids);
+        for e in &mut entries {
+            e.last_used = self.recent.hosts.get(e.source.id()).copied();
+        }
         self.list.set_entries(entries, keep);
     }
 
@@ -444,10 +457,8 @@ impl App {
                     return;
                 }
                 if self.view == View::Hosts {
-                    match m.kind {
-                        MouseEventKind::ScrollUp => self.list.move_by(-1),
-                        MouseEventKind::ScrollDown => self.list.move_by(1),
-                        _ => return,
+                    if !self.host_mouse(&m) {
+                        return;
                     }
                 } else {
                     if self.separator_mouse(&m) {
@@ -699,11 +710,17 @@ impl App {
                 return;
             }
         };
+        use crate::host_grid::Nav;
         match k.code {
-            KeyCode::Char('j') | KeyCode::Down => self.list.move_by(1),
-            KeyCode::Char('k') | KeyCode::Up => self.list.move_by(-1),
-            KeyCode::PageDown => self.list.move_by(10),
-            KeyCode::PageUp => self.list.move_by(-10),
+            KeyCode::Char('j') | KeyCode::Down => self.grid_nav(Nav::Down, 1),
+            KeyCode::Char('k') | KeyCode::Up => self.grid_nav(Nav::Up, 1),
+            KeyCode::Char('h') | KeyCode::Left => self.grid_nav(Nav::Left, 1),
+            KeyCode::Char('l') | KeyCode::Right => self.grid_nav(Nav::Right, 1),
+            KeyCode::PageDown => self.grid_nav(Nav::Down, self.grid_page()),
+            KeyCode::PageUp => self.grid_nav(Nav::Up, self.grid_page()),
+            KeyCode::Char(']') => self.list.cycle_filter(1),
+            KeyCode::Char('[') => self.list.cycle_filter(-1),
+            KeyCode::Char('o') => self.list.toggle_sort(),
             KeyCode::Char('g') | KeyCode::Home => self.list.select_first(),
             KeyCode::Char('G') | KeyCode::End => self.list.select_last(),
             KeyCode::Char('/') => self.searching = true,
@@ -985,5 +1002,59 @@ impl App {
             }
             Err(e) => self.flash(format!("Gagal menyimpan: {e:#}"), true),
         }
+    }
+
+    /// Navigasi grid kartu, `times` langkah.
+    fn grid_nav(&mut self, dir: crate::host_grid::Nav, times: usize) {
+        let lens: Vec<usize> = self.list.sections().iter().map(|(_, v)| v.len()).collect();
+        let cols = self.host_grid.borrow().cols.max(1);
+        let mut sel = self.list.selected_index();
+        for _ in 0..times {
+            sel = crate::host_grid::navigate(&lens, cols, sel, dir);
+        }
+        self.list.select_index(sel);
+    }
+
+    /// Baris kartu per layar (PgUp/PgDn).
+    fn grid_page(&self) -> usize {
+        (self.host_grid.borrow().viewport / crate::host_grid::CARD_H).max(1) as usize
+    }
+
+    /// Mouse di layar host: klik kartu memilih, klik ganda connect, klik chip
+    /// mengganti filter, roda menggeser baris. `true` bila perlu gambar ulang.
+    fn host_mouse(&mut self, m: &crossterm::event::MouseEvent) -> bool {
+        use crate::host_grid::Nav;
+        match m.kind {
+            MouseEventKind::ScrollUp => self.grid_nav(Nav::Up, 1),
+            MouseEventKind::ScrollDown => self.grid_nav(Nav::Down, 1),
+            MouseEventKind::Down(MouseButton::Left) => {
+                let (card, chip) = {
+                    let g = self.host_grid.borrow();
+                    (g.card_at(m.column, m.row), g.chip_at(m.column, m.row))
+                };
+                if let Some(i) = chip {
+                    if let Some(c) = self.list.chips().get(i) {
+                        let f = c.filter.clone();
+                        self.list.set_filter(f);
+                    }
+                } else if let Some(i) = card {
+                    let now = Instant::now();
+                    let double = self.host_click.is_some_and(|(t, j)| {
+                        j == i && now.duration_since(t) < std::time::Duration::from_millis(400)
+                    });
+                    self.list.select_index(i);
+                    if double {
+                        self.host_click = None;
+                        self.connect_selected();
+                    } else {
+                        self.host_click = Some((now, i));
+                    }
+                } else {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 }

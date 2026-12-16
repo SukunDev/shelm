@@ -59,6 +59,11 @@ impl Paths {
         self.state_dir.join("specs.json")
     }
 
+    /// Waktu connect terakhir per host.
+    pub fn recent_file(&self) -> PathBuf {
+        self.state_dir.join("recent.json")
+    }
+
     /// Snapshot sesi terakhir untuk dipulihkan saat shelm dibuka.
     pub fn session_file(&self) -> PathBuf {
         self.state_dir.join("session.json")

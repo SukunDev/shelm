@@ -21,6 +21,7 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `~/.local/share/shelm/vault.shelm` | **rahasia terenkripsi** (password, passphrase) |
 | `~/.local/share/shelm/known_hosts` | host key yang diterima lewat shelm |
 | `~/.local/state/shelm/specs.json` | cache specs VPS per host |
+| `~/.local/state/shelm/recent.json` | waktu terakhir connect per host |
 | `~/.local/state/shelm/session.json` | snapshot sesi terakhir (layout, isi layar, folder). **Tidak dienkripsi**, permission 0600 |
 | `~/.local/state/shelm/shelm.log` | log debug. Atur levelnya dengan `SHELM_LOG=debug shelm` |
 
@@ -31,21 +32,26 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
   - Private key disimpan di **keychain** (vault). Lihat [`12-isolasi-ssh.md`](12-isolasi-ssh.md).
 
 ## Daftar host
+Host tampil sebagai **kartu** per grup. Tiap kartu berisi status (`●` tersambung, `◐` menyambung, `○` belum ada sesi), nama, waktu terakhir connect, `user@host`, OS server, dan tag. Detail host terpilih ada di bawah grid.
+
 | Tombol | Aksi |
 |---|---|
-| `Enter` | connect di tab baru |
+| `Enter` / klik 2× | connect di tab baru |
 | `v` | connect sebagai split di tab terakhir |
+| `h j k l` / panah | pindah kartu |
+| `g` `G` / PgUp PgDn | kartu pertama / terakhir / satu layar |
+| `[` `]` | filter: Semua, tiap grup, tiap `#tag` (atau klik chip) |
+| `o` | urut per grup ↔ terakhir dipakai |
+| `/` | cari (nama, alamat, user, grup, tag) |
 | `s` | SFTP ke host terpilih |
 | `f` | port forwarding |
 | `x` | snippet |
-| `/` | cari (nama, alamat, user, grup, tag) |
 | `n` | **host baru lewat wizard 5 langkah** (lihat [`13-wizard-host.md`](13-wizard-host.md)) |
 | `e` `d` | edit (form lengkap) / hapus |
 | `I` | impor dari `~/.ssh/config` (host, ProxyJump, key → keychain) |
 | `i` `m` | kelola identitas / grup / **keychain** (`m`, lalu `Tab`) |
 | `L` | kunci / buka / buat vault |
 | `P` | ganti master password vault (password lama wajib) |
-| `j k g G ↑ ↓` | navigasi |
 | `1-9` `Tab` | buka tab sesi |
 | `?` | bantuan |
 | `q` | keluar |

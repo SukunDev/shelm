@@ -8,6 +8,7 @@ mod manager;
 mod pane;
 mod sftp;
 mod snippets;
+pub(crate) mod theme;
 mod wizard;
 
 use dialogs::{draw_form, draw_prompt, draw_vault_modal};
@@ -147,15 +148,14 @@ impl App {
                     ("Esc", "batal"),
                 ])),
                 View::Hosts => Line::from(hints(&[
-                    ("Enter", "connect"),
+                    ("⏎", "connect"),
                     ("s", "sftp"),
                     ("f", "forward"),
-                    ("x", "snippet"),
                     ("/", "cari"),
+                    ("[ ]", "filter"),
+                    ("o", "urut"),
                     ("n", "baru"),
                     ("e", "edit"),
-                    ("d", "hapus"),
-                    ("1-9", "tab"),
                     ("?", "bantuan"),
                     ("q", "keluar"),
                 ])),
@@ -263,7 +263,10 @@ impl App {
                     ("i / m", "kelola identitas / grup / keychain"),
                     ("L", "kunci / buka vault"),
                     ("P", "ganti master password"),
-                    ("j k ↑ ↓ g G", "navigasi"),
+                    ("h j k l / panah", "pindah kartu (g G awal/akhir)"),
+                    ("[ ]", "filter grup / tag"),
+                    ("o", "urut nama / terakhir dipakai"),
+                    ("klik 2×", "connect host"),
                     ("1-9 / Tab", "buka tab sesi"),
                     ("", ""),
                     ("Di dalam sesi (prefix Ctrl+a)", ""),
@@ -286,35 +289,57 @@ impl App {
                     ("^a ^a", "kirim Ctrl+a ke server"),
                     ("^a q", "keluar shelm"),
                 ];
-                let lines: Vec<Line> = rows
-                    .iter()
-                    .map(|(k, d)| {
-                        if d.is_empty() {
-                            Line::from(Span::styled(*k, Style::new().fg(Color::Yellow).bold()))
-                        } else {
-                            Line::from(vec![
-                                Span::raw("  "),
-                                Span::styled(format!("{k:<16}"), Style::new().fg(ACCENT)),
-                                Span::raw(*d),
-                            ])
-                        }
-                    })
-                    .collect();
-                let r = centered(area, 60, rows.len() as u16 + 4);
-                f.render_widget(Clear, r);
+                let to_line = |(k, d): &(&str, &str)| -> Line<'static> {
+                    if d.is_empty() {
+                        Line::from(Span::styled(k.to_string(), theme::title()))
+                    } else {
+                        Line::from(vec![
+                            Span::raw("  "),
+                            Span::styled(format!("{k:<16}"), Style::new().fg(ACCENT)),
+                            Span::raw(d.to_string()),
+                        ])
+                    }
+                };
+                // Dua kolom (daftar host | di dalam sesi) bila layar cukup lebar.
+                let split = rows.iter().position(|(k, d)| k.is_empty() && d.is_empty());
                 let block = Block::bordered()
                     .border_type(BorderType::Rounded)
                     .border_style(Style::new().fg(ACCENT))
                     .title(" Bantuan ")
                     .title_bottom(Line::from(" tekan tombol apa saja ").centered());
-                f.render_widget(Paragraph::new(lines).block(block), r);
+                match split {
+                    Some(i) if area.width >= 124 => {
+                        let (a, b) = (&rows[..i], &rows[i + 1..]);
+                        let h = a.len().max(b.len()) as u16 + 2;
+                        let r = centered(area, 122, h);
+                        f.render_widget(Clear, r);
+                        let inner = block.inner(r);
+                        f.render_widget(block, r);
+                        let [left, right] =
+                            Layout::horizontal([Constraint::Length(60), Constraint::Min(0)])
+                                .areas(inner);
+                        f.render_widget(
+                            Paragraph::new(a.iter().map(to_line).collect::<Vec<_>>()),
+                            left,
+                        );
+                        f.render_widget(
+                            Paragraph::new(b.iter().map(to_line).collect::<Vec<_>>()),
+                            right,
+                        );
+                    }
+                    _ => {
+                        let lines: Vec<Line> = rows.iter().map(to_line).collect();
+                        let r = centered(area, 60, rows.len() as u16 + 2);
+                        f.render_widget(Clear, r);
+                        f.render_widget(Paragraph::new(lines).block(block), r);
+                    }
+                }
             }
         }
     }
 }
 
-const ACCENT: Color = Color::Cyan;
-const DIM: Style = Style::new().fg(Color::DarkGray);
+use theme::{ACCENT, DIM};
 
 fn centered(area: Rect, w: u16, h: u16) -> Rect {
     let w = w.min(area.width);

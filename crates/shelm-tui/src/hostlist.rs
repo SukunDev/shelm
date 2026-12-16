@@ -29,6 +29,8 @@ pub struct Entry {
     pub warning: Option<String>,
     /// Konfigurasi tidak valid (mis. jump host tidak ada); connect ditolak.
     pub error: Option<String>,
+    /// Terakhir connect (detik sejak UNIX epoch).
+    pub last_used: Option<u64>,
 }
 
 impl Entry {
@@ -45,19 +47,39 @@ impl Entry {
     }
 }
 
-pub enum Row {
-    Header {
-        label: String,
-        count: usize,
-    },
-    /// Indeks ke `visible`.
-    Host(usize),
+/// Penyaring daftar host (chip di atas grid).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Filter {
+    #[default]
+    All,
+    Group(String),
+    Tag(String),
 }
+
+/// Urutan kartu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SortMode {
+    /// Per grup, lalu nama.
+    #[default]
+    Name,
+    /// Terakhir dipakai lebih dulu, tanpa pengelompokan.
+    Recent,
+}
+
+pub struct Chip {
+    pub label: String,
+    pub count: usize,
+    pub filter: Filter,
+}
+
+pub const RECENT_LABEL: &str = "Terakhir dipakai";
 
 #[derive(Default)]
 pub struct HostList {
     pub entries: Vec<Entry>,
     query: String,
+    filter: Filter,
+    sort: SortMode,
     /// Indeks ke `entries`, urutan tampil.
     visible: Vec<usize>,
     /// Indeks ke `visible`.
@@ -123,6 +145,7 @@ pub fn build_entries(file: &HostsFile, ids: &IdentitiesFile) -> Vec<Entry> {
                 target,
                 warning: None,
                 error,
+                last_used: None,
             }
         })
         .collect();
@@ -172,12 +195,151 @@ impl HostList {
 
     fn refilter(&mut self) {
         let q = self.query.to_lowercase();
-        self.visible = (0..self.entries.len())
-            .filter(|&i| q.trim().is_empty() || fuzzy_match(&q, &self.entries[i].haystack()))
+        let filter = self.filter.clone();
+        let entries = &self.entries;
+        self.visible = (0..entries.len())
+            .filter(|&i| q.trim().is_empty() || fuzzy_match(&q, &entries[i].haystack()))
+            .filter(|&i| match &filter {
+                Filter::All => true,
+                Filter::Group(g) => &entries[i].group_label == g,
+                Filter::Tag(t) => entries[i].host.tags.iter().any(|x| x == t),
+            })
             .collect();
+        if self.sort == SortMode::Recent {
+            // Stabil: yang belum pernah dipakai tetap urut grup/nama di akhir.
+            self.visible
+                .sort_by_key(|&i| std::cmp::Reverse(entries[i].last_used.unwrap_or(0)));
+        }
         self.selected = self.selected.min(self.visible.len().saturating_sub(1));
     }
 
+    /// Terapkan ulang query/filter/urutan dengan tetap memilih host yang sama.
+    fn refilter_keep(&mut self) {
+        let keep = self.selected_entry().map(|e| e.source.clone());
+        self.refilter();
+        if let Some(src) = keep {
+            self.select_source(&src);
+        }
+    }
+
+    pub fn filter(&self) -> &Filter {
+        &self.filter
+    }
+
+    pub fn sort(&self) -> SortMode {
+        self.sort
+    }
+
+    pub fn set_filter(&mut self, f: Filter) {
+        if self.filter != f {
+            self.filter = f;
+            self.refilter_keep();
+        }
+    }
+
+    /// Chip filter: Semua, tiap grup (urutan tampil), lalu tiap tag.
+    pub fn chips(&self) -> Vec<Chip> {
+        let mut chips = vec![Chip {
+            label: "Semua".into(),
+            count: self.entries.len(),
+            filter: Filter::All,
+        }];
+        for e in &self.entries {
+            if !chips
+                .iter()
+                .any(|c| c.filter == Filter::Group(e.group_label.clone()))
+            {
+                let count = self
+                    .entries
+                    .iter()
+                    .filter(|x| x.group_label == e.group_label)
+                    .count();
+                chips.push(Chip {
+                    label: e.group_label.clone(),
+                    count,
+                    filter: Filter::Group(e.group_label.clone()),
+                });
+            }
+        }
+        let mut tags: Vec<&String> = self.entries.iter().flat_map(|e| &e.host.tags).collect();
+        tags.sort();
+        tags.dedup();
+        for t in tags {
+            let count = self
+                .entries
+                .iter()
+                .filter(|e| e.host.tags.contains(t))
+                .count();
+            chips.push(Chip {
+                label: format!("#{t}"),
+                count,
+                filter: Filter::Tag(t.clone()),
+            });
+        }
+        chips
+    }
+
+    /// Pindah ke chip berikut/sebelumnya (berputar).
+    pub fn cycle_filter(&mut self, delta: i32) {
+        let chips = self.chips();
+        let cur = chips
+            .iter()
+            .position(|c| c.filter == self.filter)
+            .unwrap_or(0) as i32;
+        let n = chips.len() as i32;
+        let next = (cur + delta).rem_euclid(n) as usize;
+        self.set_filter(chips[next].filter.clone());
+    }
+
+    pub fn toggle_sort(&mut self) {
+        self.sort = match self.sort {
+            SortMode::Name => SortMode::Recent,
+            SortMode::Recent => SortMode::Name,
+        };
+        self.refilter_keep();
+    }
+
+    /// Catat waktu connect terakhir sebuah host.
+    pub fn set_last_used(&mut self, id: &str, at: u64) {
+        let mut changed = false;
+        for e in &mut self.entries {
+            if e.source.id() == id {
+                e.last_used = Some(at);
+                changed = true;
+            }
+        }
+        if changed && self.sort == SortMode::Recent {
+            self.refilter_keep();
+        }
+    }
+
+    /// Seksi grid: (judul, indeks `visible`). Mode nama = per grup.
+    pub fn sections(&self) -> Vec<(String, Vec<usize>)> {
+        if self.sort == SortMode::Recent {
+            return if self.visible.is_empty() {
+                Vec::new()
+            } else {
+                vec![(RECENT_LABEL.to_string(), (0..self.visible.len()).collect())]
+            };
+        }
+        let mut out: Vec<(String, Vec<usize>)> = Vec::new();
+        for i in 0..self.visible.len() {
+            let label = &self.entry_at(i).group_label;
+            match out.last_mut() {
+                Some((l, v)) if l == label => v.push(i),
+                _ => out.push((label.clone(), vec![i])),
+            }
+        }
+        out
+    }
+
+    pub fn select_index(&mut self, i: usize) {
+        if i < self.visible.len() {
+            self.selected = i;
+        }
+    }
+
+    #[cfg(test)]
     pub fn visible_len(&self) -> usize {
         self.visible.len()
     }
@@ -220,25 +382,6 @@ impl HostList {
     pub fn select_last(&mut self) {
         self.selected = self.visible.len().saturating_sub(1);
     }
-
-    /// Baris tampilan: header grup + host.
-    pub fn rows(&self) -> Vec<Row> {
-        let mut rows = Vec::new();
-        let mut i = 0;
-        while i < self.visible.len() {
-            let label = &self.entry_at(i).group_label;
-            let count = (i..self.visible.len())
-                .take_while(|&j| &self.entry_at(j).group_label == label)
-                .count();
-            rows.push(Row::Header {
-                label: label.clone(),
-                count,
-            });
-            rows.extend((i..i + count).map(Row::Host));
-            i += count;
-        }
-        rows
-    }
 }
 
 #[cfg(test)]
@@ -267,22 +410,65 @@ address = "192.168.1.9"
         .unwrap()
     }
 
+    fn names(l: &HostList) -> Vec<String> {
+        l.sections()
+            .iter()
+            .flat_map(|(label, idx)| {
+                std::iter::once(format!("[{label} {}]", idx.len()))
+                    .chain(idx.iter().map(|&i| l.entry_at(i).host.name.clone()))
+            })
+            .collect()
+    }
+
     #[test]
     fn grouping_and_order() {
         let mut l = HostList::default();
         l.set_entries(build_entries(&file(), &IdentitiesFile::default()), None);
-        let labels: Vec<String> = l
-            .rows()
-            .iter()
-            .map(|r| match r {
-                Row::Header { label, count } => format!("[{label} {count}]"),
-                Row::Host(i) => l.entry_at(*i).host.name.clone(),
-            })
-            .collect();
         assert_eq!(
-            labels,
+            names(&l),
             ["[Production 2]", "DB", "Web", "[Tanpa grup 1]", "Lab"]
         );
+    }
+
+    #[test]
+    fn chips_filter_and_cycle() {
+        let mut l = HostList::default();
+        l.set_entries(build_entries(&file(), &IdentitiesFile::default()), None);
+        let chips: Vec<String> = l
+            .chips()
+            .iter()
+            .map(|c| format!("{} {}", c.label, c.count))
+            .collect();
+        assert_eq!(
+            chips,
+            ["Semua 3", "Production 2", "Tanpa grup 1", "#nginx 1"]
+        );
+        l.move_by(1); // Web
+        l.cycle_filter(1);
+        assert_eq!(l.filter(), &Filter::Group("Production".into()));
+        assert_eq!(names(&l), ["[Production 2]", "DB", "Web"]);
+        assert_eq!(l.selected_entry().unwrap().host.name, "Web");
+        l.cycle_filter(2);
+        assert_eq!(names(&l), ["[Production 1]", "Web"]);
+        l.cycle_filter(1);
+        assert_eq!(l.filter(), &Filter::All);
+        l.cycle_filter(-1);
+        assert_eq!(l.filter(), &Filter::Tag("nginx".into()));
+    }
+
+    #[test]
+    fn recent_sort() {
+        let mut l = HostList::default();
+        l.set_entries(build_entries(&file(), &IdentitiesFile::default()), None);
+        l.set_last_used("lab", 100);
+        l.set_last_used("web", 200);
+        l.toggle_sort();
+        assert_eq!(l.sort(), SortMode::Recent);
+        assert_eq!(names(&l), ["[Terakhir dipakai 3]", "Web", "Lab", "DB"]);
+        l.set_last_used("db", 300);
+        assert_eq!(names(&l)[1], "DB");
+        l.toggle_sort();
+        assert_eq!(names(&l)[0], "[Production 2]");
     }
 
     #[test]
