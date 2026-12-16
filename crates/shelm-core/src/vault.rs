@@ -328,39 +328,11 @@ impl Vault {
             )
             .map_err(|_| anyhow!("enkripsi gagal"))?;
 
-        if let Some(dir) = self.path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
         if self.path.exists() {
             let _ = std::fs::copy(&self.path, self.path.with_extension("shelm.bak"));
         }
-        let tmp = self.path.with_extension("shelm.tmp");
-        {
-            use std::io::Write;
-            let mut f = open_private(&tmp)?;
-            f.write_all(&header)?;
-            f.write_all(&ct)?;
-            f.sync_all()?;
-        }
-        std::fs::rename(&tmp, &self.path)?;
-        Ok(())
+        crate::persist::write_private_atomic(&self.path, &[&header, &ct])
     }
-}
-
-#[cfg(unix)]
-fn open_private(path: &Path) -> std::io::Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)
-}
-
-#[cfg(not(unix))]
-fn open_private(path: &Path) -> std::io::Result<std::fs::File> {
-    std::fs::File::create(path)
 }
 
 #[cfg(test)]

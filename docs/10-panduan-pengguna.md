@@ -20,6 +20,7 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `~/.config/shelm/keys.toml` | keychain: nama, fingerprint, public key (tanpa private key) |
 | `~/.local/share/shelm/vault.shelm` | **rahasia terenkripsi** (password, passphrase) |
 | `~/.local/share/shelm/known_hosts` | host key yang diterima lewat shelm |
+| `~/.local/state/shelm/specs.json` | cache specs VPS per host |
 | `~/.local/state/shelm/shelm.log` | log debug. Atur levelnya dengan `SHELM_LOG=debug shelm` |
 
 - Semua file TOML boleh diedit manual. Komentarmu tetap utuh walau ada perubahan dari aplikasi.
@@ -46,6 +47,9 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `1-9` `Tab` | buka tab sesi |
 | `?` | bantuan |
 | `q` | keluar |
+
+### Specs server
+Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, disk, uptime, load, dan IP. Hasilnya tampil di panel **Detail** sebagai bagian **Server**, termasuk saat offline, dengan keterangan kapan terakhir diambil. Datanya diperbarui paling sering sekali per 10 menit per host.
 
 ## Di dalam sesi: prefix `Ctrl+a`
 | Tombol | Aksi |

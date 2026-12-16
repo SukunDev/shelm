@@ -54,6 +54,16 @@ impl Paths {
         self.data_dir.join("vault.shelm")
     }
 
+    /// Cache specs VPS per host (state, bukan config).
+    pub fn specs_file(&self) -> PathBuf {
+        self.state_dir.join("specs.json")
+    }
+
+    /// Snapshot sesi terakhir untuk dipulihkan saat shelm dibuka.
+    pub fn session_file(&self) -> PathBuf {
+        self.state_dir.join("session.json")
+    }
+
     pub fn log_dir(&self) -> PathBuf {
         self.state_dir.clone()
     }

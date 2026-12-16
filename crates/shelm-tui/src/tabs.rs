@@ -567,10 +567,16 @@ impl App {
         let size = self.pane_size(id);
         let kind = self.pane_kind(id);
         let leftover = self.leftover(id);
+        let host_id = self
+            .locate(id)
+            .map(|(ti, pi)| self.tabs[ti].panes[pi].source.id().to_string());
         tokio::spawn(async move {
             let ev = match shelm_ssh::connect(&target, known_hosts, prompter).await {
                 Ok(conn) => {
                     let conn = Arc::new(conn);
+                    if let Some(h) = host_id {
+                        let _ = tx.send(AppEvent::ConnUp(h, Arc::downgrade(&conn))).await;
+                    }
                     open_pane(id, kind, conn, &target, size, tx.clone(), leftover).await
                 }
                 Err(e) => AppEvent::ConnectFailed(id, format!("{e:#}")),

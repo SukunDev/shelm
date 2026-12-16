@@ -24,6 +24,7 @@
 
 ## Host manager & keamanan (M1)
 - [ ] Wizard host baru (`n`): penjelasan tiap langkah mudah dipahami, dan "Buat key baru" + `p` + `c` langsung bisa login
+- [ ] Setelah connect, panel Detail menampilkan bagian **Server** (OS, CPU, RAM, Disk) yang cocok dengan VPS, dan tetap tampil setelah shelm dibuka ulang
 - [ ] Edit dan hapus host
 - [ ] Grup dan identitas (`m`, `i`): host mewarisi user dan key
 - [ ] Prompt fingerprint muncul sekali, lalu tidak lagi

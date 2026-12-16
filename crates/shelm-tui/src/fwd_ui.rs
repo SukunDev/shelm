@@ -233,7 +233,13 @@ impl App {
                 let conn = match shared {
                     Some(c) => c,
                     None => {
-                        Arc::new(shelm_ssh::connect(&entry.target, known_hosts, prompter).await?)
+                        let c = Arc::new(
+                            shelm_ssh::connect(&entry.target, known_hosts, prompter).await?,
+                        );
+                        let up =
+                            AppEvent::ConnUp(entry.source.id().to_string(), Arc::downgrade(&c));
+                        let _ = tx.send(up).await;
+                        c
                     }
                 };
                 forward::start(conn, spec).await

@@ -243,6 +243,14 @@ impl App {
                 Span::styled(format!("{open} aktif"), Style::new().fg(Color::Green)),
             ]));
         }
+        if let Some(s) = self.specs.hosts.get(e.source.id()) {
+            lines.push(Line::raw(""));
+            lines.extend(crate::specs_ui::spec_lines(
+                s,
+                crate::specs_ui::now_secs(),
+                &|l: &str| Span::styled(format!("{l:>9}  "), DIM),
+            ));
+        }
         if let Some(err) = &e.error {
             lines.push(Line::raw(""));
             lines.push(Line::from(Span::styled(

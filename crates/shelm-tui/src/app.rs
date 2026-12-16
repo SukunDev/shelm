@@ -84,6 +84,9 @@ pub struct App {
     pub(crate) keys: KeysFile,
     pub(crate) forwards: ForwardsFile,
     pub(crate) snippets: SnippetsFile,
+    /// Cache specs VPS per host.
+    pub(crate) specs: shelm_core::SpecsFile,
+    pub(crate) specs_inflight: std::collections::HashSet<String>,
     /// Status forward yang sedang/pernah dijalankan (per id rule).
     pub(crate) fwd_rt: HashMap<String, FwdRuntime>,
     pub(crate) list: HostList,
@@ -145,6 +148,7 @@ impl App {
         let ids = IdentitiesFile::load(&paths.identities_file())?;
         let forwards = ForwardsFile::load(&paths.forwards_file())?;
         let snippets = SnippetsFile::load(&paths.snippets_file())?;
+        let specs = shelm_core::SpecsFile::load(&paths.specs_file());
         let keys = KeysFile::load(&paths.keys_file())?;
         let (tx, rx) = mpsc::channel(256);
         let (prompt_tx, prompt_rx) = mpsc::channel(16);
@@ -155,6 +159,8 @@ impl App {
             keys,
             forwards,
             snippets,
+            specs,
+            specs_inflight: Default::default(),
             fwd_rt: HashMap::new(),
             list: HostList::default(),
             searching: false,
@@ -360,6 +366,11 @@ impl App {
             }
             AppEvent::Forward(fid, res) => {
                 self.on_forward_result(fid, *res);
+                self.schedule();
+            }
+            AppEvent::ConnUp(host, conn) => self.on_conn_up(host, conn),
+            AppEvent::Specs(host, specs) => {
+                self.on_specs(host, *specs);
                 self.schedule();
             }
             AppEvent::VaultKey(purpose, result) => {
@@ -908,6 +919,7 @@ impl App {
                 if self.vault.is_unlocked() {
                     let _ = self.vault.remove(&secret);
                 }
+                self.forget_specs(id);
                 self.reload_entries(None);
                 self.flash(format!("Host \"{}\" dihapus", host.name), false);
             }

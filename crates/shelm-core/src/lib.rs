@@ -9,6 +9,7 @@ pub mod keys;
 pub mod paths;
 pub mod persist;
 pub mod snippets;
+pub mod specs;
 pub mod ssh_config;
 pub mod vault;
 
@@ -18,6 +19,7 @@ pub use identities::{IdentitiesFile, Identity};
 pub use keys::{KeyMeta, KeyRef, KeysFile};
 pub use paths::Paths;
 pub use snippets::{Snippet, SnippetsFile};
+pub use specs::{HostSpecs, SpecsFile};
 pub use vault::Vault;
 
 use std::path::PathBuf;

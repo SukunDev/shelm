@@ -36,6 +36,10 @@ pub enum AppEvent {
     Snippet(PaneId, crate::snip_ui::SnipEvent),
     /// Hasil memulai port forward (id rule).
     Forward(String, Box<crate::fwd_ui::FwdResult>),
+    /// Koneksi SSH baru ke host (id hosts.toml) berhasil dibuat.
+    ConnUp(String, std::sync::Weak<Connection>),
+    /// Hasil pengambilan specs VPS.
+    Specs(String, Box<shelm_core::HostSpecs>),
     /// Hasil derivasi kunci vault (dijalankan di thread terpisah).
     VaultKey(
         crate::vault_ui::KdfPurpose,

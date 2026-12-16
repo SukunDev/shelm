@@ -16,6 +16,7 @@ mod select;
 mod session;
 mod sftp_ui;
 mod snip_ui;
+mod specs_ui;
 mod tabs;
 pub mod termmode;
 mod textinput;
