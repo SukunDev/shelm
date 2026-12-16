@@ -21,6 +21,7 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `~/.local/share/shelm/vault.shelm` | **rahasia terenkripsi** (password, passphrase) |
 | `~/.local/share/shelm/known_hosts` | host key yang diterima lewat shelm |
 | `~/.local/state/shelm/specs.json` | cache specs VPS per host |
+| `~/.local/state/shelm/session.json` | snapshot sesi terakhir (layout, isi layar, folder). **Tidak dienkripsi**, permission 0600 |
 | `~/.local/state/shelm/shelm.log` | log debug. Atur levelnya dengan `SHELM_LOG=debug shelm` |
 
 - Semua file TOML boleh diedit manual. Komentarmu tetap utuh walau ada perubahan dari aplikasi.
@@ -85,6 +86,20 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 - **Ctrl+Backspace** menghapus satu kata, di shell server maupun di kolom isian shelm. **Alt+Backspace** dan `Ctrl+W` juga.
 - Di shell server, ini butuh terminal dengan protokol keyboard kitty (kitty, foot, WezTerm, Ghostty, Alacritty). Terminal lain mengirim Ctrl+Backspace sama dengan Ctrl+H; pakai `Ctrl+W` di sana.
 - Di kolom isian shelm, `Ctrl+←` / `Ctrl+→` lompat per kata.
+
+### Sesi dipulihkan saat dibuka lagi
+- Saat keluar (`^a q`), crash, terminal ditutup, atau koneksi putus, shelm menyimpan tab, split, isi layar, dan folder kerja tiap pane.
+- Saat dibuka lagi, sesi itu **langsung dipulihkan**:
+  - isi layar lama terlihat, dengan garis `── sesi dipulihkan ──`
+  - tiap pane login ulang (sekali per host) dan membuka shell di folder terakhir
+- Proses yang sedang berjalan (build, `htop`, `tail -f`) **tidak** berlanjut. Yang kembali adalah tampilan dan foldernya.
+- Pane yang diakhiri dengan `exit`, atau yang ditutup dengan `^a x` / `^a &`, tidak dipulihkan.
+- Dialog keluar `^a q`:
+  - `y`: keluar, dan sesi dipulihkan nanti
+  - `b`: keluar dan buang sesi
+  - `n`: batal
+- Folder kerja paling andal bila server meneruskan `LC_*` (bawaan sshd di Debian/Ubuntu) atau shell mengirim OSC 7 (misalnya fish). Bila tidak, shell dibuka di home.
+- **Catatan keamanan:** isi layar disimpan tanpa enkripsi di `session.json`, dengan permission 0600. Bila layar berisi data sensitif, keluar dengan `b`.
 
 Pane yang sesinya berakhir menampilkan pilihan: `r` sambung ulang, `x` tutup, `Esc` ke daftar host.
 

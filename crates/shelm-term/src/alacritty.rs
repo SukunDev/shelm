@@ -86,12 +86,15 @@ impl EventListener for Listener {
 struct Inner {
     term: Term<Listener>,
     parser: Processor,
+    /// Potongan OSC 7 yang belum lengkap dari `process` sebelumnya.
+    osc7: Vec<u8>,
 }
 
 /// Backend emulator berbasis `alacritty_terminal`.
 pub struct AlacrittyBackend {
     inner: FairMutex<Inner>,
     size: Arc<AtomicU32>,
+    event_tx: UnboundedSender<TermEvent>,
 }
 
 /// Channel keluaran backend: balasan yang harus dikirim ke remote, dan event untuk UI.
@@ -104,7 +107,7 @@ impl AlacrittyBackend {
         let size = Arc::new(AtomicU32::new(pack(cols, rows)));
         let listener = Listener {
             reply_tx,
-            event_tx,
+            event_tx: event_tx.clone(),
             size: size.clone(),
         };
         let dims = Size {
@@ -116,11 +119,127 @@ impl AlacrittyBackend {
             inner: FairMutex::new(Inner {
                 term,
                 parser: Processor::new(),
+                osc7: Vec::new(),
             }),
             size,
+            event_tx,
         };
         (backend, (reply_rx, event_rx))
     }
+}
+
+/// Parameter SGR (diawali `;`) untuk atribut sel; kosong = default.
+fn sgr_of(cell: &alacritty_terminal::term::cell::Cell) -> String {
+    use alacritty_terminal::term::cell::Flags;
+    use alacritty_terminal::vte::ansi::{Color as AColor, NamedColor};
+    let mut s = String::new();
+    let f = cell.flags;
+    for (flag, code) in [
+        (Flags::BOLD, "1"),
+        (Flags::DIM, "2"),
+        (Flags::ITALIC, "3"),
+        (Flags::INVERSE, "7"),
+        (Flags::HIDDEN, "8"),
+        (Flags::STRIKEOUT, "9"),
+    ] {
+        if f.contains(flag) {
+            s.push(';');
+            s.push_str(code);
+        }
+    }
+    if f.intersects(Flags::ALL_UNDERLINES) {
+        s.push_str(";4");
+    }
+    let color = |c: AColor, base: u8, s: &mut String| match c {
+        AColor::Spec(v) => s.push_str(&format!(";{};2;{};{};{}", base + 8, v.r, v.g, v.b)),
+        AColor::Indexed(i) => s.push_str(&format!(";{};5;{i}", base + 8)),
+        AColor::Named(n) => {
+            let idx = n as usize;
+            let idx = if idx < 16 {
+                Some(idx)
+            } else if idx >= NamedColor::DimBlack as usize
+                && n != NamedColor::BrightForeground
+                && n != NamedColor::DimForeground
+            {
+                Some(idx - NamedColor::DimBlack as usize)
+            } else {
+                None
+            };
+            match idx {
+                Some(i) if i < 8 => s.push_str(&format!(";{}", base as usize + i)),
+                Some(i) => s.push_str(&format!(";{}", base as usize + 60 + i - 8)),
+                None => {}
+            }
+        }
+    };
+    color(cell.fg, 30, &mut s);
+    color(cell.bg, 40, &mut s);
+    s
+}
+
+/// Cari `ESC ] 7 ; <uri> (BEL | ESC \\)` di aliran byte. Potongan yang belum
+/// lengkap disimpan di `carry` untuk panggilan berikutnya.
+fn scan_osc7(carry: &mut Vec<u8>, bytes: &[u8]) -> Vec<String> {
+    const START: &[u8] = b"\x1b]7;";
+    let mut buf = std::mem::take(carry);
+    buf.extend_from_slice(bytes);
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(off) = find(&buf[i..], START) {
+        let s = i + off + START.len();
+        let end = buf[s..]
+            .iter()
+            .enumerate()
+            .find(|&(k, &b)| b == 0x07 || (b == 0x1b && buf.get(s + k + 1) == Some(&b'\\')))
+            .map(|(k, _)| s + k);
+        match end {
+            Some(e) => {
+                if let Some(p) = osc7_path(&buf[s..e]) {
+                    out.push(p);
+                }
+                i = e + 1;
+            }
+            None => {
+                if buf.len() - (i + off) < 4096 {
+                    *carry = buf[i + off..].to_vec();
+                }
+                return out;
+            }
+        }
+    }
+    // Simpan ekor yang mungkin awal dari START.
+    let tail = buf.len().saturating_sub(START.len() - 1).max(i);
+    if buf[tail..].contains(&0x1b) {
+        *carry = buf[tail..].to_vec();
+    }
+    out
+}
+
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+/// `file://host/a%20b` → `/a b`.
+fn osc7_path(uri: &[u8]) -> Option<String> {
+    let uri = std::str::from_utf8(uri).ok()?;
+    let rest = uri.strip_prefix("file://")?;
+    let path = &rest[rest.find('/')?..];
+    let b = path.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut k = 0;
+    while k < b.len() {
+        if b[k] == b'%'
+            && k + 2 < b.len()
+            && let Ok(v) = u8::from_str_radix(std::str::from_utf8(&b[k + 1..k + 3]).ok()?, 16)
+        {
+            out.push(v);
+            k += 3;
+        } else {
+            out.push(b[k]);
+            k += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 fn pack(cols: u16, rows: u16) -> u32 {
@@ -131,6 +250,10 @@ impl TerminalBackend for AlacrittyBackend {
     fn process(&self, bytes: &[u8]) {
         let mut guard = self.inner.lock_unfair();
         let inner = &mut *guard;
+        // vte tidak meneruskan OSC 7; pindai sendiri sebelum diproses.
+        for path in scan_osc7(&mut inner.osc7, bytes) {
+            let _ = self.event_tx.send(TermEvent::Cwd(path));
+        }
         inner.parser.advance(&mut inner.term, bytes);
     }
 
@@ -231,6 +354,78 @@ impl TerminalBackend for AlacrittyBackend {
             }
         }
         out
+    }
+
+    fn dump_ansi(&self, max_lines: usize) -> Option<Vec<u8>> {
+        use alacritty_terminal::index::{Column, Line};
+        use alacritty_terminal::term::cell::Flags;
+        let g = self.inner.lock();
+        if g.term.mode().contains(TermMode::ALT_SCREEN) {
+            return None;
+        }
+        let grid = g.term.grid();
+        let top = -(grid.history_size() as i32);
+        let cols = grid.columns();
+        // Baris terakhir yang berisi sesuatu (atau baris kursor).
+        let blank = |line: i32| {
+            let row = &grid[Line(line)];
+            (0..cols).all(|c| {
+                let cell = &row[Column(c)];
+                (cell.c == ' ' || cell.c == '\0') && sgr_of(cell).is_empty()
+            })
+        };
+        let mut bottom = grid.screen_lines() as i32 - 1;
+        let cursor = grid.cursor.point.line.0;
+        while bottom > cursor && bottom > top && blank(bottom) {
+            bottom -= 1;
+        }
+        let first = top.max(bottom - max_lines as i32 + 1);
+        let mut out = Vec::new();
+        let mut cur_sgr = String::new();
+        for line in first..=bottom {
+            let row = &grid[Line(line)];
+            // Kolom terakhir yang perlu ditulis (spasi polos di ujung dibuang).
+            let end = (0..cols)
+                .rev()
+                .find(|&c| {
+                    let cell = &row[Column(c)];
+                    !((cell.c == ' ' || cell.c == '\0') && sgr_of(cell).is_empty())
+                })
+                .map(|c| c + 1)
+                .unwrap_or(0);
+            for c in 0..end {
+                let cell = &row[Column(c)];
+                if cell
+                    .flags
+                    .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+                {
+                    continue;
+                }
+                let sgr = sgr_of(cell);
+                if sgr != cur_sgr {
+                    out.extend_from_slice(format!("\x1b[0{sgr}m").as_bytes());
+                    cur_sgr = sgr;
+                }
+                let mut buf = [0u8; 4];
+                let ch = if cell.c == '\0' { ' ' } else { cell.c };
+                out.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
+                if let Some(extra) = cell.zerowidth() {
+                    for z in extra {
+                        out.extend_from_slice(z.encode_utf8(&mut buf).as_bytes());
+                    }
+                }
+            }
+            let wrapped = row[Column(cols - 1)].flags.contains(Flags::WRAPLINE);
+            if line != bottom && !(wrapped && end == cols) {
+                if !cur_sgr.is_empty() {
+                    out.extend_from_slice(b"\x1b[0m");
+                    cur_sgr.clear();
+                }
+                out.extend_from_slice(b"\r\n");
+            }
+        }
+        out.extend_from_slice(b"\x1b[0m");
+        Some(out)
     }
 
     fn flush_sync(&self) {
@@ -379,5 +574,59 @@ mod tests {
         b.resize(40, 12);
         b.process(b"\x1b[18t");
         assert_eq!(replies.try_recv().unwrap(), b"\x1b[8;12;40t");
+    }
+
+    #[test]
+    fn osc7_cwd_events_across_chunks() {
+        let (b, (_, mut events)) = backend(20, 4);
+        b.process(b"ok\x1b]7;file://web1/home/u/my%20dir\x07$ ");
+        assert_eq!(
+            events.try_recv().unwrap(),
+            TermEvent::Cwd("/home/u/my dir".into())
+        );
+        // Terpotong di tengah, dan diakhiri ST.
+        b.process(b"\x1b]7;file://h/");
+        assert!(events.try_recv().is_err());
+        b.process(b"tmp\x1b\\prompt");
+        assert_eq!(events.try_recv().unwrap(), TermEvent::Cwd("/tmp".into()));
+        // Awal sekuens terpotong sebelum `7;`.
+        b.process(b"x\x1b]");
+        b.process(b"7;file:///var/log\x07");
+        assert_eq!(
+            events.try_recv().unwrap(),
+            TermEvent::Cwd("/var/log".into())
+        );
+        // Judul (OSC 0) tetap diproses vte seperti biasa.
+        assert!(events.try_recv().is_err());
+    }
+
+    #[test]
+    fn dump_ansi_roundtrip_keeps_text_and_colors() {
+        let (a, _ch) = backend(20, 4);
+        a.process(b"plain\r\n\x1b[1;31mred bold\x1b[0m end\r\n\x1b[38;2;10;20;30mrgb\x1b[0m\r\nabcdefghijklmnopqrstuvwxyz\r\n$ ");
+        let dump = a.dump_ansi(2000).unwrap();
+        let (b, _ch2) = backend(20, 4);
+        b.process(&dump);
+        let range = |x: &AlacrittyBackend| x.text((-(x.history_len() as i32), 0), (3, 19));
+        assert_eq!(range(&a), range(&b));
+        let mut buf_a = Buffer::empty(Rect::new(0, 0, 20, 4));
+        let mut buf_b = Buffer::empty(Rect::new(0, 0, 20, 4));
+        a.render(buf_a.area, &mut buf_a);
+        b.render(buf_b.area, &mut buf_b);
+        assert_eq!(buf_a, buf_b);
+        // Alt screen: tidak di-dump.
+        a.process(b"\x1b[?1049h");
+        assert!(a.dump_ansi(2000).is_none());
+    }
+
+    #[test]
+    fn dump_ansi_limits_lines() {
+        let (a, _ch) = backend(10, 3);
+        for i in 0..50 {
+            a.process(format!("baris{i}\r\n").as_bytes());
+        }
+        let dump = String::from_utf8(a.dump_ansi(5).unwrap()).unwrap();
+        assert_eq!(dump.matches("\r\n").count(), 4);
+        assert!(dump.contains("baris49") && !dump.contains("baris44"));
     }
 }

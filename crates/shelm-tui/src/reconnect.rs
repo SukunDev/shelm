@@ -36,7 +36,7 @@ pub struct Lost {
     /// Waktu percobaan berikutnya; `None` = sedang menyambung.
     pub retry_at: Option<Instant>,
     pub resume: Resume,
-    /// Id grup: alamat koneksi lama.
+    /// Id grup: alamat koneksi lama, atau hash host untuk pemulihan sesi.
     group: usize,
     /// Koneksi lama tetap dipegang agar alamatnya tidak dipakai ulang
     /// selama grup ini masih ada.
@@ -54,6 +54,26 @@ impl Lost {
             group: Arc::as_ptr(&old) as usize,
             _old: Some(old),
         }
+    }
+
+    /// Pane hasil pemulihan snapshot: langsung disambung (tanpa hitungan
+    /// mundur), satu grup per host.
+    pub fn restored(group: usize, resume: Resume, now: Instant) -> Self {
+        Self {
+            reason: "Memulihkan sesi terakhir".into(),
+            last_error: None,
+            attempt: 0,
+            retry_at: Some(now),
+            resume,
+            // Bit atas diset agar tidak bentrok dengan alamat koneksi.
+            group: group | (1 << (usize::BITS - 1)),
+            _old: None,
+        }
+    }
+
+    /// Pane hasil pemulihan snapshot (bukan koneksi yang putus).
+    pub fn is_restore(&self) -> bool {
+        self.group & (1 << (usize::BITS - 1)) != 0 && self._old.is_none()
     }
 
     /// Id grup: pane dengan koneksi lama yang sama.

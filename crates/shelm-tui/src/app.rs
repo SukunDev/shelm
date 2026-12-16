@@ -88,6 +88,14 @@ pub struct App {
     /// Cache specs VPS per host.
     pub(crate) specs: shelm_core::SpecsFile,
     pub(crate) specs_inflight: std::collections::HashSet<String>,
+    /// Dump layar terakhir per pane (dipakai saat alt screen aktif).
+    pub(crate) screen_cache: HashMap<PaneId, String>,
+    /// Hash isi snapshot terakhir yang ditulis (`Some(0)` = file dihapus).
+    pub(crate) snapshot_hash: Option<u64>,
+    /// `b` di dialog keluar: jangan pulihkan sesi nanti.
+    pub(crate) quit_discard: bool,
+    /// Koneksi yang sedang di-probe folder kerjanya.
+    pub(crate) cwd_inflight: std::collections::HashSet<usize>,
     /// Status forward yang sedang/pernah dijalankan (per id rule).
     pub(crate) fwd_rt: HashMap<String, FwdRuntime>,
     pub(crate) list: HostList,
@@ -162,6 +170,10 @@ impl App {
             snippets,
             specs,
             specs_inflight: Default::default(),
+            screen_cache: HashMap::new(),
+            snapshot_hash: None,
+            quit_discard: false,
+            cwd_inflight: Default::default(),
             fwd_rt: HashMap::new(),
             list: HostList::default(),
             searching: false,
@@ -234,6 +246,11 @@ impl App {
         // Tick kesehatan: forward yang putus, pane SFTP yang putus, dan
         // hitungan mundur sambung ulang.
         let mut health_tick = tokio::time::interval(Duration::from_secs(1));
+        // Snapshot sesi berkala (menutup kasus crash / terminal ditutup paksa)
+        // dan probe folder kerja shell.
+        let mut snapshot_tick = tokio::time::interval(Duration::from_secs(5));
+        let mut cwd_tick = tokio::time::interval(Duration::from_secs(10));
+        self.restore_session();
         self.autostart_forwards();
         while !self.quit {
             if editor.is_none()
@@ -289,6 +306,8 @@ impl App {
                         self.schedule();
                     }
                 }
+                _ = snapshot_tick.tick() => self.save_snapshot(),
+                _ = cwd_tick.tick() => self.cwd_probe_tick(),
                 _ = lock_tick.tick() => {
                     self.auto_lock_tick();
                     self.schedule();
@@ -319,6 +338,12 @@ impl App {
                 }
             }
         }
+        // Simpan sebelum koneksi diputus, selagi isi layar masih ada.
+        if self.quit_discard {
+            self.discard_snapshot();
+        } else {
+            self.save_snapshot();
+        }
         self.shutdown().await;
         Ok(())
     }
@@ -333,7 +358,13 @@ impl App {
             AppEvent::Term(id, ev) => {
                 if let Some(p) = self.pane_mut(id) {
                     match ev {
-                        TermEvent::Title(t) => p.title = Some(t),
+                        TermEvent::Title(t) => {
+                            if let Some(cwd) = crate::snapshot::title_cwd(&t) {
+                                p.set_cwd(cwd, crate::tabs::CwdSource::Title);
+                            }
+                            p.title = Some(t);
+                        }
+                        TermEvent::Cwd(cwd) => p.set_cwd(cwd, crate::tabs::CwdSource::Osc7),
                         TermEvent::ResetTitle => p.title = None,
                         TermEvent::Bell => {}
                         TermEvent::Clipboard(text) => self.copy_to_clipboard(&text),
@@ -343,6 +374,7 @@ impl App {
             }
             AppEvent::Closed(id, status, lost) => {
                 self.on_closed(id, status, lost);
+                self.save_snapshot();
                 self.schedule();
             }
             AppEvent::Connected(id, c) => {
@@ -370,6 +402,7 @@ impl App {
                 self.schedule();
             }
             AppEvent::ConnUp(host, conn) => self.on_conn_up(host, conn),
+            AppEvent::Cwds(key, found) => self.on_cwds(key, found),
             AppEvent::Specs(host, specs) => {
                 self.on_specs(host, *specs);
                 self.schedule();
@@ -603,6 +636,19 @@ impl App {
                         }
                     }
                 }
+                KeyCode::Char('b')
+                    if matches!(
+                        self.modal,
+                        Some(Modal::Confirm {
+                            action: ConfirmAction::Quit,
+                            ..
+                        })
+                    ) =>
+                {
+                    self.modal = None;
+                    self.quit_discard = true;
+                    self.quit = true;
+                }
                 KeyCode::Char('n') | KeyCode::Esc => self.modal = None,
                 _ => {}
             },
@@ -783,7 +829,7 @@ impl App {
             PaneState::Sftp(_) => self.sftp_key(id, k),
             PaneState::Snippet(_) => self.snippet_pane_key(id, k),
             PaneState::Lost(_) => self.lost_key(i, id, k.code),
-            PaneState::Ended(_) => match k.code {
+            PaneState::Ended { .. } => match k.code {
                 KeyCode::Char('r') => self.reconnect(id),
                 KeyCode::Char('x') | KeyCode::Enter => self.close_pane(i, id),
                 KeyCode::Esc => self.view = View::Hosts,
@@ -828,7 +874,11 @@ impl App {
             (n, f) => format!("{n} sesi dan {f} forward aktif"),
         };
         self.modal = Some(Modal::Confirm {
-            message: format!("Tutup {what} dan keluar?"),
+            message: if open > 0 {
+                format!("Tutup {what} dan keluar? Sesi dipulihkan saat dibuka lagi.")
+            } else {
+                format!("Tutup {what} dan keluar?")
+            },
             action: ConfirmAction::Quit,
         });
     }

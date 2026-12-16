@@ -1,6 +1,6 @@
-# Rancangan: snapshot sesi (M11), specs VPS (M12), ganti master password (M13)
+# Snapshot sesi (M11), specs VPS (M12), ganti master password (M13)
 
-> Tanggal: 2026-12-16 · Status: **M12 & M13 selesai** · M11 sedang dikerjakan (urutan M12 → M13 → M11)
+> Tanggal: 2026-12-16 · Status: **M11, M12, dan M13 selesai** (dikerjakan berurutan M12 → M13 → M11)
 
 Keputusan user:
 
@@ -30,7 +30,8 @@ Keputusan user:
 - Pane yang koneksinya **putus**, sedang menunggu reconnect, atau gagal reconnect **tetap** masuk snapshot.
 - **Saat shelm dibuka** dan ada snapshot:
   - Tab dan pane langsung dibuat ulang.
-  - Isi layar lama digambar lagi, lalu muncul garis pemisah `── dipulihkan · 16 Des 10:32 ──`.
+  - Isi layar lama digambar lagi, lalu muncul garis pemisah `── sesi dipulihkan · disimpan 5 mnt lalu ──`. Waktunya ditulis relatif, karena shelm tidak membawa data zona waktu.
+  - Selama menyambung, pane menampilkan kotak netral `↻ Memulihkan sesi terakhir · Menyambung ke server…`. Bila percobaan gagal, kotak berubah menjadi tampilan sambung ulang biasa (⚠, hitungan mundur, maksimal 5 percobaan).
   - Tiap pane connect ulang dan membuka shell baru **di folder terakhir**. Pane ke host yang sama tetap berbagi satu koneksi, jadi prompt password/fingerprint muncul paling banyak sekali per host.
   - Host yang sudah dihapus dilewati dengan pesan.
 - **Keluar tanpa menyimpan:** dialog keluar `^a q` mendapat pilihan baru:
@@ -40,7 +41,8 @@ Keputusan user:
 
 ### Kapan snapshot ditulis
 - **Berkala:** setiap 5 detik bila ada perubahan. Ini menutup kasus crash dan terminal yang ditutup paksa.
-- **Segera:** saat `^a q`, saat koneksi putus, dan saat layout berubah.
+- **Segera:** saat `^a q` (sebelum koneksi diputus, selagi isi layar masih ada) dan saat sebuah sesi berakhir atau putus. Perubahan layout tertangkap oleh tick 5 detik.
+- Ditulis hanya bila isinya berubah (dibandingkan lewat hash). Snapshot kosong menghapus file.
 - **Atomik:** ditulis ke file sementara lalu `rename`, sehingga file tidak pernah setengah jadi.
 
 ### Melacak folder kerja
@@ -56,10 +58,14 @@ Koneksi yang sudah putus tidak bisa ditanya, jadi folder kerja harus dilacak **s
 Saat memulihkan, shell dibuka lewat `exec` dengan PTY:
 
 ```sh
-cd -- '<folder>' 2>/dev/null || cd; exec "${SHELL:-/bin/sh}" -l
+sh -c 'd="<folder>"; case $d in "~"*) d=$HOME${d#"~"};; esac; cd -- "$d" 2>/dev/null || cd; exec "${SHELL:-/bin/sh}" -l'
 ```
 
-Dengan cara ini tidak ada perintah `cd` yang terlihat di layar atau masuk history.
+- Dengan cara ini tidak ada perintah `cd` yang terlihat di layar atau masuk history.
+- Skrip selalu dijalankan `sh`, jadi shell login apa pun (bash/zsh/fish) aman.
+- Path yang mengandung karakter khusus (kutip, `$`, dan sejenisnya) tidak ditulis ke perintah. Path itu diteruskan lewat env `LC_SHELM_CWD`, sehingga tidak perlu di-quote.
+- Folder yang sudah tidak ada akan jatuh ke home.
+- Hal yang sama berlaku untuk **sambung ulang M7**, dan **split baru** (`^a v` / `^a -`) mulai di folder pane asalnya.
 
 ### Penyimpanan
 - File: `~/.local/state/shelm/session.json`. Ini state, bukan config, sehingga tidak ikut sync atau git.
@@ -69,7 +75,53 @@ Dengan cara ini tidak ada perintah `cd` yang terlihat di layar atau masuk histor
 ### Batasan
 - Proses yang sedang berjalan (build, `htop`, `tail -f`, vim) **tidak** dilanjutkan, karena shell di server mati bersama koneksi. Yang kembali adalah tampilannya dan folder kerjanya.
 - Bila pane sedang di aplikasi layar penuh (vim, htop), yang disimpan adalah layar shell di bawahnya, bukan layar aplikasi.
-- Folder kerja tidak bisa dilacak bila server bukan Linux (tanpa `/proc`), sshd menolak `LC_*`, dan shell tidak mengirim OSC 7.
+- Folder kerja tidak bisa dilacak bila server bukan Linux (tanpa `/proc`), sshd menolak `LC_*`, dan shell tidak mengirim OSC 7 maupun judul `user@host: path`. Contohnya container `linuxserver/openssh-server` dengan konfigurasi bawaan.
+- Probe folder berjalan setiap 10 detik, jadi `cd` yang dilakukan kurang dari 10 detik sebelum crash bisa terlewat. Bila snapshot ditulis karena `^a q`, nilai terakhir dari OSC 7 dan judul tetap terekam.
+- Dua instance shelm yang berjalan bersamaan saling menimpa `session.json`. Yang terakhir menulis yang menang.
+
+### Implementasi M11
+- `shelm-term`:
+  - `TermEvent::Cwd` dari pemindai OSC 7 di `AlacrittyBackend::process`. vte tidak meneruskan OSC 7, jadi pemindaian dilakukan sebelum parser. Pemindai tahan terhadap sekuens yang terpotong di antara dua chunk.
+  - `dump_ansi(max_lines)` menulis SGR untuk warna (named/indexed/RGB) dan atribut. Hasilnya `None` saat alt screen aktif, dan snapshot lalu memakai dump terakhir yang tersimpan di cache.
+- `shelm-ssh::ShellOpts { env, cwd }` dan `cwd_command`.
+- `shelm-tui`:
+  - `PaneState::Ended { msg, restorable }`. `exit` dan "Server menutup koneksi" tidak dipulihkan.
+  - `Pane { token, cwd, cwd_src }` dengan prioritas sumber `Osc7 > Probe > Title > Restored`.
+  - `snapshot.rs` berisi:
+    - DTO serde (`Snapshot`/`TabSnap`/`NodeSnap`/`PaneSnap`)
+    - `build_snapshot`, `save_snapshot` (atomik 0600, tulis hanya bila berubah)
+    - `restore_session`
+    - `cwd_probe_tick` dan `parse_cwd_probe` (pid terkecil per token = shell-nya)
+    - `title_cwd`
+  - Pemulihan memakai mesin sambung ulang M7 lewat `Lost::restored` (satu grup per host) dan `Leftover::new` (emulator berisi layar lama, tanpa banner "tersambung ulang").
+  - Dialog keluar mendapat `b`. Sebelum `shutdown()`, shelm menyimpan snapshot atau membuangnya.
+
+### Hasil uji M11
+- Unit:
+  - OSC 7: terpotong di antara chunk, diakhiri ST maupun BEL, dan percent-decode
+  - round-trip `dump_ansi`: teks **dan** buffer render identik, termasuk warna
+  - alt screen tidak di-dump, dan batas jumlah baris dipatuhi
+  - layout: round-trip dan pemangkasan pane yang hilang
+  - parser probe (pid terkecil per token), parser judul, dan quoting `cwd_command`
+- **E2E fase A** (sshd bawaan container, tanpa `AcceptEnv`), **20/20**:
+  - split baru mulai di folder pane asal
+  - snapshot berkala ber-permission 0600
+  - dialog keluar menawarkan `b`
+  - saat dibuka lagi, sesi langsung dipulihkan dengan layar lama
+  - tab 2 kembali di `/etc` (dari judul) dan tab 1 di `/tmp` (dari OSC 7), dengan split ikut pulih
+  - pane yang di-`exit` tidak dipulihkan
+  - setelah `kill -9`, output terakhir dan folder `/var` kembali
+  - `b` menghapus `session.json`, dan shelm dibuka di daftar host
+- **E2E fase B** (`AcceptEnv LANG LC_*` seperti Debian/Ubuntu), **3/3**: probe `/proc` mencatat `/usr/share`, lalu sesi dipulihkan di sana. `$LC_SHELM_PANE` terpasang di shell.
+- **E2E tambahan 7/7:**
+  - 4 pane (2 tab, split vertikal + horizontal) pulih dengan **1 prompt password**
+  - setelah `docker restart`, pane yang putus tetap di snapshot beserta isi layarnya
+- **Regresi 10/10:**
+  - split dan broadcast
+  - drag-copy OSC 52 dan Ctrl+Backspace
+  - sambung ulang M7 kini kembali ke folder `/tmp`
+  - SFTP `^a s` dan keluar bersih
+  - M12 16/16 (tes kini keluar dengan `b`, karena sesi sekarang dipulihkan) dan M13 12/12
 
 ---
 

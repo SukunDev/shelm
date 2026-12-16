@@ -38,6 +38,8 @@ pub enum AppEvent {
     Forward(String, Box<crate::fwd_ui::FwdResult>),
     /// Koneksi SSH baru ke host (id hosts.toml) berhasil dibuat.
     ConnUp(String, std::sync::Weak<Connection>),
+    /// Hasil probe folder kerja (kunci koneksi, (token, cwd)).
+    Cwds(usize, Vec<(String, String)>),
     /// Hasil pengambilan specs VPS.
     Specs(String, Box<shelm_core::HostSpecs>),
     /// Hasil derivasi dua kunci untuk ganti master password.
@@ -63,9 +65,20 @@ pub type BackendChannels = (UnboundedReceiver<Vec<u8>>, UnboundedReceiver<TermEv
 pub struct Leftover {
     pub backend: Arc<dyn TerminalBackend>,
     chans: Arc<Mutex<Option<BackendChannels>>>,
+    /// Jangan tulis banner "tersambung ulang" (sudah ada banner pemulihan).
+    pub quiet: bool,
 }
 
 impl Leftover {
+    /// Emulator baru (mis. hasil pemulihan snapshot) beserta channel-nya.
+    pub fn new(backend: Arc<dyn TerminalBackend>, chans: BackendChannels) -> Self {
+        Self {
+            backend,
+            chans: Arc::new(Mutex::new(Some(chans))),
+            quiet: true,
+        }
+    }
+
     /// Ambil channel emulator; `None` bila sudah diambil.
     pub fn take(&self) -> Option<BackendChannels> {
         self.chans.lock().unwrap().take()
@@ -105,6 +118,7 @@ impl SessionHandle {
         Leftover {
             backend: self.backend.clone(),
             chans: self.chans.clone(),
+            quiet: false,
         }
     }
 }

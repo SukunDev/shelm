@@ -15,6 +15,7 @@ mod reconnect;
 mod select;
 mod session;
 mod sftp_ui;
+mod snapshot;
 mod snip_ui;
 mod specs_ui;
 mod tabs;

@@ -226,18 +226,18 @@ impl App {
         match m {
             Modal::Form(form) => draw_form(f, form, area, self.prompts.is_empty()),
             Modal::Manager(m) => self.draw_manager(f, m, area),
-            Modal::Confirm { message, .. } => {
+            Modal::Confirm { message, action } => {
                 let r = centered(area, (message.chars().count() as u16 + 8).max(36), 5);
                 f.render_widget(Clear, r);
+                let mut keys = vec![key("y"), Span::raw(" ya    ")];
+                if matches!(action, crate::app::ConfirmAction::Quit) && self.open_pane_count() > 0 {
+                    keys.extend([key("b"), Span::raw(" keluar & buang sesi    ")]);
+                }
+                keys.extend([key("n"), Span::raw(" batal")]);
                 let text = Text::from(vec![
                     Line::raw(message.clone()),
                     Line::raw(""),
-                    Line::from(vec![
-                        key("y"),
-                        Span::raw(" ya    "),
-                        key("n"),
-                        Span::raw(" batal"),
-                    ]),
+                    Line::from(keys),
                 ]);
                 let block = Block::bordered()
                     .border_type(BorderType::Rounded)

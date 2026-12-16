@@ -17,6 +17,8 @@ bytes.workspace = true
 tracing.workspace = true
 shelm-core.workspace = true
 zeroize.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
 
 [dev-dependencies]

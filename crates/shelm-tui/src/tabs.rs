@@ -7,7 +7,7 @@ use tokio::time::Instant;
 
 use ratatui::layout::Rect;
 use shelm_core::HostTarget;
-use shelm_ssh::{Connection, ShellChannel};
+use shelm_ssh::{Connection, ShellChannel, ShellOpts};
 use shelm_term::AlacrittyBackend;
 
 use crate::app::{App, View};
@@ -30,7 +30,12 @@ pub enum PaneState {
     Snippet(Box<SnippetRun>),
     /// Koneksi putus; menunggu atau sedang menyambung ulang.
     Lost(Box<Lost>),
-    Ended(String),
+    /// Sesi berakhir. `restorable` = berakhir bukan karena `exit` (mis. gagal
+    /// connect / sambung ulang menyerah), jadi tetap masuk snapshot sesi.
+    Ended {
+        msg: String,
+        restorable: bool,
+    },
 }
 
 impl PaneState {
@@ -72,6 +77,21 @@ pub enum PaneKind {
     Snippet,
 }
 
+/// Asal informasi direktori kerja pane, dari yang paling lemah.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum CwdSource {
+    #[default]
+    None,
+    /// Dari snapshot sesi sebelumnya.
+    Restored,
+    /// Judul jendela `user@host: path`.
+    Title,
+    /// Dibaca dari `/proc/<pid>/cwd` shell (penanda `LC_SHELM_PANE`).
+    Probe,
+    /// Dilaporkan shell lewat OSC 7.
+    Osc7,
+}
+
 pub struct Pane {
     pub id: PaneId,
     pub name: String,
@@ -80,10 +100,30 @@ pub struct Pane {
     pub state: PaneState,
     pub title: Option<String>,
     pub kind: PaneKind,
+    /// Penanda unik pane di server (`LC_SHELM_PANE`), tetap saat sambung ulang.
+    pub token: String,
+    /// Direktori kerja terakhir yang diketahui.
+    pub cwd: Option<String>,
+    pub cwd_src: CwdSource,
+}
+
+/// Token acak 16 hex untuk `LC_SHELM_PANE`.
+pub fn new_token(id: PaneId) -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::hash::RandomState::new().build_hasher();
+    h.write_u64(id);
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0),
+    );
+    h.write_u32(std::process::id());
+    format!("{:016x}", h.finish())
 }
 
 impl Pane {
-    fn new(id: PaneId, entry: &Entry, kind: PaneKind) -> Self {
+    pub(crate) fn new(id: PaneId, entry: &Entry, kind: PaneKind) -> Self {
         Self {
             kind,
             id,
@@ -92,6 +132,17 @@ impl Pane {
             target: entry.target.clone(),
             state: PaneState::Connecting,
             title: None,
+            token: new_token(id),
+            cwd: None,
+            cwd_src: CwdSource::None,
+        }
+    }
+
+    /// Catat direktori kerja bila sumbernya tidak lebih lemah dari yang ada.
+    pub fn set_cwd(&mut self, cwd: String, src: CwdSource) {
+        if src >= self.cwd_src {
+            self.cwd = Some(cwd);
+            self.cwd_src = src;
         }
     }
 
@@ -125,7 +176,7 @@ pub struct Tab {
 }
 
 impl Tab {
-    fn new(pane: Pane) -> Self {
+    pub(crate) fn new(pane: Pane) -> Self {
         let id = pane.id;
         Self {
             panes: vec![pane],
@@ -205,7 +256,7 @@ fn release(state: PaneState) {
 }
 
 impl App {
-    fn new_pane_id(&mut self) -> PaneId {
+    pub(crate) fn new_pane_id(&mut self) -> PaneId {
         let id = self.next_id;
         self.next_id += 1;
         id
@@ -282,6 +333,9 @@ impl App {
             state: PaneState::Snippet(Box::new(run)),
             title: None,
             kind: PaneKind::Snippet,
+            token: new_token(id),
+            cwd: None,
+            cwd_src: CwdSource::None,
         };
         self.tabs.push(Tab::new(pane));
         self.view = View::Tab(self.tabs.len() - 1);
@@ -338,6 +392,10 @@ impl App {
             state: PaneState::Connecting,
             title: None,
             kind,
+            token: new_token(id),
+            // Split baru mulai di folder pane asalnya.
+            cwd: src.cwd.clone(),
+            cwd_src: src.cwd_src.min(CwdSource::Restored),
         };
         let conn = src.state.conn().cloned();
         tab.layout.split(tab.focus, dir, id);
@@ -560,6 +618,18 @@ impl App {
         }
     }
 
+    /// Opsi shell untuk pane: penanda `LC_SHELM_PANE` dan folder terakhir.
+    fn shell_opts(&self, id: PaneId) -> ShellOpts {
+        let Some((ti, pi)) = self.locate(id) else {
+            return ShellOpts::default();
+        };
+        let p = &self.tabs[ti].panes[pi];
+        ShellOpts {
+            env: vec![("LC_SHELM_PANE".into(), p.token.clone())],
+            cwd: p.cwd.clone(),
+        }
+    }
+
     pub(crate) fn start_connect(&self, id: PaneId, target: HostTarget) {
         let tx = self.tx.clone();
         let prompter = self.prompter.with_context(id);
@@ -567,6 +637,7 @@ impl App {
         let size = self.pane_size(id);
         let kind = self.pane_kind(id);
         let leftover = self.leftover(id);
+        let opts = self.shell_opts(id);
         let host_id = self
             .locate(id)
             .map(|(ti, pi)| self.tabs[ti].panes[pi].source.id().to_string());
@@ -577,7 +648,7 @@ impl App {
                     if let Some(h) = host_id {
                         let _ = tx.send(AppEvent::ConnUp(h, Arc::downgrade(&conn))).await;
                     }
-                    open_pane(id, kind, conn, &target, size, tx.clone(), leftover).await
+                    open_pane(id, kind, conn, &target, size, tx.clone(), (leftover, opts)).await
                 }
                 Err(e) => AppEvent::ConnectFailed(id, format!("{e:#}")),
             };
@@ -591,8 +662,9 @@ impl App {
         let size = self.pane_size(id);
         let kind = self.pane_kind(id);
         let leftover = self.leftover(id);
+        let opts = self.shell_opts(id);
         tokio::spawn(async move {
-            let ev = open_pane(id, kind, conn, &target, size, tx.clone(), leftover).await;
+            let ev = open_pane(id, kind, conn, &target, size, tx.clone(), (leftover, opts)).await;
             let _ = tx.send(ev).await;
         });
     }
@@ -647,7 +719,13 @@ impl App {
                 Some(code) => format!("Sesi selesai (exit {code})"),
                 None => "Server menutup koneksi".to_string(),
             };
-            let old = std::mem::replace(&mut p.state, PaneState::Ended(msg));
+            let old = std::mem::replace(
+                &mut p.state,
+                PaneState::Ended {
+                    msg,
+                    restorable: false,
+                },
+            );
             release(old);
             return;
         }
@@ -784,7 +862,10 @@ impl App {
         self.reconnect_leaders.retain(|_, g| *g != group);
         for p in self.tabs.iter_mut().flat_map(|t| &mut t.panes) {
             if p.state.lost().is_some_and(|l| l.group() == group) {
-                p.state = PaneState::Ended(msg.clone());
+                p.state = PaneState::Ended {
+                    msg: msg.clone(),
+                    restorable: true,
+                };
             }
         }
     }
@@ -811,7 +892,7 @@ impl App {
         let size = self.pane_size(id);
         let ended = self
             .pane_mut(id)
-            .is_none_or(|p| matches!(p.state, PaneState::Ended(_)));
+            .is_none_or(|p| matches!(p.state, PaneState::Ended { .. }));
         if ended {
             // Pane sudah ditutup atau sambung ulang dibatalkan selama proses koneksi.
             self.discard_pending_for(id);
@@ -852,7 +933,10 @@ impl App {
             return;
         }
         if let Some(p) = self.pane_mut(id) {
-            p.state = PaneState::Ended(format!("Gagal connect: {err}"));
+            p.state = PaneState::Ended {
+                msg: format!("Gagal connect: {err}"),
+                restorable: true,
+            };
         }
     }
 }
@@ -864,10 +948,10 @@ async fn open_pane(
     target: &HostTarget,
     size: (u16, u16),
     tx: tokio::sync::mpsc::Sender<AppEvent>,
-    leftover: Option<Leftover>,
+    (leftover, opts): (Option<Leftover>, ShellOpts),
 ) -> AppEvent {
     match kind {
-        PaneKind::Terminal => open_session(id, conn, target, size, tx, leftover).await,
+        PaneKind::Terminal => open_session(id, conn, target, size, tx, leftover, opts).await,
         PaneKind::Sftp => match shelm_ssh::files::open_sftp(&conn).await {
             Ok(sftp) => {
                 let remote_home = shelm_ssh::files::Fs::Remote(sftp.clone()).home().await;
@@ -900,15 +984,18 @@ async fn open_session(
     (w, h): (u16, u16),
     tx: tokio::sync::mpsc::Sender<AppEvent>,
     leftover: Option<Leftover>,
+    opts: ShellOpts,
 ) -> AppEvent {
-    match ShellChannel::open(&conn, w, h).await {
+    match ShellChannel::open(&conn, w, h, &opts).await {
         Ok(shell) => {
             // Pakai emulator lama bila ada, agar scrollback tetap utuh.
-            let reused = leftover.and_then(|l| l.take().map(|ch| (l.backend, ch)));
+            let reused = leftover.and_then(|l| l.take().map(|ch| (l.backend, ch, l.quiet)));
             let (backend, (replies, events)) = match reused {
-                Some((backend, chans)) => {
+                Some((backend, chans, quiet)) => {
                     backend.resize(w, h);
-                    backend.process(RECONNECT_BANNER);
+                    if !quiet {
+                        backend.process(RECONNECT_BANNER);
+                    }
                     (backend, chans)
                 }
                 None => {

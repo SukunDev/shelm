@@ -119,7 +119,7 @@ impl App {
                 );
             }
             PaneState::Lost(lost) => self.draw_lost(f, lost, r),
-            PaneState::Ended(msg) => {
+            PaneState::Ended { msg, .. } => {
                 let text = Text::from(vec![
                     Line::from(Span::styled(
                         format!("✖ {msg}"),
@@ -153,7 +153,10 @@ impl App {
                 .set_style(r, Style::new().add_modifier(Modifier::DIM));
         }
         let now = tokio::time::Instant::now();
+        // Pemulihan sesi yang belum pernah gagal: bukan peringatan.
+        let fresh_restore = lost.is_restore() && lost.last_error.is_none();
         let status = match lost.seconds_left(now) {
+            _ if fresh_restore => "Menyambung ke server…".to_string(),
             Some(s) => format!(
                 "Sambung ulang dalam {s} dtk (percobaan {}/{MAX_ATTEMPTS})",
                 lost.attempt + 1
@@ -164,10 +167,17 @@ impl App {
             ),
         };
         let mut lines = vec![
-            Line::from(Span::styled(
-                format!("⚠ {}", lost.reason),
-                Style::new().fg(Color::Yellow).bold(),
-            )),
+            if fresh_restore {
+                Line::from(Span::styled(
+                    format!("↻ {}", lost.reason),
+                    Style::new().fg(ACCENT).bold(),
+                ))
+            } else {
+                Line::from(Span::styled(
+                    format!("⚠ {}", lost.reason),
+                    Style::new().fg(Color::Yellow).bold(),
+                ))
+            },
             Line::raw(status),
         ];
         if let Some(err) = &lost.last_error {

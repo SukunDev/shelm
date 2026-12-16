@@ -20,7 +20,7 @@ use shelm_core::HostTarget;
 pub use handler::ClientHandler;
 pub use prompt::{Prompt, PromptReply, PromptRequest, Prompter};
 pub use russh::ChannelMsg;
-pub use shell::{ShellChannel, ShellReader, ShellWriter};
+pub use shell::{ShellChannel, ShellOpts, ShellReader, ShellWriter};
 
 /// Handle russh untuk satu hop.
 pub type Handle = client::Handle<ClientHandler>;

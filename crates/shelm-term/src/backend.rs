@@ -56,6 +56,8 @@ pub enum TermEvent {
     Bell,
     /// Aplikasi remote meminta menyalin teks ke clipboard (OSC 52).
     Clipboard(String),
+    /// Shell melaporkan direktori kerja (OSC 7 `file://host/path`).
+    Cwd(String),
 }
 
 /// Posisi absolut di grid: baris (`0` = baris teratas layar, negatif =
@@ -88,4 +90,8 @@ pub trait TerminalBackend: Send + Sync + 'static {
     /// Teks dari `a` sampai `b` (inklusif, urutan bebas). Baris yang
     /// ter-wrap otomatis disambung tanpa newline; spasi di ujung baris dibuang.
     fn text(&self, a: GridPos, b: GridPos) -> String;
+    /// Isi layar utama + history (maks `max_lines` baris terakhir) sebagai
+    /// teks ber-SGR, untuk diputar ulang ke emulator baru. `None` saat
+    /// aplikasi layar penuh (alt screen) aktif.
+    fn dump_ansi(&self, max_lines: usize) -> Option<Vec<u8>>;
 }

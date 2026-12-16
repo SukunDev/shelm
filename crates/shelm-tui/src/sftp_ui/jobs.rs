@@ -34,7 +34,7 @@ impl App {
         self.resume_followers(id, &ready.conn);
         let Some(p) = self
             .pane_mut(id)
-            .filter(|p| !matches!(p.state, PaneState::Ended(_)))
+            .filter(|p| !matches!(p.state, PaneState::Ended { .. }))
         else {
             // Pane sudah ditutup atau sambung ulang dibatalkan.
             self.discard_pending_for(id);

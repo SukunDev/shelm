@@ -50,6 +50,12 @@
 - [ ] Split dua pane + SFTP ke host yang sama, lalu koneksi putus: hanya sekali login ulang, dan panel SFTP kembali ke direktori yang sama
 - [ ] `exit` di shell tidak memunculkan kotak sambung ulang
 
+## Snapshot sesi (M11)
+- [ ] Buka 2 tab + split, `cd` ke folder berbeda, lalu `^a q` `y`. Saat shelm dibuka lagi, tab, split, isi layar, dan folder kembali dengan sekali login per VPS
+- [ ] Tutup jendela terminal paksa (atau `kill -9`), lalu buka shelm: sesi terakhir dipulihkan
+- [ ] Pane yang diakhiri dengan `exit` tidak ikut dipulihkan
+- [ ] `^a q` lalu `b`: shelm dibuka lagi di daftar host tanpa pemulihan
+
 ## SFTP (M3)
 - [ ] Upload dan download file besar lewat internet: kecepatan wajar, progress bergerak
 - [ ] Upload folder berisi banyak file kecil

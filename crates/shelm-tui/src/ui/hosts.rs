@@ -142,7 +142,7 @@ impl App {
                 PaneState::Live { .. } | PaneState::Sftp(_) => return ("●", Color::Green),
                 PaneState::Snippet(_) => {}
                 PaneState::Connecting | PaneState::Lost(_) => best = ("◐", Color::Yellow),
-                PaneState::Ended(_) => {}
+                PaneState::Ended { .. } => {}
             }
         }
         best
