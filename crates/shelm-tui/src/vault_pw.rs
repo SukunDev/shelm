@@ -8,7 +8,6 @@ use zeroize::Zeroizing;
 use crate::app::{App, Modal};
 use crate::session::AppEvent;
 use crate::textinput::LineInput;
-use crate::vault_ui::MIN_MASTER_LEN;
 
 /// Hasil derivasi: (kunci lama, bahan KDF baru, kunci baru).
 pub type RekeyKeys = (VaultKey, KdfInput, VaultKey);
@@ -41,8 +40,8 @@ impl PasswordModal {
         if old.text().is_empty() {
             return Err((0, "Isi password lama"));
         }
-        if new.text().chars().count() < MIN_MASTER_LEN {
-            return Err((1, "Password baru minimal 8 karakter"));
+        if new.text().is_empty() {
+            return Err((1, "Isi password baru"));
         }
         if new.text() != again.text() {
             return Err((2, "Password baru tidak sama"));
@@ -168,9 +167,11 @@ mod tests {
             Err((0, "Isi password lama"))
         );
         assert_eq!(
-            modal("lama", "pendek", "pendek").validate().unwrap_err().0,
-            1
+            modal("lama", "", "").validate(),
+            Err((1, "Isi password baru"))
         );
+        // Tanpa batas panjang minimum.
+        assert!(modal("lama", "x", "x").validate().is_ok());
         assert_eq!(
             modal("lama", "baru-12345", "baru-99999").validate(),
             Err((2, "Password baru tidak sama"))

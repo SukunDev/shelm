@@ -28,7 +28,7 @@
 **Alur:**
 1. Prompt password atau passphrase punya pilihan `Tab` **[x] simpan ke vault**, aktif secara default.
 2. Rahasia baru disimpan **setelah login berhasil**. Password yang salah tidak ikut tersimpan.
-3. Vault dibuat saat pertama kali dipakai. Master password minimal 8 karakter dan harus dikonfirmasi.
+3. Vault dibuat saat pertama kali dipakai. Master password tidak boleh kosong (tanpa batas panjang minimum sejak 2026-12-16) dan harus dikonfirmasi.
 4. Saat connect berikutnya:
    - **Vault terbuka:** rahasia diisi otomatis tanpa prompt.
    - **Vault terkunci:** muncul dialog "Buka vault". `Esc` berarti mengetik rahasianya secara manual.

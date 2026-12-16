@@ -15,7 +15,6 @@ use crate::textinput::LineInput;
 
 /// Vault dikunci otomatis setelah tidak dipakai selama ini.
 pub const AUTO_LOCK: Duration = Duration::from_secs(15 * 60);
-pub const MIN_MASTER_LEN: usize = 8;
 
 /// Rahasia yang menunggu disimpan: (nama entri, nilai).
 pub type PendingSecret = (String, Zeroizing<String>);
@@ -362,8 +361,8 @@ impl App {
                     ModalStep::Nothing
                 }
                 KeyCode::Enter if m.create => {
-                    if m.master.text().chars().count() < MIN_MASTER_LEN {
-                        m.error = Some(format!("Minimal {MIN_MASTER_LEN} karakter"));
+                    if m.master.text().is_empty() {
+                        m.error = Some("Isi master password".into());
                         ModalStep::Nothing
                     } else if m.master.text() != m.confirm.text() {
                         m.error = Some("Password tidak sama".into());

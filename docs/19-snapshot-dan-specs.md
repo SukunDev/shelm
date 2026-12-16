@@ -211,7 +211,7 @@ Semua diambil dari sumber standar, dengan nilai kosong bila tidak tersedia:
   | Kondisi | Pesan |
   |---|---|
   | password lama salah | `Password lama salah` |
-  | password baru lebih pendek dari `MIN_MASTER_LEN` | aturan yang sama dengan saat membuat vault |
+  | password baru kosong | `Isi password baru` (tanpa batas panjang minimum) |
   | ulangan tidak sama | `Password baru tidak sama` |
   | password baru sama dengan yang lama | `Password baru harus beda` |
 
@@ -241,7 +241,7 @@ Semua diambil dari sumber standar, dengan nilai kosong bila tidak tersedia:
 - `shelm-tui::vault_pw`:
   - `PasswordModal` dengan 3 field dan validasi berikut, dicek sebelum Argon2:
     - password lama wajib diisi
-    - password baru minimal 8 karakter
+    - password baru tidak boleh kosong (tanpa batas panjang minimum)
     - ulangan harus sama
     - password baru harus berbeda dari yang lama
   - Dua derivasi Argon2 berjalan dalam satu `spawn_blocking`, lalu hasilnya dikirim lewat `AppEvent::VaultRekey`.
