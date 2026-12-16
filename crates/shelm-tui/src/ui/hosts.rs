@@ -249,15 +249,22 @@ impl App {
     }
 
     fn render_card(&self, buf: &mut Buffer, r: Rect, e: &Entry, selected: bool) {
-        let mut block = Block::bordered()
+        let block = Block::bordered()
             .border_type(BorderType::Rounded)
             .border_style(theme::card_border(selected))
             .padding(Padding::horizontal(1));
-        if selected {
-            block = block.style(Style::new().bg(SURFACE_SEL));
-        }
         let inner = block.inner(r);
         block.render(r, buf);
+        // Latar hanya di dalam border, agar kartu terlihat "terisi".
+        if selected {
+            let fill = Rect::new(
+                r.x + 1,
+                r.y + 1,
+                r.width.saturating_sub(2),
+                r.height.saturating_sub(2),
+            );
+            buf.set_style(fill, Style::new().bg(SURFACE_SEL));
+        }
         let w = inner.width as usize;
         let (sym, color) = self.host_status(&e.source);
         let when = e
