@@ -72,6 +72,5 @@ hosts = ["web-prod", "db-prod"]   # target default untuk "banyak host"
 
 ## Belum dikerjakan (ditunda)
 - Variabel `{{var}}` yang ditanyakan saat dijalankan.
-- AI generate snippet (fitur Termius).
 - Menyimpan hasil eksekusi multi-host ke file.
 - Paket/folder snippet (untuk sekarang, gunakan tag).

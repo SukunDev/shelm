@@ -1,6 +1,6 @@
 # Host Manager (M1 sebagian dan tab dasar)
 
-> Tanggal: 2026-12-15 · Pemicu: user tidak ingin memakai argumen CLI dan meminta alur seperti Termius.
+> Tanggal: 2026-12-15 · Pemicu: user tidak ingin memakai argumen CLI dan meminta aplikasi yang langsung membuka daftar host.
 
 ## Perubahan dari M0
 - Binary `shelm-spike user@host …` diganti menjadi **`shelm`**, yang dijalankan tanpa argumen dan langsung membuka daftar host.

@@ -1,4 +1,4 @@
-//! Seleksi teks dengan mouse di pane terminal (ala Termius):
+//! Seleksi teks dengan mouse di pane terminal:
 //! drag memilih lalu otomatis menyalin, klik 2× memilih kata, klik 3× satu baris.
 //!
 //! Aktif bila aplikasi remote tidak memakai mouse (shell, `less` biasa), atau

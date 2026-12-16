@@ -1,9 +1,9 @@
 # shelm — Design Spec v0.1
 
 > Status: draf hasil brainstorming, 2026-12-15
-> Ringkasan keputusan: lihat [`00-keputusan.md`](00-keputusan.md) · Riset: [`01-riset-fitur-termius.md`](01-riset-fitur-termius.md)
+> Ringkasan keputusan: lihat [`00-keputusan.md`](00-keputusan.md)
 
-**shelm** — SSH workspace untuk terminal. TUI Rust untuk mengelola VPS: host manager, terminal multi-tab/split, SFTP, port forwarding, dan snippets — semua di satu aplikasi, tanpa langganan.
+**shelm** — SSH workspace untuk terminal. TUI Rust untuk mengelola VPS: host manager, terminal multi-tab/split, SFTP, port forwarding, dan snippets — semua di satu aplikasi.
 
 ---
 

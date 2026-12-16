@@ -1,4 +1,4 @@
-# Isolasi dari SSH lokal (ala Termius)
+# Isolasi dari SSH lokal
 
 > Tanggal: 2026-12-15 · Permintaan user: shelm tidak boleh bercampur dengan konfigurasi SSH lokal.
 

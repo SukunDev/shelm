@@ -3,7 +3,7 @@
 > Tanggal: 2026-12-16 · Permintaan user: tampilan lebih modern, mulai dari layar host management.
 
 ## Keputusan user
-- **Gaya: grid kartu** seperti layar utama Termius. Host tampil sebagai kartu per grup, dan detail host terpilih ada di bawah.
+- **Gaya: grid kartu.** Host tampil sebagai kartu per grup, dan detail host terpilih ada di bawah.
 - **Tambahan:**
   - filter per grup/tag
   - info OS di kartu

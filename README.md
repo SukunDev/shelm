@@ -2,7 +2,7 @@
 
 **SSH workspace untuk terminal.**
 
-shelm adalah aplikasi TUI berbasis Rust untuk mengelola VPS. Host manager, terminal multi-tab, SFTP, port forwarding, dan snippet ada dalam satu aplikasi. Terinspirasi Termius, gratis dan tanpa langganan.
+shelm adalah aplikasi TUI berbasis Rust untuk mengelola VPS. Host manager, terminal multi-tab, SFTP, port forwarding, dan snippet ada dalam satu aplikasi.
 
 ![Daftar host shelm](docs/screenshots/hosts.png)
 

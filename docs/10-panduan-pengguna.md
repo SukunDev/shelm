@@ -4,7 +4,8 @@
 
 ## Instalasi
 ```bash
-cd ~/Documents/theme/termius-rust
+git clone git@github.com:SukunDev/shelm.git
+cd shelm
 cargo install --path .        # binary: ~/.cargo/bin/shelm
 shelm                         # langsung membuka daftar host
 ```
