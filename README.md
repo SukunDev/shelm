@@ -4,17 +4,41 @@
 
 shelm adalah aplikasi TUI berbasis Rust untuk mengelola VPS. Host manager, terminal multi-tab, SFTP, port forwarding, dan snippet ada dalam satu aplikasi. Terinspirasi Termius, gratis dan tanpa langganan.
 
+![Daftar host shelm](docs/screenshots/hosts.png)
+
 ## Fitur
 
-- **Host manager**: grid kartu per grup dengan filter grup/tag, urut terakhir dipakai, pencarian, wizard host baru, dan specs VPS (OS, CPU, RAM, disk).
-- **Terminal multi-tab dan split pane**: true color, mouse, aman untuk vim, htop, dan tmux. Ukuran pane bisa diubah lewat keyboard atau dengan drag garis pemisah.
+- **Host manager**: kartu per grup, filter grup/tag, urut terakhir dipakai, dan specs VPS (OS, CPU, RAM, disk).
+- **Terminal multi-tab dan split pane**: true color dan mouse, nyaman untuk vim, htop, dan tmux.
 - **Sesi dipulihkan**: tab, split, isi layar, dan folder terakhir kembali saat shelm dibuka lagi.
-- **Sambung ulang otomatis**: sesi yang putus menampilkan hitungan mundur lalu login ulang sekali untuk semua pane ke host yang sama, dengan isi layar dan path SFTP yang tetap.
+- **Sambung ulang otomatis**: cukup login sekali untuk semua pane ke host yang sama.
 - **Vault terenkripsi**: password, passphrase, dan private key disimpan aman.
 - **Keychain dan jump host**: buat atau impor key, lalu connect lewat jump host berantai.
-- **SFTP dua panel**: transfer paralel, lanjutkan transfer yang terputus, chmod, dan edit file remote langsung di `$EDITOR`.
-- **Port forwarding**: Local, Remote, dan SOCKS5 (dengan login user/password), yang tersambung lagi sendiri saat koneksi putus.
+- **SFTP dua panel**: transfer paralel, resume, chmod, dan edit file remote di `$EDITOR`.
+- **Port forwarding**: Local, Remote, dan SOCKS5, yang tersambung lagi sendiri.
 - **Snippet**: jalankan perintah di satu pane atau paralel di banyak host.
+
+## Tampilan
+
+**Terminal dengan split pane.** Pane ke host yang sama berbagi satu koneksi.
+
+![Terminal split](docs/screenshots/terminal-split.png)
+
+**SFTP dua panel**, lokal dan server.
+
+![SFTP](docs/screenshots/sftp.png)
+
+**Port forwarding**: Local, Remote, dan SOCKS5.
+
+![Port forwarding](docs/screenshots/forwards.png)
+
+**Snippet** untuk perintah yang sering dipakai.
+
+![Snippet](docs/screenshots/snippets.png)
+
+**Wizard host baru** dalam 5 langkah, termasuk membuat key baru.
+
+![Wizard host baru](docs/screenshots/wizard.png)
 
 ## Instalasi
 
@@ -33,7 +57,7 @@ Pakai terminal yang mendukung true color, misalnya kitty, WezTerm, foot, Ghostty
 
 1. Jalankan `shelm`. Daftar host langsung terbuka.
 2. Tekan `n` untuk menambah host lewat wizard, atau `I` untuk impor dari `~/.ssh/config`.
-3. Pilih host, lalu tekan `Enter` untuk connect.
+3. Pilih host dengan panah atau `hjkl`, lalu tekan `Enter` untuk connect.
 4. Di dalam sesi, semua perintah memakai prefix `Ctrl+a`. Tekan `Ctrl+a ?` untuk bantuan.
 
 > Master password vault tidak bisa dipulihkan bila lupa.
