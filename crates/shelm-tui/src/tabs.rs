@@ -489,9 +489,9 @@ impl App {
         };
         tab.broadcast = !tab.broadcast;
         let msg = if tab.broadcast {
-            "Broadcast AKTIF: ketikan ke semua pane"
+            "Broadcast ON: typing goes to all panes"
         } else {
-            "Broadcast mati"
+            "Broadcast off"
         };
         let on = tab.broadcast;
         self.flash(msg, on);
@@ -716,8 +716,8 @@ impl App {
             && matches!(p.state, PaneState::Live { .. });
         if !dropped {
             let msg = match status {
-                Some(code) => format!("Sesi selesai (exit {code})"),
-                None => "Server menutup koneksi".to_string(),
+                Some(code) => format!("Session ended (exit {code})"),
+                None => "Server closed the connection".to_string(),
             };
             let old = std::mem::replace(
                 &mut p.state,
@@ -748,7 +748,7 @@ impl App {
         resume: Resume,
         now: Instant,
     ) {
-        let mut lost = Lost::new("Koneksi SSH terputus".into(), conn, resume, now);
+        let mut lost = Lost::new("SSH connection lost".into(), conn, resume, now);
         let group = lost.group();
         if let Some(peer) = self
             .tabs
@@ -851,7 +851,7 @@ impl App {
                 });
                 self.reconnect_tick();
             }
-            KeyCode::Esc => self.end_group(group, "Sambung ulang dibatalkan".into()),
+            KeyCode::Esc => self.end_group(group, "Reconnect canceled".into()),
             KeyCode::Char('x') => self.close_pane(ti, id),
             _ => {}
         }
@@ -925,7 +925,7 @@ impl App {
                 self.end_group(
                     group,
                     format!(
-                        "Gagal sambung ulang setelah {} percobaan: {err}",
+                        "Reconnect failed after {} attempts: {err}",
                         crate::reconnect::MAX_ATTEMPTS
                     ),
                 );
@@ -934,7 +934,7 @@ impl App {
         }
         if let Some(p) = self.pane_mut(id) {
             p.state = PaneState::Ended {
-                msg: format!("Gagal connect: {err}"),
+                msg: format!("Failed to connect: {err}"),
                 restorable: true,
             };
         }
@@ -964,10 +964,10 @@ async fn open_pane(
                     }),
                 )
             }
-            Err(e) => AppEvent::ConnectFailed(id, format!("gagal membuka SFTP: {e:#}")),
+            Err(e) => AppEvent::ConnectFailed(id, format!("failed to open SFTP: {e:#}")),
         },
         PaneKind::Snippet => {
-            AppEvent::ConnectFailed(id, "pane hasil snippet tidak membuka koneksi".into())
+            AppEvent::ConnectFailed(id, "snippet output pane does not open a connection".into())
         }
     }
 }
@@ -975,7 +975,7 @@ async fn open_pane(
 /// Kembalikan mode terminal ke normal sebelum shell baru (aplikasi layar
 /// penuh di sesi lama mungkin masih menyalakan alt screen / mouse), lalu
 /// beri penanda di scrollback.
-const RECONNECT_BANNER: &[u8] = b"\x1b[0m\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?25h\r\n\x1b[2m\xe2\x94\x80\xe2\x94\x80 tersambung ulang \xe2\x94\x80\xe2\x94\x80\x1b[0m\r\n";
+const RECONNECT_BANNER: &[u8] = b"\x1b[0m\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?25h\r\n\x1b[2m\xe2\x94\x80\xe2\x94\x80 reconnected \xe2\x94\x80\xe2\x94\x80\x1b[0m\r\n";
 
 async fn open_session(
     id: PaneId,
@@ -1009,6 +1009,6 @@ async fn open_session(
             }
             AppEvent::Connected(id, Box::new(Connected { session, conn }))
         }
-        Err(e) => AppEvent::ConnectFailed(id, format!("gagal membuka shell: {e:#}")),
+        Err(e) => AppEvent::ConnectFailed(id, format!("failed to open shell: {e:#}")),
     }
 }

@@ -40,7 +40,7 @@ pub fn fwd_delay(done: u32) -> Duration {
 }
 
 /// Pesan untuk forward yang tidak bisa disambung ulang tanpa input user.
-const NEED_LOGIN: &str = "perlu login manual — tekan Enter untuk start";
+const NEED_LOGIN: &str = "manual login required — press Enter to start";
 
 pub struct FwdPanel {
     pub selected: usize,
@@ -185,7 +185,7 @@ impl App {
         let Some(entry) = self.forward_entry(&f.host).cloned() else {
             self.fwd_rt.insert(
                 fid.to_string(),
-                FwdRuntime::Failed(format!("host \"{}\" tidak ditemukan", f.host)),
+                FwdRuntime::Failed(format!("host \"{}\" not found", f.host)),
             );
             return;
         };
@@ -207,7 +207,7 @@ impl App {
         self.fwd_rt
             .insert(fid_owned.clone(), FwdRuntime::Starting { retry });
         let socks = f.socks_user().map(|u| {
-            let label = format!("Password SOCKS \"{}\"", f.name);
+            let label = format!("SOCKS password \"{}\"", f.name);
             (u.to_string(), label, Forward::socks_vault_key(fid))
         });
         tokio::spawn(async move {
@@ -222,7 +222,7 @@ impl App {
                         .await?
                         .ok_or_else(|| {
                             anyhow::anyhow!(
-                                "password SOCKS tidak ada di vault (edit rule untuk mengisinya)"
+                                "SOCKS password not found in vault (edit the forward to set it)"
                             )
                         })?;
                     *auth = Some(SocksAuth {
@@ -285,8 +285,8 @@ impl App {
         match res.result {
             Ok(run) => {
                 let msg = match retry {
-                    Some(_) => format!("Forward \"{name}\" tersambung lagi"),
-                    None => format!("Forward \"{name}\" aktif di port {}", run.bound_port),
+                    Some(_) => format!("Forward \"{name}\" reconnected"),
+                    None => format!("Forward \"{name}\" running on port {}", run.bound_port),
                 };
                 self.flash(msg, false);
                 self.fwd_rt
@@ -314,7 +314,7 @@ impl App {
                         );
                     }
                     None => {
-                        self.flash(format!("Forward \"{name}\" gagal: {e}"), true);
+                        self.flash(format!("Forward \"{name}\" failed: {e}"), true);
                         self.fwd_rt.insert(fid, FwdRuntime::Failed(e));
                     }
                 }
@@ -345,7 +345,7 @@ impl App {
                 FwdRuntime::Reconnecting {
                     attempt: 0,
                     retry_at: now + fwd_delay(0),
-                    error: "koneksi SSH terputus".into(),
+                    error: "SSH connection lost".into(),
                 },
             );
         }
@@ -465,7 +465,7 @@ impl App {
                     }
                     match file.save(&self.paths.forwards_file()) {
                         Ok(()) => self.forwards = file,
-                        Err(e) => self.flash(format!("Gagal menyimpan: {e:#}"), true),
+                        Err(e) => self.flash(format!("Failed to save: {e:#}"), true),
                     }
                 }
             }
@@ -502,7 +502,7 @@ impl App {
         let vault_key = Forward::socks_vault_key(&fid);
         if fwd.socks_user().is_some() && socks_pass.is_none() && !self.vault.contains(&vault_key) {
             if let Some(form) = &mut p.form {
-                form.error = Some("Password SOCKS wajib diisi bila user diisi".into());
+                form.error = Some("SOCKS password is required when a user is set".into());
             }
             return;
         }
@@ -511,7 +511,7 @@ impl App {
         file.forwards.insert(fid.clone(), fwd);
         if let Err(e) = file.save(&self.paths.forwards_file()) {
             if let Some(form) = &mut p.form {
-                form.error = Some(format!("Gagal menyimpan: {e:#}"));
+                form.error = Some(format!("Failed to save: {e:#}"));
             }
             return;
         }
@@ -532,14 +532,14 @@ impl App {
         } else if let Some(pass) = socks_pass {
             if self.vault.is_unlocked() {
                 if let Err(e) = self.vault.set(&vault_key, &pass) {
-                    self.flash(format!("Gagal menyimpan ke vault: {e:#}"), true);
+                    self.flash(format!("Failed to save to vault: {e:#}"), true);
                     return;
                 }
             } else {
                 let create = !self.vault.exists();
                 self.modal = Some(Modal::Vault(
                     crate::vault_ui::VaultModal::new(create, vec![(vault_key, pass)])
-                        .with_note("Password SOCKS disimpan di vault (terenkripsi)."),
+                        .with_note("The SOCKS password will be stored in the vault (encrypted)."),
                 ));
                 vault_dialog = true;
             }
@@ -551,10 +551,10 @@ impl App {
         }
         match exposed {
             Some(bind) => self.flash(
-                format!("Disimpan. Peringatan: SOCKS terbuka di {bind} tanpa autentikasi"),
+                format!("Saved · Warning: SOCKS is open on {bind} with no authentication"),
                 true,
             ),
-            None => self.flash("Forward disimpan", false),
+            None => self.flash("Forward saved", false),
         }
     }
 
@@ -574,9 +574,9 @@ impl App {
                 if let Some(Modal::Forwards(p)) = &mut self.modal {
                     p.selected = p.selected.min(len.saturating_sub(1));
                 }
-                self.flash("Forward dihapus", false);
+                self.flash("Forward deleted", false);
             }
-            Err(e) => self.flash(format!("Gagal menyimpan: {e:#}"), true),
+            Err(e) => self.flash(format!("Failed to save: {e:#}"), true),
         }
     }
 

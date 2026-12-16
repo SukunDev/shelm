@@ -60,11 +60,11 @@ impl KdfInput {
     pub fn derive(&self, master: &str) -> Result<VaultKey> {
         let p = self.params;
         let params = Params::new(p.m_cost, p.t_cost, p.p_cost, Some(32))
-            .map_err(|e| anyhow!("parameter KDF: {e}"))?;
+            .map_err(|e| anyhow!("invalid KDF parameters: {e}"))?;
         let mut key = Zeroizing::new([0u8; 32]);
         Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
             .hash_password_into(master.as_bytes(), &self.salt, key.as_mut())
-            .map_err(|e| anyhow!("KDF gagal: {e}"))?;
+            .map_err(|e| anyhow!("KDF failed: {e}"))?;
         Ok(key)
     }
 }
@@ -78,7 +78,7 @@ pub enum UnlockError {
 impl std::fmt::Display for UnlockError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::WrongPassword => write!(f, "master password salah"),
+            Self::WrongPassword => write!(f, "wrong master password"),
             Self::Other(e) => write!(f, "{e}"),
         }
     }
@@ -115,10 +115,10 @@ struct Parsed {
 
 fn parse_header(bytes: &[u8]) -> Result<Parsed> {
     if bytes.len() < HEADER_FIXED || &bytes[..8] != MAGIC {
-        bail!("bukan file vault shelm");
+        bail!("not a shelm vault file");
     }
     if bytes[8] != VERSION {
-        bail!("versi vault {} tidak didukung", bytes[8]);
+        bail!("vault version {} not supported", bytes[8]);
     }
     let u32_at = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
     let params = KdfParams {
@@ -133,9 +133,11 @@ fn parse_header(bytes: &[u8]) -> Result<Parsed> {
     o += NONCE_LEN;
     let index_len = u32_at(o) as usize;
     o += 4;
-    let index_bytes = bytes.get(o..o + index_len).context("vault terpotong")?;
+    let index_bytes = bytes
+        .get(o..o + index_len)
+        .context("vault file truncated")?;
     let index: BTreeSet<String> =
-        serde_json::from_slice(index_bytes).context("index vault rusak")?;
+        serde_json::from_slice(index_bytes).context("vault index corrupted")?;
     Ok(Parsed {
         kdf: KdfInput { params, salt },
         nonce,
@@ -173,7 +175,7 @@ impl Vault {
                 (Some(p.kdf), p.index)
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, BTreeSet::new()),
-            Err(e) => return Err(e).with_context(|| format!("gagal membaca {}", path.display())),
+            Err(e) => return Err(e).with_context(|| format!("failed to read {}", path.display())),
         };
         Ok(Self {
             path: path.to_path_buf(),
@@ -242,7 +244,7 @@ impl Vault {
             serde_json::from_slice(&plain);
         plain.zeroize();
         let secrets = parsed
-            .map_err(|e| UnlockError::Other(format!("isi vault rusak: {e}")))?
+            .map_err(|e| UnlockError::Other(format!("vault contents corrupted: {e}")))?
             .into_iter()
             .map(|(k, v)| (k, Zeroizing::new(v)))
             .collect();
@@ -271,7 +273,7 @@ impl Vault {
         new: VaultKey,
     ) -> std::result::Result<(), UnlockError> {
         if !self.exists() {
-            return Err(UnlockError::Other("vault belum dibuat".into()));
+            return Err(UnlockError::Other("vault not created yet".into()));
         }
         let (p, secrets) = self.decrypt_file(&old)?;
         drop(old);
@@ -292,7 +294,7 @@ impl Vault {
     /// Buat vault baru yang kosong dan langsung terbuka.
     pub fn create_with_key(&mut self, kdf: KdfInput, key: VaultKey) -> Result<()> {
         if self.exists() {
-            bail!("vault sudah ada");
+            bail!("vault already exists");
         }
         self.kdf = Some(kdf);
         self.index.clear();
@@ -324,7 +326,7 @@ impl Vault {
     }
 
     pub fn set(&mut self, name: &str, value: &str) -> Result<()> {
-        let u = self.unlocked.as_mut().context("vault terkunci")?;
+        let u = self.unlocked.as_mut().context("vault is locked")?;
         u.secrets
             .insert(name.to_string(), Zeroizing::new(value.to_string()));
         self.index.insert(name.to_string());
@@ -337,7 +339,7 @@ impl Vault {
         if !self.index.contains(name) {
             return Ok(false);
         }
-        let u = self.unlocked.as_mut().context("vault terkunci")?;
+        let u = self.unlocked.as_mut().context("vault is locked")?;
         u.secrets.remove(name);
         self.index.remove(name);
         self.write()?;
@@ -345,8 +347,8 @@ impl Vault {
     }
 
     fn write(&self) -> Result<()> {
-        let u = self.unlocked.as_ref().context("vault terkunci")?;
-        let kdf = self.kdf.as_ref().context("vault belum dibuat")?;
+        let u = self.unlocked.as_ref().context("vault is locked")?;
+        let kdf = self.kdf.as_ref().context("vault not created yet")?;
         let nonce_bytes: [u8; NONCE_LEN] = random()?;
         let header = build_header(kdf, &nonce_bytes, &self.index)?;
         let plain: BTreeMap<&str, &str> = u
@@ -366,7 +368,7 @@ impl Vault {
                     aad: &header,
                 },
             )
-            .map_err(|_| anyhow!("enkripsi gagal"))?;
+            .map_err(|_| anyhow!("encryption failed"))?;
 
         if self.path.exists() {
             let _ = std::fs::copy(&self.path, self.path.with_extension("shelm.bak"));

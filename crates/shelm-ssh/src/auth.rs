@@ -47,7 +47,7 @@ async fn load_vault_key(id: &str, prompter: &Prompter) -> Result<Option<PrivateK
     match prompter.secret(prompt).await? {
         Some(pem) => Ok(Some(crate::keys::parse_private(&pem)?)),
         None => {
-            bail!("key \"{id}\" tidak tersedia: buka vault atau cek keychain")
+            bail!("key \"{id}\" unavailable: unlock the vault or check the keychain")
         }
     }
 }
@@ -86,12 +86,15 @@ pub async fn authenticate(
             vault_key: target.password_key(),
         };
         let Some(pass) = prompter.secret(prompt).await? else {
-            bail!("login dibatalkan");
+            bail!("login canceled");
         };
         if handle.authenticate_password(user, pass).await?.success() {
             info!("auth berhasil dengan password");
             return Ok(());
         }
     }
-    bail!("semua cara login gagal untuk {user}@{}", target.host)
+    bail!(
+        "all authentication methods failed for {user}@{}",
+        target.host
+    )
 }

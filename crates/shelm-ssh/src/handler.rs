@@ -98,8 +98,8 @@ impl client::Handler for ClientHandler {
                 }
                 Check::Changed(line) => {
                     anyhow::bail!(
-                        "HOST KEY BERUBAH untuk {} (known_hosts {label} baris {line}). \
-                         Koneksi ditolak, mungkin serangan MITM. Fingerprint baru: {fingerprint}",
+                        "HOST KEY CHANGED for {} (known_hosts {label} line {line}). \
+                         Connection refused, possible MITM attack. New fingerprint: {fingerprint}",
                         self.host
                     );
                 }
@@ -133,7 +133,7 @@ impl client::Handler for ClientHandler {
                 }
                 Ok(true)
             }
-            _ => anyhow::bail!("host key ditolak"),
+            _ => anyhow::bail!("host key rejected"),
         }
     }
 }

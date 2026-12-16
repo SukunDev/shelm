@@ -19,7 +19,7 @@ pub async fn open_sftp(conn: &Connection) -> Result<Arc<SftpSession>> {
     ch.request_subsystem(true, "sftp").await?;
     let sftp = SftpSession::new(ch.into_stream())
         .await
-        .context("server tidak mendukung SFTP")?;
+        .context("server does not support SFTP")?;
     Ok(Arc::new(sftp))
 }
 
@@ -79,7 +79,7 @@ impl Fs {
             Fs::Local => {
                 let mut rd = tokio::fs::read_dir(path)
                     .await
-                    .with_context(|| format!("gagal membuka {path}"))?;
+                    .with_context(|| format!("failed to open {path}"))?;
                 let mut v = Vec::new();
                 while let Some(e) = rd.next_entry().await? {
                     let name = e.file_name().to_string_lossy().into_owned();
@@ -110,7 +110,7 @@ impl Fs {
                 let rd = s
                     .read_dir(path)
                     .await
-                    .with_context(|| format!("gagal membuka {path}"))?;
+                    .with_context(|| format!("failed to open {path}"))?;
                 let mut v = Vec::new();
                 for e in rd {
                     let name = e.file_name().to_string();
@@ -170,11 +170,11 @@ impl Fs {
         match self {
             Fs::Local => tokio::fs::create_dir(path)
                 .await
-                .with_context(|| format!("gagal membuat {path}")),
+                .with_context(|| format!("failed to create {path}")),
             Fs::Remote(s) => s
                 .create_dir(path)
                 .await
-                .with_context(|| format!("gagal membuat {path}")),
+                .with_context(|| format!("failed to create {path}")),
         }
     }
 
@@ -188,28 +188,28 @@ impl Fs {
 
     pub async fn rename(&self, from: &str, to: &str) -> Result<()> {
         if self.exists(to).await {
-            bail!("{} sudah ada", file_name(to));
+            bail!("{} already exists", file_name(to));
         }
         match self {
             Fs::Local => tokio::fs::rename(from, to)
                 .await
-                .context("gagal mengganti nama"),
-            Fs::Remote(s) => s.rename(from, to).await.context("gagal mengganti nama"),
+                .context("failed to rename"),
+            Fs::Remote(s) => s.rename(from, to).await.context("failed to rename"),
         }
     }
 
     /// Hapus file atau direktori (rekursif).
     pub async fn remove(&self, path: &str, is_dir: bool) -> Result<()> {
         if path == "/" || path.is_empty() {
-            bail!("root tidak boleh dihapus");
+            bail!("cannot delete root");
         }
         match self {
             Fs::Local if is_dir => tokio::fs::remove_dir_all(path)
                 .await
-                .with_context(|| format!("gagal menghapus {path}")),
+                .with_context(|| format!("failed to delete {path}")),
             Fs::Local => tokio::fs::remove_file(path)
                 .await
-                .with_context(|| format!("gagal menghapus {path}")),
+                .with_context(|| format!("failed to delete {path}")),
             Fs::Remote(s) if is_dir => {
                 // Kumpulkan isi dulu, lalu hapus dari yang terdalam.
                 let mut dirs = vec![path.to_string()];
@@ -223,7 +223,7 @@ impl Fs {
                         } else {
                             s.remove_file(&p)
                                 .await
-                                .with_context(|| format!("gagal menghapus {p}"))?;
+                                .with_context(|| format!("failed to delete {p}"))?;
                         }
                     }
                     i += 1;
@@ -231,14 +231,14 @@ impl Fs {
                 for d in dirs.iter().rev() {
                     s.remove_dir(d.as_str())
                         .await
-                        .with_context(|| format!("gagal menghapus {d}"))?;
+                        .with_context(|| format!("failed to delete {d}"))?;
                 }
                 Ok(())
             }
             Fs::Remote(s) => s
                 .remove_file(path)
                 .await
-                .with_context(|| format!("gagal menghapus {path}")),
+                .with_context(|| format!("failed to delete {path}")),
         }
     }
 
@@ -251,10 +251,10 @@ impl Fs {
                 use std::os::unix::fs::PermissionsExt;
                 tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
                     .await
-                    .with_context(|| format!("gagal mengubah permission {path}"))
+                    .with_context(|| format!("failed to change permissions on {path}"))
             }
             #[cfg(not(unix))]
-            Fs::Local => bail!("chmod lokal tidak didukung di sistem ini"),
+            Fs::Local => bail!("local chmod not supported on this system"),
             Fs::Remote(s) => {
                 let attrs = FileAttributes {
                     permissions: Some(mode),
@@ -262,7 +262,7 @@ impl Fs {
                 };
                 s.set_metadata(path, attrs)
                     .await
-                    .with_context(|| format!("gagal mengubah permission {path}"))
+                    .with_context(|| format!("failed to change permissions on {path}"))
             }
         }
     }
@@ -288,14 +288,14 @@ impl Fs {
             Fs::Local => {
                 let m = tokio::fs::metadata(path)
                     .await
-                    .with_context(|| format!("gagal membaca {path}"))?;
+                    .with_context(|| format!("failed to read {path}"))?;
                 Ok((m.len(), mtime_of(&m)))
             }
             Fs::Remote(s) => {
                 let m = s
                     .metadata(path)
                     .await
-                    .with_context(|| format!("gagal membaca {path}"))?;
+                    .with_context(|| format!("failed to read {path}"))?;
                 Ok((m.size.unwrap_or(0), m.mtime.map(u64::from)))
             }
         }
@@ -309,9 +309,9 @@ impl Fs {
             .take(limit + 1)
             .read_to_end(&mut out)
             .await
-            .with_context(|| format!("gagal membaca {path}"))?;
+            .with_context(|| format!("failed to read {path}"))?;
         if out.len() as u64 > limit {
-            bail!("file lebih dari {}", human(limit));
+            bail!("file larger than {}", human(limit));
         }
         Ok(out)
     }
@@ -322,15 +322,15 @@ impl Fs {
         let mut w = self.open_write(path, None).await?;
         w.write_all(data)
             .await
-            .with_context(|| format!("gagal menulis {path}"))?;
+            .with_context(|| format!("failed to write {path}"))?;
         w.shutdown()
             .await
-            .with_context(|| format!("gagal menutup {path}"))
+            .with_context(|| format!("failed to close {path}"))
     }
 
     /// Buka untuk dibaca, mulai dari byte `offset`.
     async fn open_read_at(&self, path: &str, offset: u64) -> Result<Reader> {
-        let ctx = || format!("gagal membaca {path}");
+        let ctx = || format!("failed to read {path}");
         Ok(match self {
             Fs::Local => {
                 let mut f = tokio::fs::File::open(path).await.with_context(ctx)?;
@@ -356,7 +356,7 @@ impl Fs {
     /// Buka untuk ditulis: `None` = buat baru/kosongkan, `Some(off)` =
     /// lanjutkan file yang ada mulai byte `off`.
     async fn open_write(&self, path: &str, offset: Option<u64>) -> Result<Writer> {
-        let ctx = || format!("gagal menulis {path}");
+        let ctx = || format!("failed to write {path}");
         Ok(match (self, offset) {
             (Fs::Local, None) => Box::pin(tokio::fs::File::create(path).await.with_context(ctx)?),
             (Fs::Local, Some(off)) => {
@@ -520,7 +520,7 @@ pub async fn copy(
                 }
             }
             if progress.is_cancelled() {
-                bail!("dibatalkan");
+                bail!("canceled");
             }
         }
     }
@@ -573,7 +573,7 @@ async fn copy_one(
     progress: &Progress,
 ) -> Result<()> {
     if progress.is_cancelled() {
-        bail!("dibatalkan");
+        bail!("canceled");
     }
     let start = offset.unwrap_or(0);
     let mut r = src.open_read_at(s, start).await?;
@@ -584,23 +584,23 @@ async fn copy_one(
     loop {
         if progress.is_cancelled() {
             let _ = w.shutdown().await;
-            bail!("dibatalkan");
+            bail!("canceled");
         }
         let n = r
             .read(&mut buf)
             .await
-            .with_context(|| format!("gagal membaca {s}"))?;
+            .with_context(|| format!("failed to read {s}"))?;
         if n == 0 {
             break;
         }
         w.write_all(&buf[..n])
             .await
-            .with_context(|| format!("gagal menulis {d}"))?;
+            .with_context(|| format!("failed to write {d}"))?;
         progress.done_bytes.fetch_add(n as u64, Ordering::Relaxed);
     }
     w.shutdown()
         .await
-        .with_context(|| format!("gagal menutup {d}"))?;
+        .with_context(|| format!("failed to close {d}"))?;
     progress.done_files.fetch_add(1, Ordering::Relaxed);
     Ok(())
 }

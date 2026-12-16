@@ -28,16 +28,16 @@ pub struct SnippetsFile {
     pub snippets: BTreeMap<String, Snippet>,
 }
 
-const HEADER: &str = "# Snippet shelm. script boleh multi-baris (\"\"\"...\"\"\").\n\n";
+const HEADER: &str = "# shelm snippets. script may span multiple lines (\"\"\"...\"\"\").\n\n";
 
 impl SnippetsFile {
     pub fn load(path: &Path) -> Result<Self> {
         match std::fs::read_to_string(path) {
             Ok(s) => {
-                toml::from_str(&s).with_context(|| format!("format {} tidak valid", path.display()))
+                toml::from_str(&s).with_context(|| format!("failed to parse {}", path.display()))
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e).with_context(|| format!("gagal membaca {}", path.display())),
+            Err(e) => Err(e).with_context(|| format!("failed to read {}", path.display())),
         }
     }
 

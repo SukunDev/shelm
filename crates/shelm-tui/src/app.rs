@@ -285,13 +285,13 @@ impl App {
             let frame_at = self.next_frame.filter(|_| editor.is_none());
             let flash_at = self.flash.as_ref().map(|f| f.until);
             tokio::select! {
-                ev = async { input.as_mut().expect("input aktif").next().await }, if input.is_some() => match ev {
+                ev = async { input.as_mut().expect("input active").next().await }, if input.is_some() => match ev {
                     Some(Ok(ev)) => self.on_event(ev),
                     Some(Err(e)) => return Err(e.into()),
                     None => break,
                 },
-                status = async { (&mut editor.as_mut().expect("editor aktif").1).await }, if editor.is_some() => {
-                    let (job, _) = editor.take().expect("editor aktif");
+                status = async { (&mut editor.as_mut().expect("editor active").1).await }, if editor.is_some() => {
+                    let (job, _) = editor.take().expect("editor active");
                     self.editing = false;
                     crate::termmode::resume()?;
                     terminal.clear()?;
@@ -647,7 +647,8 @@ impl App {
                         }
                     }
                 }
-                KeyCode::Char('b')
+                // `d` = discard; `b` (buang) tetap diterima sebagai alias lama.
+                KeyCode::Char('d' | 'b')
                     if matches!(
                         self.modal,
                         Some(Modal::Confirm {
@@ -886,15 +887,19 @@ impl App {
                 self.quit = true;
                 return;
             }
-            (n, 0) => format!("{n} sesi aktif"),
-            (0, f) => format!("{f} forward aktif"),
-            (n, f) => format!("{n} sesi dan {f} forward aktif"),
+            (n, 0) => crate::plural(n, "active session", ""),
+            (0, f) => crate::plural(f, "running forward", ""),
+            (n, f) => format!(
+                "{}, {}",
+                crate::plural(n, "active session", ""),
+                crate::plural(f, "running forward", "")
+            ),
         };
         self.modal = Some(Modal::Confirm {
             message: if open > 0 {
-                format!("Tutup {what} dan keluar? Sesi dipulihkan saat dibuka lagi.")
+                format!("Close {what} and quit? Sessions are restored on next launch.")
             } else {
-                format!("Tutup {what} dan keluar?")
+                format!("Close {what} and quit?")
             },
             action: ConfirmAction::Quit,
         });
@@ -904,7 +909,7 @@ impl App {
     fn selected_for_connect(&mut self) -> Option<crate::hostlist::Entry> {
         let entry = self.list.selected_entry().cloned()?;
         if let Some(e) = &entry.error {
-            self.flash(format!("Gagal connect: {e}"), true);
+            self.flash(format!("Failed to connect: {e}"), true);
             return None;
         }
         if let Some(w) = &entry.warning {
@@ -961,7 +966,7 @@ impl App {
         let name = host.name.clone();
         file.hosts.insert(id.clone(), host);
         if let Err(e) = file.save(&self.paths.hosts_file()) {
-            form.error = Some(format!("Gagal menyimpan: {e:#}"));
+            form.error = Some(format!("Failed to save: {e:#}"));
             return;
         }
         self.file = file;
@@ -970,7 +975,7 @@ impl App {
         self.search.clear();
         self.list.set_query("");
         self.reload_entries(Some(Source::Shelm(id)));
-        self.flash(format!("Host \"{name}\" disimpan"), false);
+        self.flash(format!("Host \"{name}\" saved"), false);
     }
 
     fn confirm_delete(&mut self) {
@@ -978,7 +983,7 @@ impl App {
             return;
         };
         self.modal = Some(Modal::Confirm {
-            message: format!("Hapus host \"{}\"?", entry.host.name),
+            message: format!("Delete host \"{}\"?", entry.host.name),
             action: ConfirmAction::Delete(entry.source.id().to_string()),
         });
     }
@@ -998,9 +1003,9 @@ impl App {
                 }
                 self.forget_specs(id);
                 self.reload_entries(None);
-                self.flash(format!("Host \"{}\" dihapus", host.name), false);
+                self.flash(format!("Host \"{}\" deleted", host.name), false);
             }
-            Err(e) => self.flash(format!("Gagal menyimpan: {e:#}"), true),
+            Err(e) => self.flash(format!("Failed to save: {e:#}"), true),
         }
     }
 

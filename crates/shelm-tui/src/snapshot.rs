@@ -19,7 +19,7 @@ use crate::app::{App, View};
 use crate::layout::{Node, PaneId, SplitDir};
 use crate::reconnect::{Lost, Resume};
 use crate::session::{AppEvent, Leftover};
-use crate::specs_ui::{fmt_duration, now_secs};
+use crate::specs_ui::{ago, now_secs};
 use crate::tabs::{CwdSource, Pane, PaneKind, PaneState, Tab};
 
 /// Baris layar + history maksimum per pane.
@@ -169,13 +169,9 @@ pub(crate) fn parse_cwd_probe(out: &str) -> Vec<(String, String)> {
 }
 
 fn restore_banner(age: u64) -> Vec<u8> {
-    let when = if age < 60 {
-        "baru saja".to_string()
-    } else {
-        format!("{} lalu", fmt_duration(age))
-    };
+    let when = ago(age);
     format!(
-        "\x1b[0m\r\n\x1b[2m\u{2500}\u{2500} sesi dipulihkan \u{b7} disimpan {when} \u{2500}\u{2500}\x1b[0m\r\n"
+        "\x1b[0m\r\n\x1b[2m\u{2500}\u{2500} session restored \u{b7} saved {when} \u{2500}\u{2500}\x1b[0m\r\n"
     )
     .into_bytes()
 }
@@ -394,7 +390,13 @@ impl App {
         self.last_tab = ti;
         self.relayout();
         if skipped > 0 {
-            self.flash(format!("{skipped} pane dilewati: host sudah dihapus"), true);
+            self.flash(
+                format!(
+                    "{} skipped: host was deleted",
+                    crate::plural(skipped, "pane", "")
+                ),
+                true,
+            );
         }
     }
 

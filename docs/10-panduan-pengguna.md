@@ -2,6 +2,8 @@
 
 **shelm** adalah SSH workspace untuk terminal: host manager, terminal multi-tab dan split, SFTP, port forwarding, dan snippet dalam satu aplikasi TUI.
 
+> Tampilan aplikasi (menu, bantuan, pesan) berbahasa Inggris. Panduan ini tetap berbahasa Indonesia; nama tombolnya sama.
+
 ## Instalasi
 Paket siap pasang (Arch/CachyOS, Debian/Ubuntu, Fedora, tar.gz) ada di GitHub Releases; lihat [Rilis paket](21-rilis-paket.md). Build dari source:
 
@@ -105,10 +107,10 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 - Pane yang diakhiri dengan `exit`, atau yang ditutup dengan `^a x` / `^a &`, tidak dipulihkan.
 - Dialog keluar `^a q`:
   - `y`: keluar, dan sesi dipulihkan nanti
-  - `b`: keluar dan buang sesi
+  - `d` (*quit & discard*): keluar dan buang sesi; `b` tetap diterima sebagai alias lama
   - `n`: batal
 - Folder kerja paling andal bila server meneruskan `LC_*` (bawaan sshd di Debian/Ubuntu) atau shell mengirim OSC 7 (misalnya fish). Bila tidak, shell dibuka di home.
-- **Catatan keamanan:** isi layar disimpan tanpa enkripsi di `session.json`, dengan permission 0600. Bila layar berisi data sensitif, keluar dengan `b`.
+- **Catatan keamanan:** isi layar disimpan tanpa enkripsi di `session.json`, dengan permission 0600. Bila layar berisi data sensitif, keluar dengan `d`.
 
 Pane yang sesinya berakhir menampilkan pilihan: `r` sambung ulang, `x` tutup, `Esc` ke daftar host.
 
@@ -128,7 +130,7 @@ Bila **koneksi SSH putus**, pane tidak langsung berakhir. Muncul hitungan mundur
 ## SFTP
 `Tab` pindah panel · `Enter`/`⌫` masuk atau naik · `Space` tandai · `c` salin ke panel seberang · `r` rename · `m` mkdir · `D` hapus · `e` edit di `$EDITOR` · `p` chmod · `/` filter · `.` file tersembunyi · `C` batalkan transfer.
 
-Transfer menyalin hingga 4 file bersamaan. Bila nama file sudah ada di tujuan, pilih `t` untuk menimpa atau `l` untuk melanjutkan transfer yang sempat terputus atau dibatalkan.
+Transfer menyalin hingga 4 file bersamaan. Bila nama file sudah ada di tujuan, pilih `o` (*overwrite*) untuk menimpa atau `r` (*resume*) untuk melanjutkan transfer yang sempat terputus atau dibatalkan.
 
 `e` membuka file di editor kamu (`$VISUAL`/`$EDITOR`, default `vi`). Setelah editor ditutup, file remote diunggah kembali. Bila file di server berubah sementara kamu mengedit, shelm bertanya dulu, dan salinan lokal tidak pernah dibuang tanpa pemberitahuan.
 

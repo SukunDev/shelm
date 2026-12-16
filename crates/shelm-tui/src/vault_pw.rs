@@ -38,16 +38,16 @@ impl PasswordModal {
     fn validate(&self) -> Result<(), (usize, &'static str)> {
         let [old, new, again] = &self.fields;
         if old.text().is_empty() {
-            return Err((0, "Isi password lama"));
+            return Err((0, "Enter your current password"));
         }
         if new.text().is_empty() {
-            return Err((1, "Isi password baru"));
+            return Err((1, "Enter a new password"));
         }
         if new.text() != again.text() {
-            return Err((2, "Password baru tidak sama"));
+            return Err((2, "New passwords don't match"));
         }
         if new.text() == old.text() {
-            return Err((1, "Password baru harus beda"));
+            return Err((1, "New password must differ"));
         }
         Ok(())
     }
@@ -57,7 +57,7 @@ impl App {
     /// Tombol `P` di daftar host.
     pub(crate) fn open_password_modal(&mut self) {
         if !self.vault.exists() {
-            self.flash("Vault belum dibuat — tekan L", true);
+            self.flash("Vault not created yet · press L", true);
             return;
         }
         self.modal = Some(Modal::VaultPassword(PasswordModal::new()));
@@ -123,7 +123,7 @@ impl App {
     pub(crate) fn on_vault_rekey(&mut self, result: Result<RekeyKeys, String>) {
         let outcome = result.and_then(|(old, kdf, new)| {
             self.vault.rekey(old, kdf, new).map_err(|e| match e {
-                UnlockError::WrongPassword => "Password lama salah".to_string(),
+                UnlockError::WrongPassword => "Wrong current password".to_string(),
                 UnlockError::Other(e) => e,
             })
         });
@@ -132,7 +132,7 @@ impl App {
                 if matches!(self.modal, Some(Modal::VaultPassword(_))) {
                     self.modal = None;
                 }
-                self.flash("Master password diganti", false);
+                self.flash("Master password changed", false);
                 self.reload_entries(None);
             }
             Err(e) => {
@@ -164,21 +164,21 @@ mod tests {
     fn validation_rules() {
         assert_eq!(
             modal("", "baru-12345", "baru-12345").validate(),
-            Err((0, "Isi password lama"))
+            Err((0, "Enter your current password"))
         );
         assert_eq!(
             modal("lama", "", "").validate(),
-            Err((1, "Isi password baru"))
+            Err((1, "Enter a new password"))
         );
         // Tanpa batas panjang minimum.
         assert!(modal("lama", "x", "x").validate().is_ok());
         assert_eq!(
             modal("lama", "baru-12345", "baru-99999").validate(),
-            Err((2, "Password baru tidak sama"))
+            Err((2, "New passwords don't match"))
         );
         assert_eq!(
             modal("sama-12345", "sama-12345", "sama-12345").validate(),
-            Err((1, "Password baru harus beda"))
+            Err((1, "New password must differ"))
         );
         assert!(modal("lama", "baru-12345", "baru-12345").validate().is_ok());
     }

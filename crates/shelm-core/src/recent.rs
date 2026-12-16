@@ -25,7 +25,7 @@ impl RecentFile {
 
     pub fn save(&self, path: &Path) -> Result<()> {
         let body = serde_json::to_vec_pretty(self)?;
-        crate::persist::write_private_atomic(path, &[&body]).context("menyimpan recent.json")
+        crate::persist::write_private_atomic(path, &[&body]).context("failed to save recent.json")
     }
 }
 

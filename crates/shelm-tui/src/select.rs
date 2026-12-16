@@ -186,7 +186,10 @@ impl App {
         }
         let n = text.chars().count();
         self.copy_to_clipboard(&text);
-        self.flash(format!("{n} karakter disalin"), false);
+        self.flash(
+            format!("{} copied", crate::plural(n, "character", "")),
+            false,
+        );
     }
 }
 

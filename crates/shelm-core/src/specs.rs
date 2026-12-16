@@ -145,7 +145,7 @@ impl SpecsFile {
 
     pub fn save(&self, path: &Path) -> Result<()> {
         let body = serde_json::to_vec_pretty(self)?;
-        crate::persist::write_private_atomic(path, &[&body]).context("menyimpan specs.json")
+        crate::persist::write_private_atomic(path, &[&body]).context("failed to save specs.json")
     }
 }
 

@@ -45,85 +45,85 @@ pub struct Form {
 }
 
 const HOST_LABELS: &[&str] = &[
-    "Nama",
-    "Alamat",
+    "Name",
+    "Address",
     "Port",
     "User",
     "Key",
-    "Identitas",
-    "Grup",
+    "Identity",
+    "Group",
     "Jump host",
-    "Tag",
+    "Tags",
     "Startup",
 ];
 const HOST_HINTS: &[&str] = &[
     "",
-    "IP atau domain",
+    "IP or domain",
     "22",
-    "kosong = ikut identitas / grup",
-    "nama key keychain / path file (opsional)",
-    "nama identitas (opsional)",
-    "mis. Production",
-    "nama jump host (opsional, - = tanpa)",
-    "pisahkan dengan koma",
-    "perintah setelah login",
+    "empty = inherit from identity / group",
+    "keychain key name / file path (optional)",
+    "identity name (optional)",
+    "e.g. Production",
+    "jump host name (optional, - = none)",
+    "comma-separated",
+    "command to run after login",
 ];
 const GROUP_LABELS: &[&str] = &[
-    "Nama",
-    "Induk",
+    "Name",
+    "Parent",
     "User",
     "Port",
     "Key",
-    "Identitas",
+    "Identity",
     "Jump host",
 ];
 const GROUP_HINTS: &[&str] = &[
     "",
-    "grup induk (opsional)",
-    "berlaku untuk semua host di grup",
+    "parent group (optional)",
+    "applies to all hosts in the group",
     "22",
-    "nama key keychain / path file (opsional)",
-    "nama identitas (opsional)",
-    "jump host untuk semua host di grup",
+    "keychain key name / file path (optional)",
+    "identity name (optional)",
+    "jump host for all hosts in the group",
 ];
 const FORWARD_LABELS: &[&str] = &[
-    "Nama",
-    "Jenis",
+    "Name",
+    "Type",
     "Host",
     "Bind",
     "Target",
     "Auto-start",
-    "User SOCKS",
-    "Password SOCKS",
+    "SOCKS user",
+    "SOCKS pass",
 ];
 const FORWARD_HINTS: &[&str] = &[
-    "mis. Postgres prod",
-    "L = lokal→server · R = server→lokal · D = SOCKS",
-    "nama host di daftar",
-    "port lokal, mis. 15432 (R: port di server)",
-    "host:port tujuan, mis. 10.0.0.5:5432 (kosong untuk D)",
+    "e.g. Postgres prod",
+    "L = local→server · R = server→local · D = SOCKS",
+    "host name from the list",
+    "local port, e.g. 15432 (R: port on the server)",
+    "target host:port, e.g. 10.0.0.5:5432 (empty for D)",
     "y / n",
-    "hanya D; kosong = tanpa autentikasi",
-    "disimpan di vault; kosong = tidak diubah",
+    "D only; empty = no authentication",
+    "stored in the vault; empty = unchanged",
 ];
 /// Indeks field password SOCKS di form forward.
 const FORWARD_SOCKS_PASS: usize = 7;
-const SNIPPET_LABELS: &[&str] = &["Nama", "Tag", "Script", "Host default"];
+const SNIPPET_LABELS: &[&str] = &["Name", "Tags", "Script", "Target hosts"];
 const SNIPPET_HINTS: &[&str] = &[
-    "mis. Cek disk",
-    "pisahkan dengan koma",
-    "perintah; pakai \\n untuk baris baru",
-    "nama host, pisahkan dengan koma",
+    "e.g. Check disk",
+    "comma-separated",
+    "command; use \\n for new lines",
+    "host names, comma-separated",
 ];
-const KEYNAME_LABELS: &[&str] = &["Nama"];
-const KEYNAME_HINTS: &[&str] = &["mis. Deploy VPS"];
-const KEYIMPORT_LABELS: &[&str] = &["Nama", "File"];
+const KEYNAME_LABELS: &[&str] = &["Name"];
+const KEYNAME_HINTS: &[&str] = &["e.g. Deploy VPS"];
+const KEYIMPORT_LABELS: &[&str] = &["Name", "File"];
 const KEYIMPORT_HINTS: &[&str] = &[
-    "mis. Laptop lama",
-    "path private key, mis. ~/.ssh/id_ed25519",
+    "e.g. Old laptop",
+    "private key path, e.g. ~/.ssh/id_ed25519",
 ];
-const IDENTITY_LABELS: &[&str] = &["Nama", "User", "Key"];
-const IDENTITY_HINTS: &[&str] = &["mis. Deploy", "mis. root", "nama key keychain / path file"];
+const IDENTITY_LABELS: &[&str] = &["Name", "User", "Key"];
+const IDENTITY_HINTS: &[&str] = &["e.g. Deploy", "e.g. root", "keychain key name / file path"];
 
 /// Tampilan field jump: nama host, "-" untuk "tanpa jump", kosong = warisi.
 fn jump_display(j: &Option<String>, file: &HostsFile) -> String {
@@ -270,10 +270,10 @@ impl Form {
         &self,
         find_host: impl Fn(&str) -> Option<String>,
     ) -> Result<Forward, String> {
-        let kind = ForwardKind::parse(self.fields[1].text()).ok_or("Jenis harus L, R, atau D")?;
-        let host_name = self.val(2).ok_or("Host wajib diisi")?;
-        let host = find_host(&host_name)
-            .ok_or_else(|| format!("Host \"{host_name}\" tidak ada di daftar"))?;
+        let kind = ForwardKind::parse(self.fields[1].text()).ok_or("Type must be L, R or D")?;
+        let host_name = self.val(2).ok_or("Host is required")?;
+        let host =
+            find_host(&host_name).ok_or_else(|| format!("Host \"{host_name}\" not found"))?;
         let auto = matches!(
             self.fields[5].text().trim().to_ascii_lowercase().as_str(),
             "y" | "ya" | "yes" | "1" | "true"
@@ -323,8 +323,8 @@ impl Form {
         &self,
         find_host: impl Fn(&str) -> Option<String>,
     ) -> Result<Snippet, String> {
-        let name = self.val(0).ok_or("Nama wajib diisi")?;
-        let raw = self.val(2).ok_or("Script wajib diisi")?;
+        let name = self.val(0).ok_or("Name is required")?;
+        let raw = self.val(2).ok_or("Script is required")?;
         // Kebalikan dari escape di `snippet()`: \n → baris baru, \\ → \.
         let mut script = String::new();
         let mut chars = raw.chars().peekable();
@@ -356,7 +356,7 @@ impl Form {
         };
         let mut hosts = Vec::new();
         for h in split(3) {
-            hosts.push(find_host(&h).ok_or_else(|| format!("Host \"{h}\" tidak ada di daftar"))?);
+            hosts.push(find_host(&h).ok_or_else(|| format!("Host \"{h}\" not found"))?);
         }
         script.push('\n');
         Ok(Snippet {
@@ -416,14 +416,14 @@ impl Form {
             format!("{VAULT_PREFIX}{id}")
         } else if let Some(id) = v.strip_prefix(VAULT_PREFIX) {
             if !keys.keys.contains_key(id.trim()) {
-                return Err(format!("Key \"{id}\" tidak ada di keychain"));
+                return Err(format!("Key \"{id}\" not found in keychain"));
             }
             v
         } else if v.contains('/') || v.starts_with('~') {
             v
         } else {
             return Err(format!(
-                "Key \"{v}\" tidak ada di keychain (atau isi path file)"
+                "Key \"{v}\" not found in keychain (or enter a file path)"
             ));
         };
         self.fields[i] = LineInput::new(raw);
@@ -432,19 +432,19 @@ impl Form {
 
     pub fn title(&self) -> &'static str {
         match (self.kind, &self.mode) {
-            (FormKind::Host, FormMode::New) => " Host baru ",
+            (FormKind::Host, FormMode::New) => " New host ",
             (FormKind::Host, FormMode::Edit(_)) => " Edit host ",
-            (FormKind::Group, FormMode::Edit(_)) => " Edit grup ",
-            (FormKind::Group, _) => " Grup baru ",
-            (FormKind::Identity, FormMode::Edit(_)) => " Edit identitas ",
-            (FormKind::Identity, _) => " Identitas baru ",
+            (FormKind::Group, FormMode::Edit(_)) => " Edit group ",
+            (FormKind::Group, _) => " New group ",
+            (FormKind::Identity, FormMode::Edit(_)) => " Edit identity ",
+            (FormKind::Identity, _) => " New identity ",
             (FormKind::Forward, FormMode::Edit(_)) => " Edit forward ",
-            (FormKind::Forward, _) => " Forward baru ",
+            (FormKind::Forward, _) => " New forward ",
             (FormKind::Snippet, FormMode::Edit(_)) => " Edit snippet ",
-            (FormKind::Snippet, _) => " Snippet baru ",
-            (FormKind::KeyName, FormMode::Edit(_)) => " Ganti nama key ",
-            (FormKind::KeyName, _) => " Key ed25519 baru ",
-            (FormKind::KeyImport, _) => " Impor private key ",
+            (FormKind::Snippet, _) => " New snippet ",
+            (FormKind::KeyName, FormMode::Edit(_)) => " Rename key ",
+            (FormKind::KeyName, _) => " New ed25519 key ",
+            (FormKind::KeyImport, _) => " Import private key ",
         }
     }
 
@@ -477,7 +477,7 @@ impl Form {
                 .ok()
                 .filter(|&p| p > 0)
                 .map(Some)
-                .ok_or_else(|| "Port harus 1–65535".to_string()),
+                .ok_or_else(|| "Port must be 1–65535".to_string()),
         }
     }
 
@@ -495,9 +495,9 @@ impl Form {
             Some(v) => {
                 let (id, _) = file
                     .find_host(&v)
-                    .ok_or_else(|| format!("Jump host \"{v}\" tidak ada di daftar"))?;
+                    .ok_or_else(|| format!("Jump host \"{v}\" not found"))?;
                 if Some(id.as_str()) == me {
-                    return Err("Host tidak bisa jadi jump host dirinya sendiri".into());
+                    return Err("A host can't be its own jump host".into());
                 }
                 Ok(Some(id.clone()))
             }
@@ -510,15 +510,15 @@ impl Form {
             Some(name) => ids
                 .find(&name)
                 .map(Some)
-                .ok_or_else(|| format!("Identitas \"{name}\" tidak ada; buat lewat menu i")),
+                .ok_or_else(|| format!("Identity \"{name}\" not found (add one with i)")),
         }
     }
 
     /// Validasi form host. Grup baru dibuat di `file` bila perlu.
     pub fn build_host(&self, file: &mut HostsFile, ids: &IdentitiesFile) -> Result<Host, String> {
-        let address = self.val(1).ok_or("Alamat wajib diisi")?;
+        let address = self.val(1).ok_or("Address is required")?;
         if address.contains(char::is_whitespace) {
-            return Err("Alamat tidak boleh mengandung spasi".into());
+            return Err("Address must not contain spaces".into());
         }
         let port = self.port(2)?;
         let identity = self.identity_ref(5, ids)?;
@@ -550,13 +550,13 @@ impl Form {
         ids: &IdentitiesFile,
         editing: Option<&str>,
     ) -> Result<Group, String> {
-        let name = self.val(0).ok_or("Nama grup wajib diisi")?;
+        let name = self.val(0).ok_or("Group name is required")?;
         if let Some((id, _)) = file
             .groups
             .iter()
             .find(|(id, g)| g.name.eq_ignore_ascii_case(&name) && Some(id.as_str()) != editing)
         {
-            return Err(format!("Nama grup sudah dipakai ({id})"));
+            return Err(format!("Group name already in use ({id})"));
         }
         let parent = match self.val(1) {
             None => None,
@@ -566,11 +566,11 @@ impl Form {
                     .iter()
                     .find(|(id, g)| g.name.eq_ignore_ascii_case(&p) || id.eq_ignore_ascii_case(&p))
                     .map(|(id, _)| id.clone())
-                    .ok_or_else(|| format!("Grup induk \"{p}\" tidak ada"))?;
+                    .ok_or_else(|| format!("Parent group \"{p}\" not found"))?;
                 if let Some(me) = editing
                     && file.is_ancestor_or_self(me, &id)
                 {
-                    return Err("Grup induk membentuk siklus".into());
+                    return Err("Parent group creates a cycle".into());
                 }
                 Some(id)
             }
@@ -591,11 +591,11 @@ impl Form {
         ids: &IdentitiesFile,
         editing: Option<&str>,
     ) -> Result<Identity, String> {
-        let name = self.val(0).ok_or("Nama identitas wajib diisi")?;
+        let name = self.val(0).ok_or("Identity name is required")?;
         if let Some(id) = ids.find(&name)
             && Some(id.as_str()) != editing
         {
-            return Err(format!("Nama identitas sudah dipakai ({id})"));
+            return Err(format!("Identity name already in use ({id})"));
         }
         Ok(Identity {
             name,
@@ -659,7 +659,7 @@ mod tests {
         assert!(
             f.build_host(&mut file, &ids())
                 .unwrap_err()
-                .contains("Identitas")
+                .contains("Identity")
         );
         set(&mut f, 5, "");
         assert_eq!(f.build_host(&mut file, &ids()).unwrap().name, "host");
@@ -679,7 +679,7 @@ mod tests {
         assert!(
             f.build_host(&mut file, &ids())
                 .unwrap_err()
-                .contains("dirinya sendiri")
+                .contains("own jump host")
         );
         let mut g = Form::host(&Host::default(), &file, &ids(), FormMode::New);
         set(&mut g, 1, "10.0.0.1");
@@ -707,14 +707,14 @@ mod tests {
         assert!(
             f.build_group(&file, &ids(), Some("a"))
                 .unwrap_err()
-                .contains("siklus")
+                .contains("cycle")
         );
         set(&mut f, 1, "");
         set(&mut f, 0, "b");
         assert!(
             f.build_group(&file, &ids(), Some("a"))
                 .unwrap_err()
-                .contains("sudah dipakai")
+                .contains("already in use")
         );
     }
 
@@ -740,7 +740,7 @@ mod tests {
         assert!(form.build_forward(find).is_err());
         set(&mut form, 1, "R");
         set(&mut form, 2, "nope");
-        assert!(form.build_forward(find).unwrap_err().contains("tidak ada"));
+        assert!(form.build_forward(find).unwrap_err().contains("not found"));
     }
 
     #[test]

@@ -25,12 +25,14 @@ pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
             algorithm,
             fingerprint,
         } => (
-            " Host belum dikenal ",
+            " Unknown host ",
             vec![
-                Line::raw(format!("Keaslian {host}:{port} belum bisa dipastikan.")),
+                Line::raw(format!(
+                    "The authenticity of {host}:{port} can't be verified."
+                )),
                 Line::raw(""),
                 Line::from(vec![
-                    Span::styled("Tipe key     ", DIM),
+                    Span::styled("Key type     ", DIM),
                     Span::raw(algorithm.clone()),
                 ]),
                 Line::from(vec![
@@ -40,11 +42,11 @@ pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
                 Line::raw(""),
                 Line::from(vec![
                     key("y"),
-                    Span::raw(" percaya & simpan   "),
+                    Span::raw(" trust & save   "),
                     key("o"),
-                    Span::raw(" izinkan sekali   "),
+                    Span::raw(" allow once   "),
                     key("n"),
-                    Span::raw(" tolak"),
+                    Span::raw(" reject"),
                 ]),
             ],
         ),
@@ -52,46 +54,44 @@ pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
             let what = match prompt {
                 Prompt::VaultKey { name, .. } => format!("Key \"{name}\""),
                 Prompt::VaultSecret { label, .. } => label.clone(),
-                Prompt::Passphrase { path, .. } => format!("Passphrase {}", tilde(path)),
-                Prompt::Password { user, host, .. } => format!("Password {user}@{host}"),
+                Prompt::Passphrase { path, .. } => format!("Passphrase for {}", tilde(path)),
+                Prompt::Password { user, host, .. } => format!("Password for {user}@{host}"),
                 Prompt::UnknownHostKey { .. } => String::new(),
             };
             (
-                " Buka vault ",
+                " Unlock vault ",
                 vec![
-                    Line::raw(format!("{what} tersimpan di vault.")),
-                    Line::raw("Masukkan master password:"),
+                    Line::raw(format!("{what} is stored in the vault.")),
+                    Line::raw("Enter the master password:"),
                 ],
             )
         }
         Prompt::Password {
             user, host, retry, ..
         } => {
-            let mut l = vec![Line::raw(format!("Password untuk {user}@{host}"))];
+            let mut l = vec![Line::raw(format!("Password for {user}@{host}"))];
             if *retry {
-                l.push(Line::from(Span::styled("Password salah, coba lagi.", red)));
+                l.push(Line::from(Span::styled("Wrong password, try again.", red)));
             }
             (" Password ", l)
         }
         Prompt::VaultKey { name, .. } => (
             " Keychain ",
-            vec![Line::raw(format!(
-                "Mengambil key \"{name}\" dari keychain…"
-            ))],
+            vec![Line::raw(format!("Fetching key \"{name}\" from keychain…"))],
         ),
         Prompt::VaultSecret { label, .. } => (
             " Vault ",
-            vec![Line::raw(format!("Mengambil {label} dari vault…"))],
+            vec![Line::raw(format!("Fetching {label} from vault…"))],
         ),
         Prompt::Passphrase { path, retry, .. } => {
-            let mut l = vec![Line::raw(format!("Passphrase untuk {}", tilde(path)))];
+            let mut l = vec![Line::raw(format!("Passphrase for {}", tilde(path)))];
             if *retry {
                 l.push(Line::from(Span::styled(
-                    "Passphrase salah, coba lagi.",
+                    "Wrong passphrase, try again.",
                     red,
                 )));
             }
-            (" Passphrase key ", l)
+            (" Key passphrase ", l)
         }
     };
     if !matches!(p.req.prompt, Prompt::UnknownHostKey { .. }) {
@@ -105,29 +105,29 @@ pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
         lines.push(Line::raw(""));
         let hint = if p.busy {
             Line::from(Span::styled(
-                "Membuka vault…",
+                "Unlocking vault…",
                 Style::new().fg(Color::Yellow),
             ))
         } else if p.stage == PromptStage::Unlock {
             Line::from(vec![
                 key("Enter"),
-                Span::raw(" buka   "),
+                Span::raw(" unlock   "),
                 key("Esc"),
-                Span::raw(" ketik manual"),
+                Span::raw(" type manually"),
             ])
         } else {
             let mut h = vec![
                 key("Enter"),
-                Span::raw(" kirim   "),
+                Span::raw(" submit   "),
                 key("Esc"),
-                Span::raw(" batal"),
+                Span::raw(" cancel"),
             ];
             if p.req.prompt.vault_key().is_some() {
                 let mark = if p.save { "[x]" } else { "[ ]" };
                 h.extend([
                     Span::raw("   "),
                     key("Tab"),
-                    Span::raw(format!(" {mark} simpan ke vault")),
+                    Span::raw(format!(" {mark} save to vault")),
                 ]);
             }
             Line::from(h)
@@ -162,13 +162,13 @@ pub(super) fn draw_vault_modal(f: &mut Frame, m: &VaultModal, area: Rect) {
         lines.push(Line::raw(""));
     }
     let title = if m.create {
-        lines.push(Line::raw("Buat master password untuk vault."));
+        lines.push(Line::raw("Create a master password for the vault."));
         lines.push(Line::from(Span::styled(
-            "Tidak bisa dipulihkan bila lupa.",
+            "It can't be recovered if you forget it.",
             Style::new().fg(Color::Yellow),
         )));
         lines.push(Line::raw(""));
-        for (i, (label, input)) in [("Master password", &m.master), ("Ulangi", &m.confirm)]
+        for (i, (label, input)) in [("Master password", &m.master), ("Confirm", &m.confirm)]
             .into_iter()
             .enumerate()
         {
@@ -184,13 +184,13 @@ pub(super) fn draw_vault_modal(f: &mut Frame, m: &VaultModal, area: Rect) {
             }
             lines.push(line);
         }
-        " Buat vault "
+        " Create vault "
     } else {
         lines.push(Line::raw("Master password:"));
         let (line, col) = input_line(&m.master, field_w, true);
         cursor = Some((lines.len(), col));
         lines.push(line);
-        " Buka vault "
+        " Unlock vault "
     };
     if let Some(e) = &m.error {
         lines.push(Line::from(Span::styled(
@@ -200,21 +200,21 @@ pub(super) fn draw_vault_modal(f: &mut Frame, m: &VaultModal, area: Rect) {
     }
     lines.push(Line::raw(""));
     lines.push(if m.busy {
-        Line::from(Span::styled("Memproses…", Style::new().fg(Color::Yellow)))
+        Line::from(Span::styled("Processing…", Style::new().fg(Color::Yellow)))
     } else {
         let skip = if m.pending.is_empty() {
-            " batal"
+            " cancel"
         } else {
-            " jangan simpan"
+            " don't save"
         };
         let mut h = vec![
             key("Enter"),
-            Span::raw(" lanjut   "),
+            Span::raw(" next   "),
             key("Esc"),
             Span::raw(skip),
         ];
         if m.create {
-            h.extend([Span::raw("   "), key("Tab"), Span::raw(" pindah")]);
+            h.extend([Span::raw("   "), key("Tab"), Span::raw(" move")]);
         }
         Line::from(h)
     });
@@ -235,11 +235,11 @@ pub(super) fn draw_password_modal(f: &mut Frame, m: &crate::vault_pw::PasswordMo
     let w = 64.min(area.width);
     let field_w = w.saturating_sub(10) as usize;
     let mut lines = vec![
-        Line::raw("Masukkan password lama untuk konfirmasi."),
+        Line::raw("Enter your current password to confirm."),
         Line::raw(""),
     ];
     let mut cursor = None;
-    for (i, label) in ["Password lama", "Password baru", "Ulangi password baru"]
+    for (i, label) in ["Current password", "New password", "Confirm new password"]
         .into_iter()
         .enumerate()
     {
@@ -263,15 +263,15 @@ pub(super) fn draw_password_modal(f: &mut Frame, m: &crate::vault_pw::PasswordMo
     }
     lines.push(Line::raw(""));
     lines.push(if m.busy {
-        Line::from(Span::styled("Memproses…", Style::new().fg(Color::Yellow)))
+        Line::from(Span::styled("Processing…", Style::new().fg(Color::Yellow)))
     } else {
         Line::from(vec![
             key("Enter"),
-            Span::raw(" lanjut   "),
+            Span::raw(" next   "),
             key("Esc"),
-            Span::raw(" batal   "),
+            Span::raw(" cancel   "),
             key("Tab"),
-            Span::raw(" pindah"),
+            Span::raw(" move"),
         ])
     });
     let (r, block) = dialog(
@@ -279,7 +279,7 @@ pub(super) fn draw_password_modal(f: &mut Frame, m: &crate::vault_pw::PasswordMo
         area,
         w,
         lines.len() as u16 + 2,
-        " Ganti master password ",
+        " Change master password ",
         ACCENT,
     );
     let inner = block.inner(r);
@@ -305,7 +305,16 @@ pub(super) fn draw_form(f: &mut Frame, form: &Form, area: Rect, show_cursor: boo
         .title(Span::styled(form.title(), Style::new().bold()));
     let inner = block.inner(r);
     f.render_widget(block, r);
-    let value_w = inner.width.saturating_sub(14) as usize;
+    // Lebar kolom label mengikuti label terpanjang (minimal 10).
+    let label_w = form
+        .labels
+        .iter()
+        .map(|l| l.chars().count())
+        .max()
+        .unwrap_or(0)
+        .max(10);
+    let prefix_w = label_w as u16 + 4; // " " + label + " │ "
+    let value_w = inner.width.saturating_sub(prefix_w) as usize;
     let mut lines = Vec::new();
     lines.push(Line::raw(""));
     let mut cursor = None;
@@ -324,11 +333,14 @@ pub(super) fn draw_form(f: &mut Frame, form: &Form, area: Rect, show_cursor: boo
             Span::raw(text)
         };
         lines.push(Line::from(vec![
-            Span::styled(format!(" {lbl:>10} │ "), lstyle),
+            Span::styled(format!(" {lbl:>label_w$} │ "), lstyle),
             value,
         ]));
         if focused {
-            cursor = Some((inner.x + 14 + cur as u16, inner.y + lines.len() as u16 - 1));
+            cursor = Some((
+                inner.x + prefix_w + cur as u16,
+                inner.y + lines.len() as u16 - 1,
+            ));
         }
     }
     lines.push(Line::raw(""));
@@ -339,10 +351,10 @@ pub(super) fn draw_form(f: &mut Frame, form: &Form, area: Rect, show_cursor: boo
         )));
     } else {
         lines.push(Line::from(hints(&[
-            ("Tab/↑↓", "pindah"),
-            ("Enter", "lanjut"),
-            ("Ctrl+S", "simpan"),
-            ("Esc", "batal"),
+            ("Tab/↑↓", "move"),
+            ("Enter", "next"),
+            ("Ctrl+S", "save"),
+            ("Esc", "cancel"),
         ])));
     }
     f.render_widget(Paragraph::new(lines), inner);

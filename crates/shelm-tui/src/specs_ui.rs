@@ -59,10 +59,10 @@ impl App {
                 .into_owned();
             let mut specs = parse_probe(&text);
             specs.error = match res {
-                Err(_) => Some("waktu habis".into()),
+                Err(_) => Some("timed out".into()),
                 Ok(Err(e)) => Some(format!("{e:#}")),
                 Ok(Ok(_)) if specs.os.is_none() && specs.kernel.is_none() => {
-                    Some("keluaran tidak dikenali".into())
+                    Some("unrecognized output".into())
                 }
                 Ok(Ok(_)) => None,
             };
@@ -103,7 +103,7 @@ impl App {
     }
 }
 
-/// `3982620` kB → `3,8 GB`; di bawah 1 GB ditulis dalam MB.
+/// `3982620` kB → `3.8 GB`; di bawah 1 GB ditulis dalam MB.
 pub(crate) fn fmt_kb(kb: u64) -> String {
     let mb = kb as f64 / 1024.0;
     if mb < 1024.0 {
@@ -115,26 +115,30 @@ pub(crate) fn fmt_kb(kb: u64) -> String {
     } else {
         format!("{}", gb.round() as u64)
     };
-    format!("{} GB", s.replace('.', ","))
+    format!("{s} GB")
 }
 
-/// Durasi ringkas: `12 hari`, `5 jam`, `3 mnt`.
+/// Durasi ringkas: `12d`, `5h`, `3m`; di bawah semenit `just now`.
 pub(crate) fn fmt_duration(secs: u64) -> String {
     match secs {
-        s if s >= 86_400 => format!("{} hari", s / 86_400),
-        s if s >= 3_600 => format!("{} jam", s / 3_600),
-        s if s >= 60 => format!("{} mnt", s / 60),
-        _ => "baru saja".into(),
+        s if s >= 86_400 => format!("{}d", s / 86_400),
+        s if s >= 3_600 => format!("{}h", s / 3_600),
+        s if s >= 60 => format!("{}m", s / 60),
+        _ => "just now".into(),
+    }
+}
+
+/// Waktu relatif: `just now`, `5m ago`, `3d ago`.
+pub(crate) fn ago(secs: u64) -> String {
+    if secs < 60 {
+        "just now".into()
+    } else {
+        format!("{} ago", fmt_duration(secs))
     }
 }
 
 pub(crate) fn fmt_ago(fetched_at: u64, now: u64) -> String {
-    let d = now.saturating_sub(fetched_at);
-    if d < 60 {
-        "diambil baru saja".into()
-    } else {
-        format!("diambil {} lalu", fmt_duration(d))
-    }
+    format!("fetched {}", ago(now.saturating_sub(fetched_at)))
 }
 
 /// Batang pemakaian sepanjang `width` sel.
@@ -153,13 +157,17 @@ mod tests {
 
     #[test]
     fn formats_sizes_and_durations() {
-        assert_eq!(fmt_kb(3982620), "3,8 GB");
+        assert_eq!(fmt_kb(3982620), "3.8 GB");
         assert_eq!(fmt_kb(41152736), "39 GB");
         assert_eq!(fmt_kb(524288), "512 MB");
-        assert_eq!(fmt_duration(1036800), "12 hari");
-        assert_eq!(fmt_duration(7200), "2 jam");
-        assert_eq!(fmt_ago(1000, 1030), "diambil baru saja");
-        assert_eq!(fmt_ago(1000, 1000 + 300), "diambil 5 mnt lalu");
+        assert_eq!(fmt_duration(1036800), "12d");
+        assert_eq!(fmt_duration(7200), "2h");
+        assert_eq!(fmt_duration(30), "just now");
+        assert_eq!(ago(59), "just now");
+        assert_eq!(ago(300), "5m ago");
+        assert_eq!(ago(3 * 86_400 + 5), "3d ago");
+        assert_eq!(fmt_ago(1000, 1030), "fetched just now");
+        assert_eq!(fmt_ago(1000, 1000 + 300), "fetched 5m ago");
     }
 
     #[test]

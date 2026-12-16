@@ -100,7 +100,7 @@ pub async fn connect(
                         .channel_open_direct_tcpip(t.host.clone(), t.port as u32, "127.0.0.1", 0)
                         .await
                         .with_context(|| {
-                            format!("jump host menolak meneruskan ke {}:{}", t.host, t.port)
+                            format!("jump host refused to forward to {}:{}", t.host, t.port)
                         })?;
                     client::connect_stream(client_config(), ch.into_stream(), handler).await
                 }
@@ -108,18 +108,18 @@ pub async fn connect(
         };
         let mut handle = tokio::time::timeout(CONNECT_TIMEOUT, step)
             .await
-            .map_err(|_| anyhow::anyhow!("timeout saat connect ke {label}{}:{}", t.host, t.port))?
-            .with_context(|| format!("gagal connect ke {label}{}:{}", t.host, t.port))?;
+            .map_err(|_| anyhow::anyhow!("timed out connecting to {label}{}:{}", t.host, t.port))?
+            .with_context(|| format!("failed to connect to {label}{}:{}", t.host, t.port))?;
         auth::authenticate(&mut handle, t, &prompter)
             .await
-            .with_context(|| format!("login ke {label}{}@{} gagal", t.user, t.host))?;
+            .with_context(|| format!("login to {label}{}@{} failed", t.user, t.host))?;
         if let Some(p) = prev.take() {
             hops.push(p);
         }
         prev = Some(handle);
         last_registry = registry;
     }
-    let handle = prev.expect("rantai minimal berisi target");
+    let handle = prev.expect("chain contains at least the target");
     Ok(Connection {
         handle,
         hops,

@@ -33,9 +33,9 @@ impl App {
             .border_style(Style::new().fg(ACCENT))
             .title(Line::from(vec![
                 Span::raw(" "),
-                tab(ManageKind::Groups, "Grup"),
+                tab(ManageKind::Groups, "Groups"),
                 Span::raw(" "),
-                tab(ManageKind::Identities, "Identitas"),
+                tab(ManageKind::Identities, "Identities"),
                 Span::raw(" "),
                 tab(ManageKind::Keys, "Keychain"),
                 Span::raw(" "),
@@ -48,18 +48,18 @@ impl App {
 
         if items.is_empty() {
             let what = match m.kind {
-                ManageKind::Groups => "grup",
-                ManageKind::Identities => "identitas",
-                ManageKind::Keys => "key di keychain",
+                ManageKind::Groups => "groups",
+                ManageKind::Identities => "identities",
+                ManageKind::Keys => "keys in the keychain",
             };
             let add = if m.kind == ManageKind::Keys { "g" } else { "n" };
             let text = Text::from(vec![
                 Line::raw(""),
-                Line::raw(format!("Belum ada {what}.")),
+                Line::raw(format!("No {what} yet.")),
                 Line::from(vec![
-                    Span::raw("Tekan "),
+                    Span::raw("Press "),
                     key(add),
-                    Span::raw(" untuk menambah."),
+                    Span::raw(" to add one."),
                 ]),
             ]);
             f.render_widget(Paragraph::new(text).centered(), list_area);
@@ -117,33 +117,33 @@ impl App {
                 .unwrap_or(id);
             Line::from(vec![
                 Span::styled(
-                    format!("Hapus \"{name}\"? "),
+                    format!("Delete \"{name}\"? "),
                     Style::new().fg(Color::Yellow),
                 ),
                 key("y"),
-                Span::raw(" ya  "),
+                Span::raw(" yes  "),
                 key("n"),
-                Span::raw(" batal"),
+                Span::raw(" cancel"),
             ])
         } else if let Some(e) = &m.error {
             Line::from(Span::styled(format!("✖ {e}"), Style::new().fg(Color::Red)))
         } else if m.kind == ManageKind::Keys {
             Line::from(hints(&[
-                ("g", "buat key"),
-                ("i", "impor file"),
-                ("c", "salin public key"),
-                ("e", "ganti nama"),
-                ("d", "hapus"),
-                ("Tab", "pindah tab"),
-                ("Esc", "tutup"),
+                ("g", "generate"),
+                ("i", "import file"),
+                ("c", "copy public key"),
+                ("e", "rename"),
+                ("d", "delete"),
+                ("Tab", "switch tab"),
+                ("Esc", "close"),
             ]))
         } else {
             Line::from(hints(&[
-                ("n", "baru"),
+                ("n", "new"),
                 ("e/Enter", "edit"),
-                ("d", "hapus"),
-                ("Tab", "pindah tab"),
-                ("Esc", "tutup"),
+                ("d", "delete"),
+                ("Tab", "switch tab"),
+                ("Esc", "close"),
             ]))
         };
         // Tab Keychain: tampilkan public key key terpilih (aman dibagikan).

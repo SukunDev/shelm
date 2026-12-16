@@ -10,7 +10,7 @@ use crate::hostlist::Source;
 use crate::textinput::LineInput;
 use crate::vault_ui::VaultModal;
 
-pub const STEPS: [&str; 5] = ["Server", "Login", "Organisasi", "Lanjutan", "Ringkasan"];
+pub const STEPS: [&str; 5] = ["Server", "Login", "Organize", "Advanced", "Summary"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Auth {
@@ -22,30 +22,30 @@ pub enum Auth {
 }
 
 pub const AUTHS: [(Auth, &str); 5] = [
-    (Auth::Password, "Password / ikut grup"),
-    (Auth::Keychain, "Key dari keychain"),
-    (Auth::NewKey, "Buat key baru"),
-    (Auth::KeyFile, "Key file lokal"),
-    (Auth::Identity, "Pakai identitas"),
+    (Auth::Password, "Password / from group"),
+    (Auth::Keychain, "Key from keychain"),
+    (Auth::NewKey, "Generate new key"),
+    (Auth::KeyFile, "Local key file"),
+    (Auth::Identity, "Use identity"),
 ];
 
 impl Auth {
     pub fn explain(self) -> &'static str {
         match self {
             Auth::Password => {
-                "Pakai key dari grup bila ada. Bila tidak, password ditanya saat connect dan bisa disimpan ke vault."
+                "Uses the group's key if it has one. Otherwise, you're asked for the password when connecting and can save it to the vault."
             }
             Auth::Keychain => {
-                "Pakai private key dari keychain shelm. Tanpa ketik password, tanpa file di ~/.ssh."
+                "Uses a private key from the shelm keychain. No password to type, no file in ~/.ssh."
             }
             Auth::NewKey => {
-                "shelm membuat key ed25519 baru di keychain. Lalu pasang public key-nya di ~/.ssh/authorized_keys server."
+                "shelm generates a new ed25519 key in the keychain. Then add its public key to ~/.ssh/authorized_keys on the server."
             }
             Auth::KeyFile => {
-                "Pakai private key dari file lokal, mis. ~/.ssh/id_ed25519. File harus tetap ada saat connect."
+                "Uses a private key from a local file, e.g. ~/.ssh/id_ed25519. The file must still exist when connecting."
             }
             Auth::Identity => {
-                "Pakai identitas (user + key) dari menu i. Cocok untuk banyak server dengan akun yang sama."
+                "Uses an identity (user + key) from the identity manager (i). Handy when many servers share one account."
             }
         }
     }
@@ -363,36 +363,36 @@ impl HostWizard {
     pub fn validate_step(&self, step: usize, c: &Choices) -> Result<(), String> {
         match step {
             0 => {
-                let addr = val(&self.address).ok_or("Alamat wajib diisi (IP atau domain)")?;
+                let addr = val(&self.address).ok_or("Address is required (IP or domain)")?;
                 if addr.contains(char::is_whitespace) {
-                    return Err("Alamat tidak boleh mengandung spasi".into());
+                    return Err("Address must not contain spaces".into());
                 }
                 match self.port.text().trim().parse::<u16>() {
                     Ok(p) if p > 0 => Ok(()),
-                    _ => Err("Port harus 1–65535 (biasanya 22)".into()),
+                    _ => Err("Port must be 1–65535 (usually 22)".into()),
                 }
             }
             1 => match self.auth() {
                 Auth::Keychain if c.keys.is_empty() => {
-                    Err("Keychain kosong. Pilih \"Buat key baru\" atau cara lain".into())
+                    Err("Keychain is empty. Choose \"Generate new key\" or another method".into())
                 }
                 Auth::NewKey if self.generated.is_none() && val(&self.new_key_name).is_none() => {
-                    Err("Isi nama key baru".into())
+                    Err("Enter a name for the new key".into())
                 }
                 Auth::KeyFile => match val(&self.key_path) {
-                    None => Err("Isi path file key".into()),
+                    None => Err("Enter the key file path".into()),
                     Some(p) if !shelm_core::expand_tilde(&p).is_file() => {
-                        Err(format!("File key tidak ditemukan: {p}"))
+                        Err(format!("Key file not found: {p}"))
                     }
                     Some(_) => Ok(()),
                 },
                 Auth::Identity if c.identities.is_empty() => {
-                    Err("Belum ada identitas. Buat lewat menu i atau pilih cara lain".into())
+                    Err("No identities yet. Create one with i or choose another method".into())
                 }
                 _ => Ok(()),
             },
             2 if self.group_sel == c.groups.len() + 1 && val(&self.new_group).is_none() => {
-                Err("Isi nama grup baru, atau pilih grup lain".into())
+                Err("Enter a name for the new group, or choose another group".into())
             }
             _ => Ok(()),
         }
@@ -409,11 +409,11 @@ impl HostWizard {
             Auth::Password => (None, None),
             Auth::Keychain => match self.selected_key(c) {
                 Some((id, _)) => (Some(format!("{VAULT_PREFIX}{id}")), None),
-                None => return Err("Pilih key dari keychain".into()),
+                None => return Err("Select a key from the keychain".into()),
             },
             Auth::NewKey => match &self.generated {
                 Some(id) => (Some(format!("{VAULT_PREFIX}{id}")), None),
-                None => return Err("Key baru belum dibuat".into()),
+                None => return Err("New key not generated yet".into()),
             },
             Auth::KeyFile => (val(&self.key_path), None),
             Auth::Identity => (
@@ -499,14 +499,14 @@ impl App {
             if !self.vault.is_unlocked() {
                 let create = !self.vault.exists();
                 self.modal = Some(Modal::Vault(VaultModal::new(create, Vec::new())));
-                self.flash("Buka vault dulu, lalu tekan Enter lagi", false);
+                self.flash("Unlock the vault first, then press Enter again", false);
                 return;
             }
             match shelm_ssh::keys::generate_ed25519(&name) {
                 Ok(mat) => match self.store_key(mat, Some(())) {
                     Some(id) => {
                         self.flash(
-                            "Key dibuat. Salin public key-nya dengan p di Ringkasan",
+                            "Key generated · copy its public key with p in Summary",
                             false,
                         );
                         if let Some(w) = &mut self.wizard {
@@ -538,7 +538,7 @@ impl App {
         };
         self.copy_to_clipboard(&public);
         self.flash(
-            "Public key disalin. Tempel ke ~/.ssh/authorized_keys di server",
+            "Public key copied: paste it into ~/.ssh/authorized_keys on the server",
             false,
         );
     }
@@ -548,7 +548,7 @@ impl App {
         let Some(w) = &mut self.wizard else { return };
         if w.auth() == Auth::NewKey && w.generated.is_none() {
             w.enter_step(1, &c);
-            w.error = Some("Buat key dulu: tekan Enter di langkah Login".into());
+            w.error = Some("Generate the key first: press Enter on the Login step".into());
             return;
         }
         let mut file = self.file.clone();
@@ -568,7 +568,7 @@ impl App {
         let name = host.name.clone();
         file.hosts.insert(id.clone(), host);
         if let Err(e) = file.save(&self.paths.hosts_file()) {
-            w.error = Some(format!("Gagal menyimpan: {e:#}"));
+            w.error = Some(format!("Failed to save: {e:#}"));
             return;
         }
         self.wizard = None;
@@ -576,7 +576,7 @@ impl App {
         self.search.clear();
         self.list.set_query("");
         self.reload_entries(Some(Source::Shelm(id)));
-        self.flash(format!("Host \"{name}\" disimpan"), false);
+        self.flash(format!("Host \"{name}\" saved"), false);
         if connect {
             self.connect_selected_pub();
         }
@@ -609,7 +609,7 @@ mod tests {
     fn step_validation() {
         let c = choices();
         let mut w = HostWizard::default();
-        assert!(w.validate_step(0, &c).unwrap_err().contains("Alamat"));
+        assert!(w.validate_step(0, &c).unwrap_err().contains("Address"));
         w.address = LineInput::new("203.0.113.10");
         w.port = LineInput::new("abc");
         assert!(w.validate_step(0, &c).unwrap_err().contains("Port"));
@@ -620,7 +620,7 @@ mod tests {
         assert!(w.validate_step(1, &c).is_ok());
         w.method = 2; // key baru tanpa nama
         w.user = LineInput::new("root");
-        assert!(w.validate_step(1, &c).unwrap_err().contains("nama"));
+        assert!(w.validate_step(1, &c).unwrap_err().contains("name"));
         w.group_sel = c.groups.len() + 1; // grup baru tanpa nama
         assert!(w.validate_step(2, &c).is_err());
     }
@@ -748,11 +748,7 @@ mod tests {
         press(&mut w, &c, KeyCode::Tab);
         assert_eq!(w.focus, Field::KeyPath);
         w.key_path = LineInput::new("/tidak/ada/key");
-        assert!(
-            w.validate_step(1, &c)
-                .unwrap_err()
-                .contains("tidak ditemukan")
-        );
+        assert!(w.validate_step(1, &c).unwrap_err().contains("not found"));
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("k");
         std::fs::write(&path, "x").unwrap();

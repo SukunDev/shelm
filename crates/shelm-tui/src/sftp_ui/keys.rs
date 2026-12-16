@@ -160,7 +160,7 @@ pub(super) fn sftp_browse_key(
                     return;
                 }
                 if e.size > EDIT_LIMIT {
-                    *flash = Some(("File terlalu besar untuk diedit (maks 10 MB)".into(), true));
+                    *flash = Some(("File too large to edit (max 10 MB)".into(), true));
                     return;
                 }
                 jobs.push(Job::FetchEdit {
@@ -200,7 +200,7 @@ pub(super) fn sftp_browse_key(
             }
             let other = &v.panels[1 - side];
             if other.loading || other.error.is_some() {
-                *flash = Some(("Panel tujuan belum siap".into(), true));
+                *flash = Some(("Destination panel not ready".into(), true));
                 return;
             }
             let clash = items
@@ -227,7 +227,10 @@ pub(super) fn sftp_browse_key(
                 n += 1;
             }
             if n > 0 {
-                *flash = Some((format!("Membatalkan {n} transfer…"), false));
+                *flash = Some((
+                    format!("Canceling {}…", crate::plural(n, "transfer", "")),
+                    false,
+                ));
             }
         }
         _ => {}
@@ -286,8 +289,7 @@ pub(super) fn sftp_input_key(
                         }
                         None => {
                             *flash = Some((
-                                "Mode tidak valid: pakai 3–4 digit oktal, mis. 644 atau 0755"
-                                    .into(),
+                                "Invalid mode: use 3–4 octal digits, e.g. 644 or 0755".into(),
                                 true,
                             ));
                             v.input = Some(SftpInput::Chmod { items, input });
@@ -321,20 +323,18 @@ pub(super) fn sftp_input_key(
         }
         return;
     }
-    // Konfirmasi y/n (timpa: t/y/Enter, l = lanjutkan).
+    // Konfirmasi y/n (overwrite: o/y/Enter, r = resume). `t`/`l` (timpa/
+    // lanjutkan) tetap diterima sebagai alias lama.
     let yes = matches!(k.code, KeyCode::Char('y') | KeyCode::Enter);
-    let overwrite = yes || matches!(k.code, KeyCode::Char('t'));
-    let resume = matches!(k.code, KeyCode::Char('l'));
+    let overwrite = yes || is_overwrite_key(k.code);
+    let resume = is_resume_key(k.code);
     match v.input.take() {
-        Some(SftpInput::EditConflict(job)) if matches!(k.code, KeyCode::Char('t')) => {
+        Some(SftpInput::EditConflict(job)) if is_overwrite_key(k.code) => {
             jobs.push(Job::PushEdit { job, force: true });
         }
         Some(SftpInput::EditConflict(job)) => {
             let path = job.keep_copy();
-            *flash = Some((
-                format!("Tidak disimpan ke server · salinan di {path}"),
-                false,
-            ));
+            *flash = Some((format!("Not saved to server · local copy at {path}"), false));
         }
         Some(SftpInput::ConfirmDelete(items)) if yes => {
             let p = &v.panels[side];
@@ -352,5 +352,31 @@ pub(super) fn sftp_input_key(
             start_copy(v, items, CopyMode::Overwrite, jobs)
         }
         _ => {}
+    }
+}
+
+fn is_overwrite_key(code: KeyCode) -> bool {
+    matches!(code, KeyCode::Char('o' | 't'))
+}
+
+fn is_resume_key(code: KeyCode) -> bool {
+    matches!(code, KeyCode::Char('r' | 'l'))
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    #[test]
+    fn conflict_keys_accept_new_and_legacy_letters() {
+        for c in ['o', 't'] {
+            assert!(is_overwrite_key(KeyCode::Char(c)));
+            assert!(!is_resume_key(KeyCode::Char(c)));
+        }
+        for c in ['r', 'l'] {
+            assert!(is_resume_key(KeyCode::Char(c)));
+            assert!(!is_overwrite_key(KeyCode::Char(c)));
+        }
+        assert!(!is_overwrite_key(KeyCode::Char('n')));
     }
 }

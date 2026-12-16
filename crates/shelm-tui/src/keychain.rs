@@ -40,13 +40,13 @@ impl App {
                 let stored = if self.vault.contains(&KeyRef::vault_entry(id)) {
                     ""
                 } else {
-                    " · ⚠ tidak ada di vault"
+                    " · ⚠ not in vault"
                 };
                 Item {
                     id: id.clone(),
                     title: k.name.clone(),
                     detail: format!(
-                        "{} · {fp}… · dipakai {}{stored}",
+                        "{} · {fp}… · used by {}{stored}",
                         k.algorithm,
                         self.key_usage(id)
                     ),
@@ -63,7 +63,7 @@ impl App {
         let create = !self.vault.exists();
         self.modal = Some(Modal::Vault(VaultModal::new(create, Vec::new())));
         self.flash(
-            "Buka vault dulu, lalu buka Keychain lagi (m → Tab → Tab)",
+            "Unlock the vault, then reopen Keychain (m → Tab → Tab)",
             false,
         );
         false
@@ -148,7 +148,7 @@ impl App {
                     let public = self.keys.keys[&id].public.clone();
                     self.copy_to_clipboard(&public);
                     self.flash(
-                        "Public key disalin. Tempel ke ~/.ssh/authorized_keys di server",
+                        "Public key copied: paste it into ~/.ssh/authorized_keys on the server",
                         false,
                     );
                 }
@@ -157,7 +157,9 @@ impl App {
                 if let Some(id) = sel {
                     let used = usage[m.selected];
                     if used > 0 {
-                        m.error = Some(format!("Key masih dipakai {used} host/grup/identitas"));
+                        m.error = Some(format!(
+                            "Key still in use by hosts/groups/identities ({used})"
+                        ));
                     } else {
                         m.confirm = Some(id);
                     }
@@ -173,13 +175,13 @@ impl App {
         };
         let Some(form) = &mut m.form else { return };
         let Some(name) = form.value(0) else {
-            form.error = Some("Nama wajib diisi".into());
+            form.error = Some("Name is required".into());
             return;
         };
         if let Some(other) = self.keys.find(&name)
             && form.mode != FormMode::Edit(other.clone())
         {
-            form.error = Some(format!("Nama sudah dipakai ({other})"));
+            form.error = Some(format!("Name already in use ({other})"));
             return;
         }
         match (form.kind, form.mode.clone()) {
@@ -189,7 +191,7 @@ impl App {
                     k.name = name;
                 }
                 m.form = None;
-                self.save_keys(keys, "Nama key diganti");
+                self.save_keys(keys, "Key renamed");
             }
             (FormKind::KeyName, _) => match keys::generate_ed25519(&name) {
                 Ok(mat) => {
@@ -200,13 +202,13 @@ impl App {
             },
             (FormKind::KeyImport, _) => {
                 let Some(path) = form.value(1) else {
-                    form.error = Some("Path file wajib diisi".into());
+                    form.error = Some("File path is required".into());
                     return;
                 };
                 let text = match std::fs::read_to_string(expand_tilde(&path)) {
                     Ok(t) => zeroize::Zeroizing::new(t),
                     Err(e) => {
-                        form.error = Some(format!("Gagal membaca {path}: {e}"));
+                        form.error = Some(format!("Failed to read {path}: {e}"));
                         return;
                     }
                 };
@@ -236,7 +238,7 @@ impl App {
         if let Some(id) = self.keys.find_fingerprint(&mat.meta.fingerprint) {
             if quiet.is_none() {
                 self.flash(
-                    format!("Key sudah ada di keychain: {}", self.keys.keys[&id].name),
+                    format!("Key already in keychain: {}", self.keys.keys[&id].name),
                     true,
                 );
             }
@@ -248,7 +250,7 @@ impl App {
             .vault
             .set(&KeyRef::vault_entry(&id), &mat.private_openssh)
         {
-            self.flash(format!("Gagal menyimpan ke vault: {e:#}"), true);
+            self.flash(format!("Failed to save to vault: {e:#}"), true);
             return None;
         }
         let name = mat.meta.name.clone();
@@ -256,14 +258,14 @@ impl App {
         if quiet.is_none() {
             self.save_keys(
                 keys,
-                &format!("Key \"{name}\" disimpan di keychain · c = salin public key"),
+                &format!("Key \"{name}\" saved to keychain · c copy public key"),
             );
             let pos = self.keychain_sorted_ids().iter().position(|i| i == &id);
             if let (Some(Modal::Manager(m)), Some(pos)) = (&mut self.modal, pos) {
                 m.selected = pos;
             }
         } else if let Err(e) = keys.save(&self.paths.keys_file()) {
-            self.flash(format!("Gagal menyimpan keys.toml: {e:#}"), true);
+            self.flash(format!("Failed to save keys.toml: {e:#}"), true);
             return None;
         } else {
             self.keys = keys;
@@ -285,7 +287,7 @@ impl App {
                 self.reload_entries(None);
                 self.flash(msg, false);
             }
-            Err(e) => self.flash(format!("Gagal menyimpan: {e:#}"), true),
+            Err(e) => self.flash(format!("Failed to save: {e:#}"), true),
         }
     }
 
@@ -296,7 +298,7 @@ impl App {
         let _ = self.vault.remove(&KeyRef::vault_entry(id));
         let mut keys = self.keys.clone();
         keys.keys.remove(id);
-        self.save_keys(keys, "Key dihapus dari keychain");
+        self.save_keys(keys, "Key deleted from keychain");
         let len = self.keys.keys.len();
         if let Some(Modal::Manager(m)) = &mut self.modal {
             m.selected = m.selected.min(len.saturating_sub(1));

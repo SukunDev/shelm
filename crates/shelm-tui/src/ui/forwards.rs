@@ -25,7 +25,7 @@ impl App {
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
             .border_style(Style::new().fg(ACCENT))
-            .title(Span::styled(" Port Forwarding ", Style::new().bold()))
+            .title(Span::styled(" Port forwarding ", Style::new().bold()))
             .padding(Padding::horizontal(1));
         let inner = block.inner(r);
         f.render_widget(block, r);
@@ -42,7 +42,7 @@ impl App {
         };
         f.render_widget(
             Paragraph::new(Span::styled(
-                format!("  {}STATUS", cols("NAMA", "J", "HOST", "BIND", "TARGET")),
+                format!("  {}STATUS", cols("NAME", "T", "HOST", "BIND", "TARGET")),
                 DIM,
             )),
             head,
@@ -51,11 +51,11 @@ impl App {
         if ids.is_empty() {
             let text = Text::from(vec![
                 Line::raw(""),
-                Line::raw("Belum ada port forwarding."),
+                Line::raw("No port forwards yet."),
                 Line::from(vec![
-                    Span::raw("Tekan "),
+                    Span::raw("Press "),
                     key("n"),
-                    Span::raw(" untuk menambah."),
+                    Span::raw(" to add one."),
                 ]),
             ]);
             f.render_widget(Paragraph::new(text).centered(), list_area);
@@ -83,20 +83,20 @@ impl App {
                             )
                         }
                         Some(FwdRuntime::Starting { retry: None }) => {
-                            ("◐", Color::Yellow, "connect…".into())
+                            ("◐", Color::Yellow, "connecting…".into())
                         }
                         Some(FwdRuntime::Starting { retry: Some(n) }) => {
-                            ("↻", Color::Yellow, format!("sambung ulang… #{n}"))
+                            ("↻", Color::Yellow, format!("reconnecting… #{n}"))
                         }
                         Some(FwdRuntime::Reconnecting { retry_at, .. }) => {
                             let secs = retry_at
                                 .saturating_duration_since(tokio::time::Instant::now())
                                 .as_millis()
                                 .div_ceil(1000);
-                            ("↻", Color::Yellow, format!("ulang {secs}s"))
+                            ("↻", Color::Yellow, format!("retry {secs}s"))
                         }
-                        Some(FwdRuntime::Failed(_)) => ("✖", Color::Red, "gagal".into()),
-                        None => ("○", Color::DarkGray, "berhenti".into()),
+                        Some(FwdRuntime::Failed(_)) => ("✖", Color::Red, "failed".into()),
+                        None => ("○", Color::DarkGray, "stopped".into()),
                     };
                     let auto = if fw.auto_start { " [auto]" } else { "" };
                     ListItem::new(Line::from(vec![
@@ -128,7 +128,9 @@ impl App {
                 Some(FwdRuntime::Reconnecting { attempt, error, .. }) => {
                     let next = attempt + 1;
                     Line::from(Span::styled(
-                        format!("↻ sambung ulang otomatis (percobaan #{next} berikutnya) · {error} · Enter hentikan"),
+                        format!(
+                            "↻ auto-reconnecting (next attempt #{next}) · {error} · Enter stop"
+                        ),
                         Style::new().fg(Color::Yellow),
                     ))
                 }
@@ -136,7 +138,7 @@ impl App {
                     let err = run.stats.last_error.lock().ok().and_then(|e| e.clone());
                     match err {
                         Some(e) => Line::from(Span::styled(
-                            format!("⚠ koneksi terakhir: {e}"),
+                            format!("⚠ last connection error: {e}"),
                             Style::new().fg(Color::Yellow),
                         )),
                         None => Line::from(Span::styled(describe_forward(fw, run.bound_port), DIM)),
@@ -158,22 +160,22 @@ impl App {
                 .unwrap_or_default();
             Line::from(vec![
                 Span::styled(
-                    format!("Hapus forward \"{name}\"? "),
+                    format!("Delete forward \"{name}\"? "),
                     Style::new().fg(Color::Yellow),
                 ),
                 key("y"),
-                Span::raw(" ya  "),
+                Span::raw(" yes  "),
                 key("n"),
-                Span::raw(" batal"),
+                Span::raw(" cancel"),
             ])
         } else {
             Line::from(hints(&[
                 ("Enter", "start/stop"),
-                ("n", "baru"),
+                ("n", "new"),
                 ("e", "edit"),
-                ("d", "hapus"),
+                ("d", "delete"),
                 ("a", "auto-start"),
-                ("Esc", "tutup"),
+                ("Esc", "close"),
             ]))
         };
         f.render_widget(Paragraph::new(foot_line), foot);
@@ -197,10 +199,10 @@ pub(super) fn describe_forward(fw: &shelm_core::Forward, port: u16) -> String {
     };
     let target = fw.target.clone().unwrap_or_default();
     match fw.kind {
-        ForwardKind::Local => format!("{bind} di komputer ini → {target} lewat server."),
+        ForwardKind::Local => format!("{bind} on this machine → {target} via the server."),
         ForwardKind::Remote => {
-            format!("{bind} di server → {target} di komputer ini.")
+            format!("{bind} on the server → {target} on this machine.")
         }
-        ForwardKind::Dynamic => format!("Proxy SOCKS5 di {bind}; trafik keluar lewat server."),
+        ForwardKind::Dynamic => format!("SOCKS5 proxy on {bind}; traffic exits via the server."),
     }
 }

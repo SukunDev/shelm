@@ -28,4 +28,24 @@ mod vault_ui;
 mod wizard;
 
 pub use app::{App, pane_area};
+
+/// `1 session`, `3 sessions`. Bentuk jamak = tunggal + "s" bila `many` kosong.
+pub(crate) fn plural(n: usize, one: &str, many: &str) -> String {
+    match n {
+        1 => format!("1 {one}"),
+        _ if many.is_empty() => format!("{n} {one}s"),
+        _ => format!("{n} {many}"),
+    }
+}
+
 pub use prefix::{KeyOutcome, Prefix};
+
+#[cfg(test)]
+mod plural_tests {
+    #[test]
+    fn plural_forms() {
+        assert_eq!(super::plural(1, "session", ""), "1 session");
+        assert_eq!(super::plural(0, "session", ""), "0 sessions");
+        assert_eq!(super::plural(3, "copy", "copies"), "3 copies");
+    }
+}

@@ -102,15 +102,15 @@ impl App {
                 let t = &pane.target;
                 let text = Text::from(vec![
                     Line::from(Span::styled(
-                        format!("◐ Sedang connect ke {}@{}:{} …", t.user, t.host, t.port),
+                        format!("◐ Connecting to {}@{}:{}…", t.user, t.host, t.port),
                         Style::new().fg(Color::Yellow),
                     )),
                     Line::raw(""),
                     Line::from(vec![
                         key("Esc"),
-                        Span::styled(" batal  ·  ", DIM),
+                        Span::styled(" cancel  ·  ", DIM),
                         key("^a w"),
-                        Span::styled(" daftar host", DIM),
+                        Span::styled(" hosts", DIM),
                     ]),
                 ]);
                 f.render_widget(
@@ -128,11 +128,11 @@ impl App {
                     Line::raw(""),
                     Line::from(vec![
                         key("r"),
-                        Span::styled(" sambung ulang  ·  ", DIM),
+                        Span::styled(" reconnect  ·  ", DIM),
                         key("x"),
-                        Span::styled(" tutup  ·  ", DIM),
+                        Span::styled(" close  ·  ", DIM),
                         key("Esc"),
-                        Span::styled(" daftar host", DIM),
+                        Span::styled(" hosts", DIM),
                     ]),
                 ]);
                 let w = r.width.saturating_sub(2);
@@ -156,13 +156,13 @@ impl App {
         // Pemulihan sesi yang belum pernah gagal: bukan peringatan.
         let fresh_restore = lost.is_restore() && lost.last_error.is_none();
         let status = match lost.seconds_left(now) {
-            _ if fresh_restore => "Menyambung ke server…".to_string(),
+            _ if fresh_restore => "Connecting to server…".to_string(),
             Some(s) => format!(
-                "Sambung ulang dalam {s} dtk (percobaan {}/{MAX_ATTEMPTS})",
+                "Reconnecting in {s}s (attempt {}/{MAX_ATTEMPTS})",
                 lost.attempt + 1
             ),
             None => format!(
-                "Menyambung ulang… (percobaan {}/{MAX_ATTEMPTS})",
+                "Reconnecting… (attempt {}/{MAX_ATTEMPTS})",
                 lost.attempt.max(1)
             ),
         };
@@ -181,16 +181,16 @@ impl App {
             Line::raw(status),
         ];
         if let Some(err) = &lost.last_error {
-            lines.push(Line::from(Span::styled(format!("Gagal: {err}"), DIM)));
+            lines.push(Line::from(Span::styled(format!("Failed: {err}"), DIM)));
         }
         lines.push(Line::raw(""));
         lines.push(Line::from(vec![
             key("Enter"),
-            Span::styled(" sekarang  ·  ", DIM),
+            Span::styled(" now  ·  ", DIM),
             key("Esc"),
-            Span::styled(" batal  ·  ", DIM),
+            Span::styled(" cancel  ·  ", DIM),
             key("x"),
-            Span::styled(" tutup", DIM),
+            Span::styled(" close", DIM),
         ]));
         let w = r.width.saturating_sub(2).min(64);
         // Tinggi mengikuti teks yang di-wrap, agar baris tombol tidak

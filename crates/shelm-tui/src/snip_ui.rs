@@ -256,9 +256,9 @@ impl App {
                 match file.save(&self.paths.snippets_file()) {
                     Ok(()) => {
                         self.snippets = file;
-                        self.flash("Snippet dihapus", false);
+                        self.flash("Snippet deleted", false);
                     }
-                    Err(e) => self.flash(format!("Gagal menyimpan: {e:#}"), true),
+                    Err(e) => self.flash(format!("Failed to save: {e:#}"), true),
                 }
             }
             return;
@@ -351,9 +351,9 @@ impl App {
         }
         self.modal = None;
         let what = match (execute, all) {
-            (false, _) => "ditempel".to_string(),
-            (true, false) => "dijalankan".to_string(),
-            (true, true) => format!("dijalankan di {n} pane"),
+            (false, _) => "pasted".to_string(),
+            (true, false) => "ran".to_string(),
+            (true, true) => format!("ran in {}", crate::plural(n, "pane", "")),
         };
         self.flash(format!("Snippet \"{}\" {what}", sn.name), false);
     }
@@ -589,10 +589,7 @@ impl App {
             if !run.running() {
                 let (ok, failed, total) = run.summary();
                 flash = Some((
-                    format!(
-                        "Snippet \"{}\": {ok}/{total} sukses, {failed} gagal",
-                        run.name
-                    ),
+                    format!("Snippet \"{}\": {ok}/{total} ok, {failed} failed", run.name),
                     failed > 0,
                 ));
             }
@@ -668,7 +665,7 @@ impl App {
         file.snippets.insert(sid.clone(), sn);
         if let Err(e) = file.save(&self.paths.snippets_file()) {
             if let Some(f) = &mut p.form {
-                f.error = Some(format!("Gagal menyimpan: {e:#}"));
+                f.error = Some(format!("Failed to save: {e:#}"));
             }
             return;
         }
@@ -680,7 +677,7 @@ impl App {
         {
             p.selected = pos;
         }
-        self.flash("Snippet disimpan", false);
+        self.flash("Snippet saved", false);
     }
 }
 

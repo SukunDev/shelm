@@ -60,7 +60,7 @@ impl Lost {
     /// mundur), satu grup per host.
     pub fn restored(group: usize, resume: Resume, now: Instant) -> Self {
         Self {
-            reason: "Memulihkan sesi terakhir".into(),
+            reason: "Restoring last session".into(),
             last_error: None,
             attempt: 0,
             retry_at: Some(now),

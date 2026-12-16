@@ -56,7 +56,7 @@ impl VaultModal {
             error: None,
             busy: false,
             pending,
-            note: "Login berhasil. Simpan password ke vault?",
+            note: "Login succeeded. Save password to the vault?",
         }
     }
 
@@ -239,7 +239,7 @@ impl App {
                 .create_with_key(input, key)
                 .map_err(|e| format!("{e:#}")),
             (_, Ok(key)) => self.vault.unlock_with_key(key).map_err(|e| match e {
-                UnlockError::WrongPassword => "Master password salah".to_string(),
+                UnlockError::WrongPassword => "Wrong master password".to_string(),
                 UnlockError::Other(e) => e,
             }),
         };
@@ -290,7 +290,7 @@ impl App {
             }
         };
         if pending.is_empty() {
-            self.flash("Vault terbuka", false);
+            self.flash("Vault unlocked", false);
         } else {
             self.write_secrets(pending);
         }
@@ -301,16 +301,16 @@ impl App {
         let n = items.len();
         for (k, v) in items {
             if let Err(e) = self.vault.set(&k, &v) {
-                self.flash(format!("Gagal menyimpan ke vault: {e:#}"), true);
+                self.flash(format!("Failed to save to vault: {e:#}"), true);
                 return;
             }
         }
         let what = if n == 1 {
             "Password".to_string()
         } else {
-            format!("{n} rahasia")
+            format!("{n} secrets")
         };
-        self.flash(format!("{what} disimpan ke vault"), false);
+        self.flash(format!("{what} saved to vault"), false);
         self.reload_entries(None);
     }
 
@@ -330,7 +330,7 @@ impl App {
             self.modal = Some(Modal::Vault(VaultModal::new(!self.vault.exists(), items)));
         } else {
             self.flash(
-                "Password tidak disimpan: tutup dialog lalu login ulang",
+                "Password not saved: close the dialog and log in again",
                 true,
             );
         }
@@ -362,10 +362,10 @@ impl App {
                 }
                 KeyCode::Enter if m.create => {
                     if m.master.text().is_empty() {
-                        m.error = Some("Isi master password".into());
+                        m.error = Some("Enter a master password".into());
                         ModalStep::Nothing
                     } else if m.master.text() != m.confirm.text() {
-                        m.error = Some("Password tidak sama".into());
+                        m.error = Some("Passwords don't match".into());
                         m.confirm.clear();
                         ModalStep::Nothing
                     } else {
@@ -407,7 +407,7 @@ impl App {
             ModalStep::Close { dropped } => {
                 self.modal = None;
                 if dropped > 0 {
-                    self.flash("Password tidak disimpan", false);
+                    self.flash("Password not saved", false);
                 }
             }
             ModalStep::Derive(master, purpose) => self.start_kdf(master, purpose),
@@ -418,7 +418,7 @@ impl App {
     pub(crate) fn toggle_vault(&mut self) {
         if self.vault.is_unlocked() {
             self.vault.lock();
-            self.flash("Vault dikunci", false);
+            self.flash("Vault locked", false);
         } else {
             self.modal = Some(Modal::Vault(VaultModal::new(
                 !self.vault.exists(),
@@ -429,7 +429,7 @@ impl App {
 
     pub(crate) fn auto_lock_tick(&mut self) {
         if self.vault.lock_if_idle(AUTO_LOCK) {
-            self.flash("Vault dikunci otomatis setelah 15 menit diam", false);
+            self.flash("Vault auto-locked after 15m idle", false);
         }
     }
 }

@@ -16,7 +16,7 @@ use crate::host_grid::{
     CARD_H, GAP, HostGridGeom, card_line, content_height, grid_cols, scroll_for, section_height,
 };
 use crate::hostlist::{Entry, Filter, SortMode, Source};
-use crate::specs_ui::{bar, fmt_ago, fmt_duration, fmt_kb, now_secs};
+use crate::specs_ui::{ago, bar, fmt_ago, fmt_duration, fmt_kb, now_secs};
 use crate::tabs::PaneState;
 use shelm_core::{HostSpecs, KeyRef};
 
@@ -90,8 +90,8 @@ impl App {
 
     fn draw_search(&self, f: &mut Frame, area: Rect) {
         let sort = match self.list.sort() {
-            SortMode::Name => "urut nama",
-            SortMode::Recent => "urut terakhir dipakai",
+            SortMode::Name => "sort by name",
+            SortMode::Recent => "sort by recently used",
         };
         let right = Line::from(vec![
             Span::styled(sort, DIM),
@@ -106,7 +106,7 @@ impl App {
         );
         let field_w = left.width.saturating_sub(4) as usize;
         let line = if self.list.query().is_empty() && !self.searching {
-            Line::from(vec![icon, Span::styled("Cari host…  /", DIM)])
+            Line::from(vec![icon, Span::styled("Search hosts…  /", DIM)])
         } else {
             let (text, cur) = self.search.view(field_w);
             if self.searching && self.prompts.is_empty() && self.modal.is_none() {
@@ -345,25 +345,25 @@ impl App {
     fn draw_empty(&self, f: &mut Frame, area: Rect) {
         let lines = if self.list.entries.is_empty() {
             vec![
-                Line::styled("Belum ada host", theme::title()),
+                Line::styled("No hosts yet", theme::title()),
                 Line::raw(""),
-                Line::from(vec![key("n"), Span::raw(" tambah host baru")]),
-                Line::from(vec![key("I"), Span::raw(" impor dari ~/.ssh/config")]),
+                Line::from(vec![key("n"), Span::raw(" add a new host")]),
+                Line::from(vec![key("I"), Span::raw(" import from ~/.ssh/config")]),
             ]
         } else {
             let what = if self.list.query().is_empty() {
-                "filter ini".to_string()
+                "this filter".to_string()
             } else {
                 format!("\"{}\"", self.list.query())
             };
             vec![
-                Line::styled(format!("Tidak ada host untuk {what}"), DIM),
+                Line::styled(format!("No hosts match {what}"), DIM),
                 Line::raw(""),
                 Line::from(vec![
                     key("Esc"),
-                    Span::raw(" hapus cari   "),
+                    Span::raw(" clear search   "),
                     key("[ ]"),
-                    Span::raw(" ganti filter"),
+                    Span::raw(" change filter"),
                 ]),
             ]
         };
@@ -430,13 +430,13 @@ impl App {
         ];
         if open > 0 {
             head.push(Span::styled(
-                format!(" {open} sesi aktif"),
+                format!(" {}", crate::plural(open, "active session", "")),
                 Style::new().fg(theme::OK),
             ));
         }
         if let Some(at) = e.last_used {
             head.push(Span::styled(
-                format!("  · dipakai {}", ago(now_secs().saturating_sub(at))),
+                format!("  · used {}", ago(now_secs().saturating_sub(at))),
                 DIM,
             ));
         }
@@ -447,19 +447,19 @@ impl App {
             format!(":{}", t.port)
         };
         lines.push(Line::from(vec![
-            label("Alamat"),
+            label("Address"),
             Span::raw(format!("{}@{}{port}", t.user, t.host)),
         ]));
         let mut key_line = vec![label("Key"), self.key_label(e)];
         if let Some(k) = t.password_key()
             && self.vault.contains(&k)
         {
-            key_line.push(Span::styled("  · password di vault", DIM));
+            key_line.push(Span::styled("  · password in vault", DIM));
         }
         lines.push(Line::from(key_line));
-        let mut grp = vec![label("Grup"), Span::raw(e.group_label.clone())];
+        let mut grp = vec![label("Group"), Span::raw(e.group_label.clone())];
         if let Some(i) = t.identity.as_deref() {
-            grp.push(Span::styled("  · identitas ", DIM));
+            grp.push(Span::styled("  · identity ", DIM));
             grp.push(Span::raw(self.ids.display(i).to_string()));
         }
         if !e.host.tags.is_empty() {
@@ -568,21 +568,13 @@ impl App {
 }
 
 /// "baru saja" / "5 mnt lalu".
-fn ago(secs: u64) -> String {
-    if secs < 60 {
-        "baru saja".into()
-    } else {
-        format!("{} lalu", fmt_duration(secs))
-    }
-}
-
 /// Kolom "Server" di panel detail.
 fn server_lines(s: Option<&HostSpecs>) -> Vec<Line<'static>> {
     let label = |l: &str| Span::styled(format!(" {l:<6}"), DIM);
     let Some(s) = s else {
         return vec![
             Line::styled(" SERVER", theme::title()),
-            Line::styled(" Belum ada data. Specs diambil saat connect.", DIM),
+            Line::styled(" No data yet. Specs are fetched on connect.", DIM),
         ];
     };
     let mut out = vec![Line::from(vec![
@@ -591,7 +583,7 @@ fn server_lines(s: Option<&HostSpecs>) -> Vec<Line<'static>> {
     ])];
     if let Some(e) = &s.error {
         out.push(Line::styled(
-            format!(" Specs tidak tersedia: {e}"),
+            format!(" Specs unavailable: {e}"),
             Style::new().fg(theme::WARN),
         ));
         return out;
@@ -604,7 +596,7 @@ fn server_lines(s: Option<&HostSpecs>) -> Vec<Line<'static>> {
     if s.cores.is_some() || s.cpu_model.is_some() {
         let mut parts = Vec::new();
         if let Some(c) = s.cores {
-            parts.push(format!("{c} core"));
+            parts.push(crate::plural(c as usize, "core", ""));
         }
         if let Some(m) = &s.cpu_model {
             parts.push(m.clone());
@@ -633,7 +625,7 @@ fn server_lines(s: Option<&HostSpecs>) -> Vec<Line<'static>> {
         misc.push(format!("up {}", fmt_duration(u)));
     }
     if let Some([a, _, _]) = s.load {
-        misc.push(format!("load {}", format!("{a:.2}").replace('.', ",")));
+        misc.push(format!("load {a:.2}"));
     }
     if let Some(ip) = &s.ip {
         misc.push(ip.clone());

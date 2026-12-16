@@ -4,7 +4,7 @@
 
 use shelm_core::{Host, HostTarget, HostsFile, IdentitiesFile};
 
-pub const UNGROUPED: &str = "Tanpa grup";
+pub const UNGROUPED: &str = "Ungrouped";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
@@ -25,6 +25,9 @@ pub struct Entry {
     pub source: Source,
     pub host: Host,
     pub group_label: String,
+    /// Id grup di hosts.toml; `None` = tanpa grup. Dipakai untuk mencocokkan,
+    /// `group_label` hanya untuk tampilan.
+    pub group_key: Option<String>,
     pub target: HostTarget,
     pub warning: Option<String>,
     /// Konfigurasi tidak valid (mis. jump host tidak ada); connect ditolak.
@@ -52,7 +55,8 @@ impl Entry {
 pub enum Filter {
     #[default]
     All,
-    Group(String),
+    /// Id grup; `None` = host tanpa grup.
+    Group(Option<String>),
     Tag(String),
 }
 
@@ -72,7 +76,7 @@ pub struct Chip {
     pub filter: Filter,
 }
 
-pub const RECENT_LABEL: &str = "Terakhir dipakai";
+pub const RECENT_LABEL: &str = "Recently used";
 
 #[derive(Default)]
 pub struct HostList {
@@ -142,6 +146,7 @@ pub fn build_entries(file: &HostsFile, ids: &IdentitiesFile) -> Vec<Entry> {
                     .as_deref()
                     .map(|g| file.group_name(g).to_string())
                     .unwrap_or_else(|| UNGROUPED.to_string()),
+                group_key: h.group.clone(),
                 target,
                 warning: None,
                 error,
@@ -152,13 +157,15 @@ pub fn build_entries(file: &HostsFile, ids: &IdentitiesFile) -> Vec<Entry> {
     // Grup bernama dulu (alfabetis), lalu "Tanpa grup"; di dalamnya urut nama.
     shelm.sort_by(|a, b| {
         let ka = (
-            a.group_label == UNGROUPED,
+            a.group_key.is_none(),
             a.group_label.to_lowercase(),
+            a.group_key.clone(),
             a.host.name.to_lowercase(),
         );
         let kb = (
-            b.group_label == UNGROUPED,
+            b.group_key.is_none(),
             b.group_label.to_lowercase(),
+            b.group_key.clone(),
             b.host.name.to_lowercase(),
         );
         ka.cmp(&kb)
@@ -201,7 +208,7 @@ impl HostList {
             .filter(|&i| q.trim().is_empty() || fuzzy_match(&q, &entries[i].haystack()))
             .filter(|&i| match &filter {
                 Filter::All => true,
-                Filter::Group(g) => &entries[i].group_label == g,
+                Filter::Group(g) => &entries[i].group_key == g,
                 Filter::Tag(t) => entries[i].host.tags.iter().any(|x| x == t),
             })
             .collect();
@@ -240,24 +247,24 @@ impl HostList {
     /// Chip filter: Semua, tiap grup (urutan tampil), lalu tiap tag.
     pub fn chips(&self) -> Vec<Chip> {
         let mut chips = vec![Chip {
-            label: "Semua".into(),
+            label: "All".into(),
             count: self.entries.len(),
             filter: Filter::All,
         }];
         for e in &self.entries {
             if !chips
                 .iter()
-                .any(|c| c.filter == Filter::Group(e.group_label.clone()))
+                .any(|c| c.filter == Filter::Group(e.group_key.clone()))
             {
                 let count = self
                     .entries
                     .iter()
-                    .filter(|x| x.group_label == e.group_label)
+                    .filter(|x| x.group_key == e.group_key)
                     .count();
                 chips.push(Chip {
                     label: e.group_label.clone(),
                     count,
-                    filter: Filter::Group(e.group_label.clone()),
+                    filter: Filter::Group(e.group_key.clone()),
                 });
             }
         }
@@ -322,15 +329,15 @@ impl HostList {
                 vec![(RECENT_LABEL.to_string(), (0..self.visible.len()).collect())]
             };
         }
-        let mut out: Vec<(String, Vec<usize>)> = Vec::new();
+        let mut out: Vec<(Option<String>, String, Vec<usize>)> = Vec::new();
         for i in 0..self.visible.len() {
-            let label = &self.entry_at(i).group_label;
+            let e = self.entry_at(i);
             match out.last_mut() {
-                Some((l, v)) if l == label => v.push(i),
-                _ => out.push((label.clone(), vec![i])),
+                Some((k, _, v)) if *k == e.group_key => v.push(i),
+                _ => out.push((e.group_key.clone(), e.group_label.clone(), vec![i])),
             }
         }
-        out
+        out.into_iter().map(|(_, l, v)| (l, v)).collect()
     }
 
     pub fn select_index(&mut self, i: usize) {
@@ -426,7 +433,7 @@ address = "192.168.1.9"
         l.set_entries(build_entries(&file(), &IdentitiesFile::default()), None);
         assert_eq!(
             names(&l),
-            ["[Production 2]", "DB", "Web", "[Tanpa grup 1]", "Lab"]
+            ["[Production 2]", "DB", "Web", "[Ungrouped 1]", "Lab"]
         );
     }
 
@@ -439,13 +446,10 @@ address = "192.168.1.9"
             .iter()
             .map(|c| format!("{} {}", c.label, c.count))
             .collect();
-        assert_eq!(
-            chips,
-            ["Semua 3", "Production 2", "Tanpa grup 1", "#nginx 1"]
-        );
+        assert_eq!(chips, ["All 3", "Production 2", "Ungrouped 1", "#nginx 1"]);
         l.move_by(1); // Web
         l.cycle_filter(1);
-        assert_eq!(l.filter(), &Filter::Group("Production".into()));
+        assert_eq!(l.filter(), &Filter::Group(Some("prod".into())));
         assert_eq!(names(&l), ["[Production 2]", "DB", "Web"]);
         assert_eq!(l.selected_entry().unwrap().host.name, "Web");
         l.cycle_filter(2);
@@ -457,6 +461,24 @@ address = "192.168.1.9"
     }
 
     #[test]
+    fn group_named_like_ungrouped_stays_separate() {
+        let mut f = file();
+        f.groups.get_mut("prod").unwrap().name = UNGROUPED.into();
+        let mut l = HostList::default();
+        l.set_entries(build_entries(&f, &IdentitiesFile::default()), None);
+        assert_eq!(
+            names(&l),
+            ["[Ungrouped 2]", "DB", "Web", "[Ungrouped 1]", "Lab"]
+        );
+        l.cycle_filter(1);
+        assert_eq!(l.filter(), &Filter::Group(Some("prod".into())));
+        assert_eq!(l.visible_len(), 2);
+        l.cycle_filter(1);
+        assert_eq!(l.filter(), &Filter::Group(None));
+        assert_eq!(l.visible_len(), 1);
+    }
+
+    #[test]
     fn recent_sort() {
         let mut l = HostList::default();
         l.set_entries(build_entries(&file(), &IdentitiesFile::default()), None);
@@ -464,7 +486,7 @@ address = "192.168.1.9"
         l.set_last_used("web", 200);
         l.toggle_sort();
         assert_eq!(l.sort(), SortMode::Recent);
-        assert_eq!(names(&l), ["[Terakhir dipakai 3]", "Web", "Lab", "DB"]);
+        assert_eq!(names(&l), ["[Recently used 3]", "Web", "Lab", "DB"]);
         l.set_last_used("db", 300);
         assert_eq!(names(&l)[1], "DB");
         l.toggle_sort();

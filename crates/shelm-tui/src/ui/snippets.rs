@@ -21,7 +21,7 @@ impl App {
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
             .border_style(Style::new().fg(ACCENT))
-            .title(Span::styled(" Snippet ", Style::new().bold()))
+            .title(Span::styled(" Snippets ", Style::new().bold()))
             .padding(Padding::horizontal(1));
         let inner = block.inner(r);
         f.render_widget(block, r);
@@ -54,15 +54,15 @@ impl App {
                 let msg = if self.snippets.snippets.is_empty() {
                     Text::from(vec![
                         Line::raw(""),
-                        Line::raw("Belum ada snippet."),
+                        Line::raw("No snippets yet."),
                         Line::from(vec![
-                            Span::raw("Tekan "),
+                            Span::raw("Press "),
                             key("n"),
-                            Span::raw(" untuk menambah."),
+                            Span::raw(" to add one."),
                         ]),
                     ])
                 } else {
-                    Text::from(vec![Line::raw(""), Line::raw("Tidak ada yang cocok.")])
+                    Text::from(vec![Line::raw(""), Line::raw("No matches.")])
                 };
                 f.render_widget(Paragraph::new(msg).centered(), list_area);
             } else {
@@ -103,7 +103,7 @@ impl App {
                     .collect();
                 if !s.hosts.is_empty() {
                     lines.push(Line::from(Span::styled(
-                        format!("  host default: {}", self.host_names_display(&s.hosts)),
+                        format!("  target hosts: {}", self.host_names_display(&s.hosts)),
                         DIM,
                     )));
                 }
@@ -119,30 +119,30 @@ impl App {
                     .unwrap_or_default();
                 Line::from(vec![
                     Span::styled(
-                        format!("Hapus snippet \"{name}\"? "),
+                        format!("Delete snippet \"{name}\"? "),
                         Style::new().fg(Color::Yellow),
                     ),
                     key("y"),
-                    Span::raw(" ya  "),
+                    Span::raw(" yes  "),
                     key("n"),
-                    Span::raw(" batal"),
+                    Span::raw(" cancel"),
                 ])
             } else if p.in_tab {
                 Line::from(hints(&[
-                    ("Enter", "jalankan"),
-                    ("p", "tempel"),
-                    ("a", "semua pane"),
-                    ("m", "banyak host"),
-                    ("/", "cari"),
-                    ("n e d", "baru/edit/hapus"),
-                    ("Esc", "tutup"),
+                    ("Enter", "run"),
+                    ("p", "paste"),
+                    ("a", "all panes"),
+                    ("m", "multi-host"),
+                    ("/", "search"),
+                    ("n e d", "new/edit/delete"),
+                    ("Esc", "close"),
                 ]))
             } else {
                 Line::from(hints(&[
-                    ("Enter/m", "jalankan di host…"),
-                    ("/", "cari"),
-                    ("n e d", "baru/edit/hapus"),
-                    ("Esc", "tutup"),
+                    ("Enter/m", "run on hosts…"),
+                    ("/", "search"),
+                    ("n e d", "new/edit/delete"),
+                    ("Esc", "close"),
                 ]))
             };
             f.render_widget(Paragraph::new(foot_line), foot);
@@ -189,12 +189,9 @@ impl App {
         .areas(area);
         f.render_widget(
             Paragraph::new(Line::from(vec![
-                Span::raw("Jalankan "),
+                Span::raw("Run "),
                 Span::styled(name, Style::new().fg(ACCENT).bold()),
-                Span::raw(format!(
-                    " di host terpilih ({} dicentang):",
-                    pk.checked.len()
-                )),
+                Span::raw(format!(" on hosts ({} selected):", pk.checked.len())),
             ])),
             head,
         );
@@ -232,21 +229,24 @@ impl App {
         let line = if let Some(n) = pk.confirm_prod {
             Line::from(vec![
                 Span::styled(
-                    format!(" {n} host PRODUKSI terpilih. Tetap jalankan? "),
+                    format!(
+                        " {} selected. Run anyway? ",
+                        crate::plural(n, "PRODUCTION host", "")
+                    ),
                     Style::new().fg(Color::White).bg(Color::Red).bold(),
                 ),
                 Span::raw(" "),
                 key("y"),
-                Span::raw(" ya  "),
+                Span::raw(" yes  "),
                 key("n"),
-                Span::raw(" batal"),
+                Span::raw(" cancel"),
             ])
         } else {
             Line::from(hints(&[
-                ("Space", "centang"),
-                ("a", "semua/tidak"),
-                ("Enter", "jalankan"),
-                ("Esc", "kembali"),
+                ("Space", "toggle"),
+                ("a", "all/none"),
+                ("Enter", "run"),
+                ("Esc", "back"),
             ]))
         };
         f.render_widget(Paragraph::new(line), foot);
@@ -258,10 +258,10 @@ impl App {
             Layout::horizontal([Constraint::Length(list_w), Constraint::Min(1)]).areas(r);
         let (ok, failed, total) = run.summary();
         let title = format!(
-            " {} — {ok}/{total} sukses{} ",
+            " {} — {ok}/{total} ok{} ",
             run.name,
             if failed > 0 {
-                format!(", {failed} gagal")
+                format!(", {failed} failed")
             } else {
                 String::new()
             }
@@ -275,13 +275,13 @@ impl App {
             .iter()
             .map(|h| {
                 let (sym, color, status) = match &h.state {
-                    RunState::Waiting => ("·", Color::DarkGray, "antre".to_string()),
-                    RunState::Connecting => ("◐", Color::Yellow, "connect…".to_string()),
-                    RunState::Running => ("◐", Color::Yellow, "jalan…".to_string()),
+                    RunState::Waiting => ("·", Color::DarkGray, "queued".to_string()),
+                    RunState::Connecting => ("◐", Color::Yellow, "connecting…".to_string()),
+                    RunState::Running => ("◐", Color::Yellow, "running…".to_string()),
                     RunState::Done(Some(0)) => ("✔", Color::Green, "exit 0".to_string()),
                     RunState::Done(Some(c)) => ("✖", Color::Red, format!("exit {c}")),
-                    RunState::Done(None) => ("?", Color::Yellow, "tanpa status".to_string()),
-                    RunState::Failed(_) => ("✖", Color::Red, "gagal".to_string()),
+                    RunState::Done(None) => ("?", Color::Yellow, "no status".to_string()),
+                    RunState::Failed(_) => ("✖", Color::Red, "failed".to_string()),
                 };
                 let t = h
                     .elapsed
@@ -321,8 +321,8 @@ impl App {
             ))
             .title_bottom(Line::from(hints(&[
                 ("j/k", "host"),
-                ("PgUp/PgDn", "gulir"),
-                ("R", "ulangi gagal"),
+                ("PgUp/PgDn", "scroll"),
+                ("R", "retry failed"),
             ])));
         let inner_h = block.inner(right).height as usize;
         let lines: Vec<&str> = text.lines().collect();

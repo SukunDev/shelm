@@ -25,7 +25,9 @@ async fn main() -> Result<()> {
     if let Some(arg) = std::env::args().nth(1) {
         match arg.as_str() {
             "-V" | "--version" => println!("shelm {}", env!("CARGO_PKG_VERSION")),
-            _ => println!("shelm — SSH workspace untuk terminal.\nJalankan `shelm` tanpa argumen."),
+            _ => {
+                println!("shelm — SSH workspace for the terminal.\nRun `shelm` with no arguments.")
+            }
         }
         return Ok(());
     }

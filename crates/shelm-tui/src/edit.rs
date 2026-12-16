@@ -94,17 +94,17 @@ pub(crate) async fn fetch(
     let err = |e: anyhow::Error| format!("{e:#}");
     let sig = fs.stat_sig(&path).await.map_err(err)?;
     if sig.0 > EDIT_LIMIT {
-        return Err("File terlalu besar untuk diedit (maks 10 MB)".into());
+        return Err("File too large to edit (max 10 MB)".into());
     }
     let original = fs.read_all(&path, EDIT_LIMIT).await.map_err(err)?;
     if files::is_binary(&original) {
-        return Err("File biner tidak bisa diedit".into());
+        return Err("Binary files can't be edited".into());
     }
     let (remote, dir, local) = if fs.is_remote() {
         let dir = tempfile::Builder::new()
             .prefix("shelm-edit-")
             .tempdir()
-            .map_err(|e| format!("gagal membuat direktori sementara: {e}"))?;
+            .map_err(|e| format!("failed to create temp directory: {e}"))?;
         let name = path
             .rsplit('/')
             .next()
@@ -113,7 +113,7 @@ pub(crate) async fn fetch(
         let local = dir.path().join(name);
         tokio::fs::write(&local, &original)
             .await
-            .map_err(|e| format!("gagal menulis salinan: {e}"))?;
+            .map_err(|e| format!("failed to write local copy: {e}"))?;
         (Some(path), Some(dir), local)
     } else {
         (None, None, PathBuf::from(path))
@@ -141,7 +141,7 @@ pub(crate) async fn push(job: Box<EditJob>, force: bool) -> PushOutcome {
     };
     let data = match tokio::fs::read(&job.local).await {
         Ok(d) => d,
-        Err(e) => return PushOutcome::Failed(format!("gagal membaca salinan: {e}"), job),
+        Err(e) => return PushOutcome::Failed(format!("failed to read local copy: {e}"), job),
     };
     if !force {
         match job.fs.stat_sig(&remote).await {
@@ -165,7 +165,7 @@ impl App {
             Ok(job) if self.pending_editor.is_none() && !self.editing => {
                 self.pending_editor = Some(job)
             }
-            Ok(_) => self.flash("Editor lain masih terbuka", true),
+            Ok(_) => self.flash("Another editor is still open", true),
             Err(e) => self.flash(e, true),
         }
     }
@@ -179,7 +179,7 @@ impl App {
         let status = match status {
             Ok(s) => s,
             Err(e) => {
-                return self.flash(format!("Gagal menjalankan editor: {e}"), true);
+                return self.flash(format!("Failed to run editor: {e}"), true);
             }
         };
         let now = std::fs::read(&job.local).ok();
@@ -191,16 +191,16 @@ impl App {
                 .unwrap_or_else(|| "?".into());
             let msg = if changed && job.remote.is_some() {
                 format!(
-                    "Editor keluar dengan kode {code}; tidak disimpan · salinan di {}",
+                    "Editor exited with code {code}; not saved · local copy at {}",
                     job.keep_copy()
                 )
             } else {
-                format!("Editor keluar dengan kode {code}")
+                format!("Editor exited with code {code}")
             };
             return self.flash(msg, true);
         }
         if !changed {
-            return self.flash("Tidak ada perubahan", false);
+            return self.flash("No changes", false);
         }
         let pane = job.pane;
         if job.remote.is_none() {
@@ -208,7 +208,7 @@ impl App {
             self.on_edit_pushed(pane, PushOutcome::Saved { side, name });
             return;
         }
-        self.flash(format!("Menyimpan {} ke server…", job.name()), false);
+        self.flash(format!("Saving {} to server…", job.name()), false);
         self.run_job(pane, Job::PushEdit { job, force: false });
     }
 
@@ -226,28 +226,21 @@ impl App {
                     };
                     self.run_job(id, job);
                 }
-                self.flash(
-                    if remote {
-                        "Disimpan ke server"
-                    } else {
-                        "Disimpan"
-                    },
-                    false,
-                );
+                self.flash(if remote { "Saved to server" } else { "Saved" }, false);
             }
             PushOutcome::Conflict(job) => match self.sftp_view_mut(id) {
                 Some(v) if v.input.is_none() => v.input = Some(SftpInput::EditConflict(job)),
                 _ => {
                     let path = job.keep_copy();
                     self.flash(
-                        format!("File di server berubah; tidak disimpan · salinan di {path}"),
+                        format!("File changed on server; not saved · local copy at {path}"),
                         true,
                     );
                 }
             },
             PushOutcome::Failed(e, job) => {
                 let path = job.keep_copy();
-                self.flash(format!("Gagal menyimpan: {e} · salinan di {path}"), true);
+                self.flash(format!("Failed to save: {e} · local copy at {path}"), true);
             }
         }
         self.schedule();

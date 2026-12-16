@@ -23,9 +23,9 @@ pub enum ImportError {
 impl std::fmt::Display for ImportError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NeedPassphrase => write!(f, "key dilindungi passphrase"),
-            Self::WrongPassphrase => write!(f, "passphrase salah"),
-            Self::Invalid(e) => write!(f, "private key tidak valid: {e}"),
+            Self::NeedPassphrase => write!(f, "key is passphrase-protected"),
+            Self::WrongPassphrase => write!(f, "wrong passphrase"),
+            Self::Invalid(e) => write!(f, "invalid private key: {e}"),
         }
     }
 }
@@ -35,11 +35,11 @@ fn material(key: &PrivateKey, name: &str) -> Result<KeyMaterial> {
     key.set_comment(name);
     let private_openssh = key
         .to_openssh(LineEnding::LF)
-        .map_err(|e| anyhow!("gagal menyandikan key: {e}"))?;
+        .map_err(|e| anyhow!("failed to encode key: {e}"))?;
     let public = key
         .public_key()
         .to_openssh()
-        .map_err(|e| anyhow!("gagal menyandikan public key: {e}"))?;
+        .map_err(|e| anyhow!("failed to encode public key: {e}"))?;
     Ok(KeyMaterial {
         private_openssh,
         meta: KeyMeta {
@@ -92,7 +92,8 @@ pub fn import(
 
 /// Baca private key yang tersimpan di vault.
 pub fn parse_private(text: &str) -> Result<PrivateKey> {
-    russh::keys::decode_secret_key(text, None).map_err(|e| anyhow!("key di vault rusak: {e}"))
+    russh::keys::decode_secret_key(text, None)
+        .map_err(|e| anyhow!("key in vault is corrupted: {e}"))
 }
 
 #[cfg(test)]

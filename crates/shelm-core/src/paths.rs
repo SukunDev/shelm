@@ -13,7 +13,7 @@ pub struct Paths {
 impl Paths {
     pub fn discover() -> Result<Self> {
         let dirs = directories::ProjectDirs::from("", "", "shelm")
-            .context("tidak bisa menentukan direktori home")?;
+            .context("could not determine home directory")?;
         let state_dir = dirs
             .state_dir()
             .map(PathBuf::from)

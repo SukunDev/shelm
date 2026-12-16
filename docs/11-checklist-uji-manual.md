@@ -61,14 +61,14 @@
 - [ ] Buka 2 tab + split, `cd` ke folder berbeda, lalu `^a q` `y`. Saat shelm dibuka lagi, tab, split, isi layar, dan folder kembali dengan sekali login per VPS
 - [ ] Tutup jendela terminal paksa (atau `kill -9`), lalu buka shelm: sesi terakhir dipulihkan
 - [ ] Pane yang diakhiri dengan `exit` tidak ikut dipulihkan
-- [ ] `^a q` lalu `b`: shelm dibuka lagi di daftar host tanpa pemulihan
+- [ ] `^a q` lalu `d` (alias lama `b`): shelm dibuka lagi di daftar host tanpa pemulihan
 
 ## SFTP (M3)
 - [ ] Upload dan download file besar lewat internet: kecepatan wajar, progress bergerak
 - [ ] Upload folder berisi banyak file kecil
 - [ ] Rename, mkdir, hapus, dan konfirmasi timpa
 - [ ] Folder berisi banyak file: baris transfer menampilkan `nama +3` (paralel) (M9)
-- [ ] Batalkan download besar (`C`), lalu `c` → `l`: transfer melanjutkan, file utuh (M9)
+- [ ] Batalkan download besar (`C`), lalu `c` → `r` (alias lama `l`): transfer melanjutkan, file utuh (M9)
 - [ ] `p` → `600` pada file remote, lalu `ls -l` di server (M9)
 - [ ] `e` pada file konfigurasi remote, edit di editor favorit, lalu simpan: isi di server berubah (M10)
 - [ ] Edit sambil file diubah dari pane terminal: dialog konflik muncul (M10)

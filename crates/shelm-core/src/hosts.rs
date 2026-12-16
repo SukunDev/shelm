@@ -80,8 +80,7 @@ pub struct HostsFile {
     pub hosts: BTreeMap<String, Host>,
 }
 
-const HEADER: &str =
-    "# Daftar host shelm. Boleh diedit manual; rahasia TIDAK disimpan di sini.\n\n";
+const HEADER: &str = "# shelm host list. Safe to edit by hand; secrets are NOT stored here.\n\n";
 
 impl Defaults {
     pub fn is_empty(&self) -> bool {
@@ -94,10 +93,10 @@ impl HostsFile {
     pub fn load(path: &Path) -> Result<Self> {
         match std::fs::read_to_string(path) {
             Ok(s) => {
-                toml::from_str(&s).with_context(|| format!("format {} tidak valid", path.display()))
+                toml::from_str(&s).with_context(|| format!("failed to parse {}", path.display()))
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e).with_context(|| format!("gagal membaca {}", path.display())),
+            Err(e) => Err(e).with_context(|| format!("failed to read {}", path.display())),
         }
     }
 
@@ -265,9 +264,9 @@ impl HostsFile {
         while let Some(r) = cur {
             let (id, h) = self
                 .find_host(r)
-                .ok_or_else(|| format!("jump host \"{r}\" tidak ditemukan"))?;
+                .ok_or_else(|| format!("jump host \"{r}\" not found"))?;
             if seen.contains(&id.as_str()) || chain.len() >= 8 {
-                return Err(format!("jump host membentuk siklus di \"{}\"", h.name));
+                return Err(format!("jump host creates a cycle at \"{}\"", h.name));
             }
             seen.push(id);
             chain.insert(0, (id, h));
@@ -483,13 +482,13 @@ jump = ""
         assert!(
             f.jump_chain(Some("web"), &f.hosts["web"])
                 .unwrap_err()
-                .contains("siklus")
+                .contains("cycle")
         );
         f.hosts.get_mut("edge").unwrap().jump = Some("nope".into());
         assert!(
             f.jump_chain(Some("web"), &f.hosts["web"])
                 .unwrap_err()
-                .contains("tidak ditemukan")
+                .contains("not found")
         );
     }
 

@@ -41,7 +41,7 @@ fn merge_table(old: &mut Table, new: &Table) {
 /// Gabungkan TOML baru ke sumber lama. Bila sumber lama tidak bisa diparse,
 /// hasilnya TOML baru apa adanya.
 pub fn merge(old_src: &str, new_src: &str) -> Result<String> {
-    let new: DocumentMut = new_src.parse().context("TOML baru tidak valid")?;
+    let new: DocumentMut = new_src.parse().context("invalid new TOML")?;
     let Ok(mut doc) = old_src.parse::<DocumentMut>() else {
         return Ok(new.to_string());
     };

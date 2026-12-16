@@ -70,7 +70,11 @@ impl App {
                 TransferState::Done => {
                     let files = t.progress.done_files.load(Ordering::Relaxed);
                     spans.push(Span::styled(
-                        format!("✔ selesai · {files} file · {}  ", human_size(done)),
+                        format!(
+                            "✔ done · {} · {}  ",
+                            crate::plural(files as usize, "file", ""),
+                            human_size(done)
+                        ),
                         Style::new().fg(Color::Green),
                     ));
                 }
@@ -91,10 +95,10 @@ impl App {
             | Some(SftpInput::Rename { input: i, .. })
             | Some(SftpInput::Chmod { input: i, .. }) => {
                 let label = match &v.input {
-                    Some(SftpInput::Mkdir(_)) => " Direktori baru: ",
+                    Some(SftpInput::Mkdir(_)) => " New directory: ",
                     Some(SftpInput::Filter(_)) => " Filter: ",
-                    Some(SftpInput::Chmod { .. }) => " chmod (oktal): ",
-                    _ => " Nama baru: ",
+                    Some(SftpInput::Chmod { .. }) => " chmod (octal): ",
+                    _ => " New name: ",
                 };
                 let (text, cur) =
                     i.view(bottom.width.saturating_sub(label.len() as u16 + 2) as usize);
@@ -109,52 +113,59 @@ impl App {
             }
             Some(SftpInput::ConfirmDelete(items)) => Line::from(vec![
                 Span::styled(
-                    format!(" Hapus {} item beserta isinya? ", items.len()),
+                    if items.len() == 1 {
+                        " Delete 1 item and its contents? ".to_string()
+                    } else {
+                        format!(" Delete {} items and their contents? ", items.len())
+                    },
                     Style::new().fg(Color::Red).bold(),
                 ),
                 key("y"),
-                Span::raw(" ya  "),
+                Span::raw(" yes  "),
                 key("n"),
-                Span::raw(" batal"),
+                Span::raw(" cancel"),
             ]),
             Some(SftpInput::ConfirmOverwrite { clash, .. }) => Line::from(vec![
                 Span::styled(
-                    format!(" {clash} item sudah ada di tujuan. "),
+                    format!(
+                        " {} already at destination. ",
+                        crate::plural(*clash, "item", "")
+                    ),
                     Style::new().fg(Color::Yellow).bold(),
                 ),
-                key("t"),
-                Span::raw(" timpa  "),
-                key("l"),
-                Span::raw(" lanjutkan (resume)  "),
+                key("o"),
+                Span::raw(" overwrite  "),
+                key("r"),
+                Span::raw(" resume  "),
                 key("Esc"),
-                Span::raw(" batal"),
+                Span::raw(" cancel"),
             ]),
             Some(SftpInput::EditConflict(job)) => Line::from(vec![
                 Span::styled(
-                    format!(" {} di server berubah sejak dibuka. ", job.name()),
+                    format!(" {} changed on server since opened. ", job.name()),
                     Style::new().fg(Color::Yellow).bold(),
                 ),
-                key("t"),
-                Span::raw(" timpa  "),
+                key("o"),
+                Span::raw(" overwrite  "),
                 key("Esc"),
-                Span::raw(" batal (simpan salinan lokal)"),
+                Span::raw(" cancel (keep local copy)"),
             ]),
             None => Line::from(hints(&[
-                ("Tab", "pindah panel"),
-                ("Enter/⌫", "buka/naik"),
-                ("Space", "tandai"),
-                ("c", "salin ⇄"),
-                ("r", "ganti nama"),
+                ("Tab", "switch panel"),
+                ("Enter/⌫", "open/up"),
+                ("Space", "mark"),
+                ("c", "copy ⇄"),
+                ("r", "rename"),
                 ("e", "edit"),
-                ("m", "direktori baru"),
-                ("D", "hapus"),
+                ("m", "mkdir"),
+                ("D", "delete"),
                 ("p", "chmod"),
                 ("/", "filter"),
-                (".", "tersembunyi"),
-                ("C", "batal transfer"),
+                (".", "hidden"),
+                ("C", "cancel transfer"),
             ])),
         };
-        f.render_widget(Paragraph::new(line), bottom);
+        f.render_widget(Paragraph::new(super::fit_hints(line, bottom.width)), bottom);
         if let (Some(pos), true) = (cursor, focused) {
             f.set_cursor_position(pos);
         }
@@ -170,7 +181,7 @@ impl App {
     ) {
         let p = &v.panels[side];
         let who = if side == LOCAL {
-            "Lokal".to_string()
+            "Local".to_string()
         } else {
             v.host_label.clone()
         };
@@ -185,7 +196,7 @@ impl App {
         ];
         if !p.marked.is_empty() {
             title.push(Span::styled(
-                format!("[{} ditandai] ", p.marked.len()),
+                format!("[{} marked] ", p.marked.len()),
                 Style::new().fg(Color::Yellow),
             ));
         }
@@ -203,7 +214,7 @@ impl App {
         f.render_widget(block, area);
 
         if p.loading && p.entries.is_empty() {
-            f.render_widget(Paragraph::new(Span::styled(" memuat…", DIM)), inner);
+            f.render_widget(Paragraph::new(Span::styled(" loading…", DIM)), inner);
             return;
         }
         let mut list_area = inner;

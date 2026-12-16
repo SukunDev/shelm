@@ -67,19 +67,19 @@ pub struct ForwardsFile {
 }
 
 const HEADER: &str =
-    "# Rule port forwarding shelm.\n# kind: local (-L) | remote (-R) | dynamic (-D, SOCKS5)\n\n";
+    "# shelm port forwarding rules.\n# kind: local (-L) | remote (-R) | dynamic (-D, SOCKS5)\n\n";
 
 /// Parse `alamat:port` atau `port` saja (alamat default `127.0.0.1`).
 /// IPv6 ditulis dalam kurung: `[::1]:8080`.
 pub fn parse_addr(s: &str) -> Result<(String, u16), String> {
     let s = s.trim();
     if s.is_empty() {
-        return Err("alamat kosong".into());
+        return Err("empty address".into());
     }
     let (host, port) = if let Some(rest) = s.strip_prefix('[') {
         let (h, p) = rest
             .split_once("]:")
-            .ok_or_else(|| format!("format IPv6 tidak valid: {s}"))?;
+            .ok_or_else(|| format!("invalid IPv6 address: {s}"))?;
         (h.to_string(), p)
     } else {
         match s.rsplit_once(':') {
@@ -87,9 +87,7 @@ pub fn parse_addr(s: &str) -> Result<(String, u16), String> {
             None => ("127.0.0.1".to_string(), s),
         }
     };
-    let port: u16 = port
-        .parse()
-        .map_err(|_| format!("port tidak valid: {port}"))?;
+    let port: u16 = port.parse().map_err(|_| format!("invalid port: {port}"))?;
     let host = if host.is_empty() {
         "127.0.0.1".to_string()
     } else {
@@ -102,10 +100,10 @@ impl ForwardsFile {
     pub fn load(path: &Path) -> Result<Self> {
         match std::fs::read_to_string(path) {
             Ok(s) => {
-                toml::from_str(&s).with_context(|| format!("format {} tidak valid", path.display()))
+                toml::from_str(&s).with_context(|| format!("failed to parse {}", path.display()))
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e).with_context(|| format!("gagal membaca {}", path.display())),
+            Err(e) => Err(e).with_context(|| format!("failed to read {}", path.display())),
         }
     }
 
@@ -150,31 +148,31 @@ impl Forward {
     /// Validasi isi rule (tanpa memeriksa host).
     pub fn validate(&self) -> Result<(), String> {
         if self.name.trim().is_empty() {
-            return Err("Nama wajib diisi".into());
+            return Err("Name is required".into());
         }
         if self.host.trim().is_empty() {
-            return Err("Host wajib diisi".into());
+            return Err("Host is required".into());
         }
         let (_, port) = parse_addr(&self.bind).map_err(|e| format!("Bind: {e}"))?;
         if port == 0 && self.kind != ForwardKind::Remote {
-            return Err("Bind: port 0 hanya untuk forward R".into());
+            return Err("Bind: port 0 is only for R forwards".into());
         }
         if let Some(u) = self.socks_user()
             && u.len() > 255
         {
-            return Err("User SOCKS maksimal 255 byte".into());
+            return Err("SOCKS user: max 255 bytes".into());
         }
         match (self.kind, &self.target) {
             (ForwardKind::Dynamic, _) => Ok(()),
             (_, Some(t)) => {
                 let (_, p) = parse_addr(t).map_err(|e| format!("Target: {e}"))?;
                 if p == 0 {
-                    Err("Target: port tidak boleh 0".into())
+                    Err("Target: port must not be 0".into())
                 } else {
                     Ok(())
                 }
             }
-            (_, None) => Err("Target wajib diisi untuk forward L/R".into()),
+            (_, None) => Err("Target is required for L/R forwards".into()),
         }
     }
 }

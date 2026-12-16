@@ -25,7 +25,7 @@ impl App {
             .border_type(BorderType::Rounded)
             .border_style(Style::new().fg(ACCENT))
             .title(Span::styled(
-                " Impor dari ~/.ssh/config ",
+                " Import from ~/.ssh/config ",
                 Style::new().bold(),
             ))
             .padding(Padding::horizontal(1));
@@ -38,13 +38,16 @@ impl App {
         ])
         .areas(inner);
         let mut info = vec![Span::raw(format!(
-            "{} host server, {} dicentang",
-            d.hosts.len(),
+            "{}, {} selected",
+            crate::plural(d.hosts.len(), "host", ""),
             d.checked.len()
         ))];
         if d.hidden_git > 0 {
             info.push(Span::styled(
-                format!(" · {} remote Git disembunyikan", d.hidden_git),
+                format!(
+                    " · {} hidden",
+                    crate::plural(d.hidden_git, "Git remote", "")
+                ),
                 DIM,
             ));
         }
@@ -52,7 +55,7 @@ impl App {
             Paragraph::new(vec![
                 Line::from(info),
                 Line::from(Span::styled(
-                    "Host disalin ke hosts.toml; ~/.ssh/config tidak dipakai lagi.",
+                    "Hosts are copied to hosts.toml; ~/.ssh/config is no longer used.",
                     DIM,
                 )),
             ]),
@@ -87,7 +90,10 @@ impl App {
                     ));
                 }
                 if d.exists[i] {
-                    spans.push(Span::styled("sudah ada", Style::new().fg(Color::Yellow)));
+                    spans.push(Span::styled(
+                        "already exists",
+                        Style::new().fg(Color::Yellow),
+                    ));
                 }
                 ListItem::new(Line::from(spans))
             })
@@ -98,20 +104,20 @@ impl App {
         f.render_stateful_widget(list, list_area, &mut state);
         let keys_state = if d.import_keys {
             Span::styled(
-                "[x] impor key file ke keychain",
+                "[x] import key files to keychain",
                 Style::new().fg(Color::Green),
             )
         } else if self.vault.is_unlocked() {
-            Span::styled("[ ] impor key file ke keychain", DIM)
+            Span::styled("[ ] import key files to keychain", DIM)
         } else {
-            Span::styled("[ ] impor key (vault terkunci: tekan L)", DIM)
+            Span::styled("[ ] import keys (vault locked: press L)", DIM)
         };
         let mut l2 = hints(&[
-            ("Space", "centang"),
-            ("a", "semua"),
-            ("K", "impor key"),
-            ("Enter", "impor"),
-            ("Esc", "batal"),
+            ("Space", "toggle"),
+            ("a", "all"),
+            ("K", "import key"),
+            ("Enter", "import"),
+            ("Esc", "cancel"),
         ]);
         l2.push(Span::raw("   "));
         l2.push(keys_state);

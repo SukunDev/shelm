@@ -105,7 +105,7 @@ impl Prompter {
                 reply,
             })
             .await
-            .map_err(|_| anyhow!("UI tidak tersedia"))?;
+            .map_err(|_| anyhow!("UI unavailable"))?;
         Ok(rx.await.unwrap_or(PromptReply::Cancel))
     }
 

@@ -85,10 +85,8 @@ impl App {
                     select,
                 } => {
                     let result = match op {
-                        Op::Mkdir(p) => fs.mkdir(&p).await.map(|_| "Direktori dibuat".to_string()),
-                        Op::Rename(a, b) => {
-                            fs.rename(&a, &b).await.map(|_| "Nama diganti".to_string())
-                        }
+                        Op::Mkdir(p) => fs.mkdir(&p).await.map(|_| "Directory created".to_string()),
+                        Op::Rename(a, b) => fs.rename(&a, &b).await.map(|_| "Renamed".to_string()),
                         Op::Chmod(items, mode) => {
                             let mut r = Ok(());
                             for it in &items {
@@ -97,7 +95,12 @@ impl App {
                                     break;
                                 }
                             }
-                            r.map(|_| format!("Permission diubah ({} item)", items.len()))
+                            r.map(|_| {
+                                format!(
+                                    "Permissions changed ({})",
+                                    crate::plural(items.len(), "item", "")
+                                )
+                            })
                         }
                         Op::Delete(items) => {
                             let mut r = Ok(());
@@ -107,7 +110,7 @@ impl App {
                                     break;
                                 }
                             }
-                            r.map(|_| format!("{} item dihapus", items.len()))
+                            r.map(|_| format!("{} deleted", crate::plural(items.len(), "item", "")))
                         }
                     }
                     .map_err(|e| format!("{e:#}"));
@@ -206,10 +209,16 @@ impl App {
                         match result {
                             Ok(()) => {
                                 t.state = TransferState::Done;
-                                flash = Some((format!("Transfer selesai: {files} file"), false));
+                                flash = Some((
+                                    format!(
+                                        "Transfer complete: {}",
+                                        crate::plural(files as usize, "file", "")
+                                    ),
+                                    false,
+                                ));
                             }
                             Err(e) => {
-                                flash = Some((format!("Transfer gagal: {e}"), true));
+                                flash = Some((format!("Transfer failed: {e}"), true));
                                 t.state = TransferState::Failed(e);
                             }
                         }
@@ -314,13 +323,13 @@ pub(super) fn start_copy(v: &mut SftpView, items: Vec<Item>, mode: CopyMode, job
     let what = if items.len() == 1 {
         items[0].path.rsplit('/').next().unwrap_or("").to_string()
     } else {
-        format!("{} item", items.len())
+        crate::plural(items.len(), "item", "")
     };
     v.transfers.push(Transfer {
         id,
         upload,
         label: if mode == CopyMode::Resume {
-            format!("{what} → {dst_dir} (lanjutan)")
+            format!("{what} → {dst_dir} (resumed)")
         } else {
             format!("{what} → {dst_dir}")
         },

@@ -60,7 +60,7 @@ impl App {
             Style::new()
         };
         spans.push(Span::raw(" "));
-        spans.push(Span::styled(" ≡ Host ", hosts_style));
+        spans.push(Span::styled(" ≡ Hosts ", hosts_style));
         for (i, t) in self.tabs.iter().enumerate() {
             let (sym, color) = match t.status() {
                 TabStatus::Connecting => ("◐", Color::Yellow),
@@ -85,15 +85,15 @@ impl App {
         let running = self.running_forwards();
         if running > 0 {
             right.push(Span::styled(
-                format!(" ⇄ {running} forward "),
+                format!(" ⇄ {} ", crate::plural(running, "forward", "")),
                 Style::new().fg(Color::Magenta),
             ));
         }
         if self.vault.exists() {
             let (text, color) = if self.vault.is_unlocked() {
-                (" vault: terbuka ", Color::Green)
+                (" vault: unlocked ", Color::Green)
             } else {
-                (" vault: terkunci ", Color::DarkGray)
+                (" vault: locked ", Color::DarkGray)
             };
             right.push(Span::styled(text, Style::new().fg(color)));
         }
@@ -130,34 +130,34 @@ impl App {
                 Style::new().fg(Color::Black).bg(Color::Yellow).bold(),
             )];
             s.extend(hints(&[
-                ("w", "daftar host"),
+                ("w", "hosts"),
                 ("1-9", "tab"),
-                ("n/p", "pindah tab"),
-                ("x", "tutup tab"),
-                ("[ ]", "gulir"),
-                ("q", "keluar"),
-                ("^a", "kirim ^a"),
+                ("n/p", "switch tab"),
+                ("x", "close tab"),
+                ("[ ]", "scroll"),
+                ("q", "quit"),
+                ("^a", "send ^a"),
             ]));
             Line::from(s)
         } else {
             match self.view {
                 View::Hosts if self.searching => Line::from(hints(&[
-                    ("ketik", "cari"),
-                    ("↑↓", "pilih"),
-                    ("Enter", "connect"),
-                    ("Esc", "batal"),
+                    ("type", "search"),
+                    ("↑↓", "move"),
+                    ("⏎", "connect"),
+                    ("Esc", "cancel"),
                 ])),
                 View::Hosts => Line::from(hints(&[
                     ("⏎", "connect"),
                     ("s", "sftp"),
                     ("f", "forward"),
-                    ("/", "cari"),
+                    ("/", "search"),
                     ("[ ]", "filter"),
-                    ("o", "urut"),
-                    ("n", "baru"),
+                    ("o", "sort"),
+                    ("n", "new"),
                     ("e", "edit"),
-                    ("?", "bantuan"),
-                    ("q", "keluar"),
+                    ("?", "help"),
+                    ("q", "quit"),
                 ])),
                 View::Tab(_) if self.copy.is_some() => {
                     let mut s = vec![Span::styled(
@@ -165,11 +165,11 @@ impl App {
                         Style::new().fg(Color::Black).bg(Color::Magenta).bold(),
                     )];
                     s.extend(hints(&[
-                        ("hjkl", "gerak"),
-                        ("v/V", "pilih"),
-                        ("y", "salin"),
-                        ("^u/^d g/G", "gulir"),
-                        ("q", "keluar"),
+                        ("hjkl", "move"),
+                        ("v/V", "select"),
+                        ("y", "copy"),
+                        ("^u/^d g/G", "scroll"),
+                        ("q", "quit"),
                     ]));
                     Line::from(s)
                 }
@@ -200,26 +200,29 @@ impl App {
                             let off = session.backend.display_offset();
                             if off > 0 {
                                 s.push(Span::styled(
-                                    format!("[gulir +{off}] "),
+                                    format!("[scroll +{off}] "),
                                     Style::new().fg(Color::Yellow),
                                 ));
                             }
                         }
                     }
                     if t.panes.len() > 1 {
-                        s.push(Span::styled(format!("[{} pane] ", t.panes.len()), DIM));
+                        s.push(Span::styled(
+                            format!("[{}] ", crate::plural(t.panes.len(), "pane", "")),
+                            DIM,
+                        ));
                     }
                     s.extend(hints(&[
-                        ("^a w", "daftar host"),
+                        ("^a w", "hosts"),
                         ("^a v", "split"),
-                        ("^a x", "tutup pane"),
-                        ("^a ?", "bantuan"),
+                        ("^a x", "close pane"),
+                        ("^a ?", "help"),
                     ]));
                     Line::from(s)
                 }
             }
         };
-        f.render_widget(Paragraph::new(line), area);
+        f.render_widget(Paragraph::new(fit_hints(line, area.width)), area);
     }
 
     fn draw_modal(&self, f: &mut Frame, m: &Modal, area: Rect) {
@@ -229,11 +232,11 @@ impl App {
             Modal::Confirm { message, action } => {
                 let r = centered(area, (message.chars().count() as u16 + 8).max(36), 5);
                 f.render_widget(Clear, r);
-                let mut keys = vec![key("y"), Span::raw(" ya    ")];
+                let mut keys = vec![key("y"), Span::raw(" yes    ")];
                 if matches!(action, crate::app::ConfirmAction::Quit) && self.open_pane_count() > 0 {
-                    keys.extend([key("b"), Span::raw(" keluar & buang sesi    ")]);
+                    keys.extend([key("d"), Span::raw(" quit & discard    ")]);
                 }
-                keys.extend([key("n"), Span::raw(" batal")]);
+                keys.extend([key("n"), Span::raw(" cancel")]);
                 let text = Text::from(vec![
                     Line::raw(message.clone()),
                     Line::raw(""),
@@ -242,7 +245,7 @@ impl App {
                 let block = Block::bordered()
                     .border_type(BorderType::Rounded)
                     .border_style(Style::new().fg(Color::Yellow))
-                    .title(" Konfirmasi ");
+                    .title(" Confirm ");
                 f.render_widget(Paragraph::new(text).centered().block(block), r);
             }
             Modal::Vault(m) => draw_vault_modal(f, m, area),
@@ -252,42 +255,42 @@ impl App {
             Modal::Import(d) => self.draw_import(f, d, area),
             Modal::Help => {
                 let rows: &[(&str, &str)] = &[
-                    ("Daftar host", ""),
-                    ("Enter / v", "connect di tab baru / split"),
-                    ("s", "SFTP di tab baru"),
+                    ("Host list", ""),
+                    ("Enter / v", "connect in new tab / split"),
+                    ("s", "SFTP in new tab"),
                     ("f", "port forwarding"),
-                    ("x", "snippet"),
-                    ("/", "cari nama, alamat, user, grup, tag"),
-                    ("n / e / d", "host baru / edit / hapus"),
-                    ("I", "impor ~/.ssh/config"),
-                    ("i / m", "kelola identitas / grup / keychain"),
-                    ("L", "kunci / buka vault"),
-                    ("P", "ganti master password"),
-                    ("h j k l / panah", "pindah kartu (g G awal/akhir)"),
-                    ("[ ]", "filter grup / tag"),
-                    ("o", "urut nama / terakhir dipakai"),
-                    ("klik 2×", "connect host"),
-                    ("1-9 / Tab", "buka tab sesi"),
+                    ("x", "snippets"),
+                    ("/", "search name/address/user/group/tag"),
+                    ("n / e / d", "new host / edit / delete"),
+                    ("I", "import ~/.ssh/config"),
+                    ("i / m", "manage identities/groups/keychain"),
+                    ("L", "lock / unlock vault"),
+                    ("P", "change master password"),
+                    ("hjkl / arrows", "move between cards (g G first/last)"),
+                    ("[ ]", "filter by group / tag"),
+                    ("o", "sort by name / recently used"),
+                    ("dbl-click", "connect to host"),
+                    ("1-9 / Tab", "open session tab"),
                     ("", ""),
-                    ("Di dalam sesi (prefix Ctrl+a)", ""),
-                    ("^a w / ^a 0", "ke daftar host"),
-                    ("^a 1-9, ^a n/p", "pindah tab"),
-                    ("^a v / ^a -", "split kiri-kanan / atas-bawah"),
-                    ("^a h j k l", "pindah pane (atau panah)"),
-                    ("^a H J K L", "ubah ukuran pane (atau Shift+panah)"),
-                    ("^a =", "samakan ukuran pane"),
+                    ("In a session (prefix Ctrl+a)", ""),
+                    ("^a w / ^a 0", "back to host list"),
+                    ("^a 1-9, ^a n/p", "switch tab"),
+                    ("^a v / ^a -", "split left-right / top-bottom"),
+                    ("^a h j k l", "move between panes (or arrows)"),
+                    ("^a H J K L", "resize pane (or Shift+arrows)"),
+                    ("^a =", "equalize pane sizes"),
                     ("^a z", "zoom pane"),
-                    ("^a b", "broadcast ke semua pane"),
-                    ("drag mouse", "pilih & salin (klik 2× kata, 3× baris)"),
-                    ("Shift+drag", "salin saat aplikasi memakai mouse"),
-                    ("^a [", "copy mode (v pilih, y salin)"),
-                    ("^a s", "SFTP di samping, tanpa login ulang"),
+                    ("^a b", "broadcast to all panes"),
+                    ("mouse drag", "select & copy (2× click word, 3× line)"),
+                    ("Shift+drag", "copy while an app grabs the mouse"),
+                    ("^a [", "copy mode (v select, y copy)"),
+                    ("^a s", "SFTP side by side, no re-login"),
                     ("^a f", "port forwarding"),
-                    ("^a e", "snippet: tempel / jalankan"),
-                    ("^a x / ^a &", "tutup pane / tutup tab"),
-                    ("^a PgUp / PgDn", "gulir riwayat"),
-                    ("^a ^a", "kirim Ctrl+a ke server"),
-                    ("^a q", "keluar shelm"),
+                    ("^a e", "snippet: paste / run"),
+                    ("^a x / ^a &", "close pane / close tab"),
+                    ("^a PgUp / PgDn", "scroll history"),
+                    ("^a ^a", "send Ctrl+a to server"),
+                    ("^a q", "quit shelm"),
                 ];
                 let to_line = |(k, d): &(&str, &str)| -> Line<'static> {
                     if d.is_empty() {
@@ -305,8 +308,8 @@ impl App {
                 let block = Block::bordered()
                     .border_type(BorderType::Rounded)
                     .border_style(Style::new().fg(ACCENT))
-                    .title(" Bantuan ")
-                    .title_bottom(Line::from(" tekan tombol apa saja ").centered());
+                    .title(" Help ")
+                    .title_bottom(Line::from(" press any key ").centered());
                 match split {
                     Some(i) if area.width >= 124 => {
                         let (a, b) = (&rows[..i], &rows[i + 1..]);
@@ -379,6 +382,28 @@ fn hints<'a>(items: &[(&'a str, &'a str)]) -> Vec<Span<'a>> {
     out
 }
 
+/// Bar hint satu baris: bila tidak muat, buang item dari kanan di batas
+/// pemisah " · " supaya tidak terpotong di tengah kata.
+pub(super) fn fit_hints(line: Line<'_>, width: u16) -> Line<'_> {
+    let width = width as usize;
+    if line.width() <= width {
+        return line;
+    }
+    let spans = line.spans;
+    let mut used = 0;
+    let mut cut = None;
+    for (i, s) in spans.iter().enumerate() {
+        if s.content == " · " && used <= width {
+            cut = Some(i);
+        }
+        used += s.width();
+    }
+    match cut {
+        Some(i) => Line::from(spans[..i].to_vec()),
+        None => Line::from(spans),
+    }
+}
+
 /// Kotak dialog dengan border dan judul.
 fn dialog(
     f: &mut Frame,
@@ -447,5 +472,22 @@ fn highlight(f: &mut Frame, offset: i32, r: Rect, a: (i32, u16), b: (i32, u16)) 
                 cell.set_style(Style::new().fg(Color::Black).bg(Color::Cyan));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fit_hints_drops_whole_items() {
+        let line = Line::from(hints(&[("⏎", "connect"), ("s", "sftp"), ("e", "edit")]));
+        assert_eq!(fit_hints(line.clone(), 80).width(), line.width());
+        let text: String = fit_hints(line, 22)
+            .spans
+            .iter()
+            .map(|s| s.content.as_ref())
+            .collect();
+        assert_eq!(text, " ⏎ connect · s sftp");
     }
 }

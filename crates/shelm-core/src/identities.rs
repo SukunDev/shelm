@@ -27,16 +27,16 @@ pub struct IdentitiesFile {
 }
 
 const HEADER: &str =
-    "# Identitas shelm: user + key yang dipakai ulang. Password disimpan di vault.\n\n";
+    "# shelm identities: reusable user + key. Passwords are stored in the vault.\n\n";
 
 impl IdentitiesFile {
     pub fn load(path: &Path) -> Result<Self> {
         match std::fs::read_to_string(path) {
             Ok(s) => {
-                toml::from_str(&s).with_context(|| format!("format {} tidak valid", path.display()))
+                toml::from_str(&s).with_context(|| format!("failed to parse {}", path.display()))
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e).with_context(|| format!("gagal membaca {}", path.display())),
+            Err(e) => Err(e).with_context(|| format!("failed to read {}", path.display())),
         }
     }
 

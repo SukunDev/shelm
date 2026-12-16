@@ -36,7 +36,7 @@ impl App {
         let all = ssh_config::load(&expand_tilde("~/.ssh/config"));
         let (git, hosts): (Vec<_>, Vec<_>) = all.into_iter().partition(|h| h.is_git_remote());
         if hosts.is_empty() {
-            self.flash("Tidak ada host server di ~/.ssh/config", true);
+            self.flash("No server hosts in ~/.ssh/config", true);
             return;
         }
         let exists: Vec<bool> = hosts
@@ -90,7 +90,10 @@ impl App {
                 if unlocked {
                     d.import_keys = !d.import_keys;
                 } else {
-                    self.flash("Buka vault dulu (L di daftar host) untuk impor key", true);
+                    self.flash(
+                        "Unlock the vault first (L in the host list) to import keys",
+                        true,
+                    );
                 }
             }
             KeyCode::Enter if !d.checked.is_empty() => self.run_import(),
@@ -188,7 +191,7 @@ impl App {
             }
         }
         if let Err(e) = file.save(&self.paths.hosts_file()) {
-            self.flash(format!("Gagal menyimpan: {e:#}"), true);
+            self.flash(format!("Failed to save: {e:#}"), true);
             return;
         }
         self.file = file;
@@ -197,17 +200,23 @@ impl App {
                 .first()
                 .map(|h| Source::Shelm(ids[&h.alias].clone())),
         );
-        let mut msg = format!("Diimpor {} host", report.hosts);
+        let mut msg = format!("Imported {}", crate::plural(report.hosts, "host", ""));
         if report.jumps_created > 0 {
-            msg.push_str(&format!(" (+{} jump host)", report.jumps_created));
+            msg.push_str(&format!(
+                " (+{})",
+                crate::plural(report.jumps_created, "jump host", "")
+            ));
         }
         if report.keys > 0 {
-            msg.push_str(&format!(", {} key ke keychain", report.keys));
+            msg.push_str(&format!(
+                ", {} to keychain",
+                crate::plural(report.keys, "key", "")
+            ));
         }
         if report.keys_passphrase > 0 {
             msg.push_str(&format!(
-                ". {} key berpassphrase tetap dari file (impor manual di Keychain)",
-                report.keys_passphrase
+                ". Not imported: {} (import manually in Keychain)",
+                crate::plural(report.keys_passphrase, "passphrase-protected key", "")
             ));
         }
         self.flash(msg, false);

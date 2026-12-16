@@ -166,7 +166,7 @@ fn track(stats: &Arc<ForwardStats>) -> Guard {
 async fn bind((host, port): &(String, u16)) -> Result<TcpListener> {
     TcpListener::bind((host.as_str(), *port))
         .await
-        .with_context(|| format!("gagal membuka {host}:{port} (port sudah dipakai?)"))
+        .with_context(|| format!("failed to bind {host}:{port} (port already in use?)"))
 }
 
 /// Mulai forward di atas `conn`.
@@ -227,7 +227,7 @@ pub async fn start(conn: Arc<Connection>, spec: Spec) -> Result<Running> {
                 .await
                 .with_context(|| {
                     format!(
-                        "server menolak forward {host}:{port}; cek AllowTcpForwarding/GatewayPorts"
+                        "server rejected forward {host}:{port}; check AllowTcpForwarding/GatewayPorts"
                     )
                 })?;
             let port = if port == 0 { assigned } else { port as u32 };
@@ -305,7 +305,7 @@ pub async fn socks5_handshake<S: AsyncRead + AsyncWrite + Unpin>(
     let mut head = [0u8; 2];
     s.read_exact(&mut head).await?;
     if head[0] != 5 {
-        bail!("bukan SOCKS5 (versi {})", head[0]);
+        bail!("not SOCKS5 (version {})", head[0]);
     }
     let mut methods = vec![0u8; head[1] as usize];
     s.read_exact(&mut methods).await?;
@@ -313,11 +313,11 @@ pub async fn socks5_handshake<S: AsyncRead + AsyncWrite + Unpin>(
         None if methods.contains(&0) => s.write_all(&[5, 0]).await?,
         None => {
             s.write_all(&[5, 0xff]).await?;
-            bail!("klien SOCKS meminta autentikasi (rule ini tanpa autentikasi)");
+            bail!("SOCKS client requested authentication (this forward has none)");
         }
         Some(_) if !methods.contains(&2) => {
             s.write_all(&[5, 0xff]).await?;
-            bail!("klien SOCKS tidak mengirim user/password");
+            bail!("SOCKS client did not send user/password");
         }
         Some(want) => {
             s.write_all(&[5, 2]).await?;
@@ -328,7 +328,7 @@ pub async fn socks5_handshake<S: AsyncRead + AsyncWrite + Unpin>(
     s.read_exact(&mut req).await?;
     if req[1] != 1 {
         s.write_all(&[5, 7, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
-        bail!("perintah SOCKS {} tidak didukung", req[1]);
+        bail!("SOCKS command {} not supported", req[1]);
     }
     let host = match req[3] {
         1 => {
@@ -341,14 +341,14 @@ pub async fn socks5_handshake<S: AsyncRead + AsyncWrite + Unpin>(
             s.read_exact(&mut len).await?;
             let mut name = vec![0u8; len[0] as usize];
             s.read_exact(&mut name).await?;
-            String::from_utf8(name).context("nama domain tidak valid")?
+            String::from_utf8(name).context("invalid domain name")?
         }
         4 => {
             let mut a = [0u8; 16];
             s.read_exact(&mut a).await?;
             std::net::Ipv6Addr::from(a).to_string()
         }
-        t => bail!("tipe alamat SOCKS {t} tidak dikenal"),
+        t => bail!("unknown SOCKS address type {t}"),
     };
     let mut port = [0u8; 2];
     s.read_exact(&mut port).await?;
@@ -363,7 +363,7 @@ async fn socks5_login<S: AsyncRead + AsyncWrite + Unpin>(
     let mut ver = [0u8; 2];
     s.read_exact(&mut ver).await?;
     if ver[0] != 1 {
-        bail!("versi login SOCKS {} tidak dikenal", ver[0]);
+        bail!("unknown SOCKS auth version {}", ver[0]);
     }
     let mut user = vec![0u8; ver[1] as usize];
     s.read_exact(&mut user).await?;
@@ -379,7 +379,7 @@ async fn socks5_login<S: AsyncRead + AsyncWrite + Unpin>(
         Ok(())
     } else {
         s.write_all(&[1, 1]).await?;
-        bail!("login SOCKS ditolak (user/password salah)")
+        bail!("SOCKS login rejected (wrong user/password)")
     }
 }
 

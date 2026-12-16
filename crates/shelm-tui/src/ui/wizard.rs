@@ -11,6 +11,9 @@ use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 use crate::app::App;
 use crate::textinput::LineInput;
 
+/// Lebar kolom label field teks wizard; label harus muat di sini.
+const WIZ_LABEL_W: usize = 12;
+
 impl App {
     pub(crate) fn draw_wizard(&self, f: &mut Frame, area: Rect) {
         use crate::wizard::{AUTHS, Auth, Choices, Field, STEPS};
@@ -44,7 +47,8 @@ impl App {
         let mut lines: Vec<Line> = Vec::new();
         // Kursor relatif terhadap body: (baris, kolom).
         let mut cursor: Option<(u16, u16)> = None;
-        let value_w = body_w.saturating_sub(15);
+        // "› " + label (WIZ_LABEL_W) + "│ " sebelum isi field.
+        let value_w = body_w.saturating_sub(WIZ_LABEL_W + 5);
 
         // Field teks: "  Label  │ isi".
         let mut text_field =
@@ -63,12 +67,12 @@ impl App {
                 };
                 lines.push(Line::from(vec![
                     Span::styled(if on { "› " } else { "  " }, Style::new().fg(ACCENT)),
-                    Span::styled(format!("{label:<10}"), lstyle),
+                    Span::styled(format!("{label:<WIZ_LABEL_W$}"), lstyle),
                     Span::styled("│ ", DIM),
                     value,
                 ]));
                 if on {
-                    cursor = Some((lines.len() as u16 - 1, 14 + cur as u16));
+                    cursor = Some((lines.len() as u16 - 1, WIZ_LABEL_W as u16 + 4 + cur as u16));
                 }
             };
         // Daftar pilihan (radio), tampil sebagian di sekitar pilihan.
@@ -87,7 +91,7 @@ impl App {
             lines.push(Line::from(vec![
                 Span::styled(if on { "› " } else { "  " }, Style::new().fg(ACCENT)),
                 Span::styled(label.to_string(), lstyle),
-                Span::styled(if on { "  (↑↓ pilih)" } else { "" }, DIM),
+                Span::styled(if on { "  (↑↓ to select)" } else { "" }, DIM),
             ]));
             let start = sel
                 .saturating_sub(max.saturating_sub(1))
@@ -107,7 +111,7 @@ impl App {
             }
             if items.len() > max {
                 lines.push(Line::from(Span::styled(
-                    format!("    … {} pilihan", items.len()),
+                    format!("    … {} options", items.len()),
                     DIM,
                 )));
             }
@@ -118,24 +122,24 @@ impl App {
                 text_field(
                     &mut lines,
                     Field::Name,
-                    "Nama",
+                    "Name",
                     &w.name,
-                    "kosong = pakai alamat",
+                    "empty = use the address",
                 );
                 text_field(
                     &mut lines,
                     Field::Address,
-                    "Alamat",
+                    "Address",
                     &w.address,
-                    "IP atau domain, mis. 203.0.113.10",
+                    "IP or domain, e.g. 203.0.113.10",
                 );
                 text_field(&mut lines, Field::Port, "Port", &w.port, "22");
             }
             1 => {
                 let user_hint = if w.auth() == Auth::Identity {
-                    "kosong = ikut identitas"
+                    "empty = inherit from identity"
                 } else {
-                    "mis. root (kosong = ikut grup)"
+                    "e.g. root (empty = inherit from group)"
                 };
                 text_field(&mut lines, Field::User, "User", &w.user, user_hint);
                 lines.push(Line::raw(""));
@@ -143,7 +147,7 @@ impl App {
                 radio(
                     &mut lines,
                     Field::Method,
-                    "Cara login",
+                    "Login method",
                     &methods,
                     w.method,
                     AUTHS.len(),
@@ -161,7 +165,7 @@ impl App {
                 lines.push(Line::raw(""));
                 match w.auth() {
                     Auth::Keychain if c.keys.is_empty() => lines.push(Line::from(Span::styled(
-                        "    Keychain kosong. Pilih \"Buat key baru\" atau impor lewat m.",
+                        "    Keychain is empty. Choose \"Generate new key\" or import one with m.",
                         Style::new().fg(Color::Red),
                     ))),
                     Auth::Keychain => {
@@ -180,7 +184,7 @@ impl App {
                             let k = self.keys.keys.get(id);
                             lines.push(Line::from(Span::styled(
                                 format!(
-                                    "    ✔ Key \"{}\" disimpan di keychain.",
+                                    "    ✔ Key \"{}\" stored in keychain.",
                                     k.map(|k| k.name.as_str()).unwrap_or(id)
                                 ),
                                 Style::new().fg(Color::Green),
@@ -193,21 +197,21 @@ impl App {
                         None => text_field(
                             &mut lines,
                             Field::NewKeyName,
-                            "Nama key",
+                            "Key name",
                             &w.new_key_name,
-                            "mis. VPS Pribadi (Enter = buat key)",
+                            "e.g. Personal VPS (Enter = generate key)",
                         ),
                     },
                     Auth::KeyFile => text_field(
                         &mut lines,
                         Field::KeyPath,
-                        "File key",
+                        "Key file",
                         &w.key_path,
                         "~/.ssh/id_ed25519",
                     ),
                     Auth::Identity if c.identities.is_empty() => {
                         lines.push(Line::from(Span::styled(
-                            "    Belum ada identitas. Buat lewat menu i atau pilih cara lain.",
+                            "    No identities yet. Create one with i or choose another method.",
                             Style::new().fg(Color::Red),
                         )))
                     }
@@ -227,7 +231,7 @@ impl App {
                         radio(
                             &mut lines,
                             Field::IdentityPick,
-                            "Identitas",
+                            "Identity",
                             &items,
                             w.identity_index(&c),
                             4,
@@ -237,30 +241,30 @@ impl App {
                 }
             }
             2 => {
-                let mut items = vec!["Tanpa grup".to_string()];
+                let mut items = vec!["Ungrouped".to_string()];
                 items.extend(c.groups.iter().map(|(_, n)| n.clone()));
-                items.push("+ Grup baru…".to_string());
-                radio(&mut lines, Field::Group, "Grup", &items, w.group_sel, 6);
+                items.push("+ New group…".to_string());
+                radio(&mut lines, Field::Group, "Group", &items, w.group_sel, 6);
                 if w.group_sel == c.groups.len() + 1 {
                     text_field(
                         &mut lines,
                         Field::NewGroup,
-                        "Nama grup",
+                        "Group name",
                         &w.new_group,
-                        "mis. Production",
+                        "e.g. Production",
                     );
                 }
                 lines.push(Line::raw(""));
                 text_field(
                     &mut lines,
                     Field::Tags,
-                    "Tag",
+                    "Tags",
                     &w.tags,
-                    "mis. web, laravel (opsional)",
+                    "e.g. web, laravel (optional)",
                 );
             }
             3 => {
-                let mut items = vec!["Langsung (tanpa jump host)".to_string()];
+                let mut items = vec!["Direct (no jump host)".to_string()];
                 items.extend(c.hosts.iter().map(|(_, n)| n.clone()));
                 radio(&mut lines, Field::Jump, "Jump host", &items, w.jump_sel, 6);
                 lines.push(Line::raw(""));
@@ -269,7 +273,7 @@ impl App {
                     Field::Startup,
                     "Startup",
                     &w.startup,
-                    "perintah setelah login (opsional)",
+                    "command to run after login (optional)",
                 );
             }
             _ => {
@@ -282,13 +286,13 @@ impl App {
                     .unwrap_or(&addr)
                     .to_string();
                 let login = match w.auth() {
-                    Auth::Password => "password / ikut grup".to_string(),
+                    Auth::Password => "password / from group".to_string(),
                     Auth::Keychain => format!(
-                        "key keychain \"{}\"",
+                        "keychain key \"{}\"",
                         w.selected_key(&c).map(|k| k.1.as_str()).unwrap_or("?")
                     ),
                     Auth::NewKey => format!(
-                        "key baru \"{}\"",
+                        "new key \"{}\"",
                         w.generated
                             .as_ref()
                             .and_then(|id| self.keys.keys.get(id))
@@ -297,7 +301,7 @@ impl App {
                     ),
                     Auth::KeyFile => format!("file {}", w.key_path.text().trim()),
                     Auth::Identity => format!(
-                        "identitas \"{}\"",
+                        "identity \"{}\"",
                         c.identities
                             .get(w.identity_index(&c))
                             .map(|k| k.1.as_str())
@@ -305,17 +309,17 @@ impl App {
                     ),
                 };
                 let user = match (w.user.text().trim(), w.auth()) {
-                    ("", Auth::Identity) => "dari identitas".to_string(),
-                    ("", _) => "ikut grup / default".to_string(),
+                    ("", Auth::Identity) => "from identity".to_string(),
+                    ("", _) => "from group / default".to_string(),
                     (u, _) => u.to_string(),
                 };
                 let group = match w.group_sel {
                     0 => "—".to_string(),
                     n if n <= c.groups.len() => c.groups[n - 1].1.clone(),
-                    _ => format!("{} (baru)", w.new_group.text().trim()),
+                    _ => format!("{} (new)", w.new_group.text().trim()),
                 };
                 let jump = if w.jump_sel == 0 {
-                    "langsung".to_string()
+                    "direct".to_string()
                 } else {
                     c.hosts[w.jump_sel - 1].1.clone()
                 };
@@ -326,17 +330,17 @@ impl App {
                         s.trim().to_string()
                     }
                 };
-                lines.push(row("Nama", name));
-                lines.push(row("Alamat", format!("{addr}:{}", w.port.text().trim())));
+                lines.push(row("Name", name));
+                lines.push(row("Address", format!("{addr}:{}", w.port.text().trim())));
                 lines.push(row("User", user));
                 lines.push(row("Login", login));
-                lines.push(row("Grup", group));
-                lines.push(row("Tag", opt(w.tags.text())));
+                lines.push(row("Group", group));
+                lines.push(row("Tags", opt(w.tags.text())));
                 lines.push(row("Jump host", jump));
                 lines.push(row("Startup", opt(w.startup.text())));
                 if w.auth() == Auth::NewKey {
                     lines.push(Line::raw(""));
-                    let note = "Pasang public key di server: tekan p untuk salin, lalu tempel ke ~/.ssh/authorized_keys.";
+                    let note = "Add the public key to the server: press p to copy it, then paste it into ~/.ssh/authorized_keys.";
                     for (i, l) in wrap_text(note, body_w.saturating_sub(4), 0)
                         .into_iter()
                         .enumerate()
@@ -358,7 +362,7 @@ impl App {
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
             .border_style(Style::new().fg(ACCENT))
-            .title(Span::styled(" Host baru ", Style::new().bold()))
+            .title(Span::styled(" New host ", Style::new().bold()))
             .padding(Padding::horizontal(1));
         let inner = block.inner(r);
         f.render_widget(block, r);
@@ -376,20 +380,20 @@ impl App {
         let foot_line = if let Some(e) = &w.error {
             Line::from(Span::styled(format!("✖ {e}"), Style::new().fg(Color::Red)))
         } else if w.step == STEPS.len() - 1 {
-            let mut h = vec![("Enter", "simpan"), ("c", "simpan & connect")];
+            let mut h = vec![("Enter", "save"), ("c", "save & connect")];
             if w.auth() == Auth::NewKey {
-                h.push(("p", "salin public key"));
+                h.push(("p", "copy public key"));
             }
-            h.extend([("1-4", "ubah langkah"), ("Esc", "kembali")]);
+            h.extend([("1-4", "go to step"), ("Esc", "back")]);
             Line::from(hints(&h))
         } else {
-            let back = if w.step == 0 { "batal" } else { "kembali" };
+            let back = if w.step == 0 { "cancel" } else { "back" };
             Line::from(hints(&[
-                ("Enter", "lanjut"),
+                ("Enter", "next"),
                 ("Esc", back),
-                ("Tab", "pindah"),
-                ("↑↓", "pilih"),
-                ("Ctrl+S", "simpan"),
+                ("Tab", "move"),
+                ("↑↓", "select"),
+                ("Ctrl+S", "save"),
             ]))
         };
         f.render_widget(Paragraph::new(vec![Line::raw(""), foot_line]), foot);
@@ -407,9 +411,9 @@ pub(super) fn expand_key(k: &str) -> String {
 
 /// Penjelasan tiap langkah wizard.
 pub(super) const WIZARD_HELP: [&str; 5] = [
-    "Isi IP atau domain server. Port biasanya 22, Nama boleh kosong.",
-    "User adalah akun di server; kosongkan untuk ikut grup. Pilih cara login di bawah.",
-    "Grup merapikan daftar; setting grup berlaku untuk host di dalamnya. Tag membantu pencarian, pisahkan dengan koma.",
-    "Jump host untuk server yang hanya bisa dijangkau lewat server lain. Perintah startup jalan otomatis setelah login.",
-    "Periksa sebelum disimpan. Tekan 1–4 untuk kembali ke langkah tertentu.",
+    "Enter the server's IP or domain. Port is usually 22; Name is optional.",
+    "User is the account on the server; leave it empty to inherit from the group. Choose a login method below.",
+    "Groups keep the list tidy; group settings apply to the hosts inside. Tags help with search (comma-separated).",
+    "A jump host reaches servers that are only accessible through another server. The startup command runs automatically after login.",
+    "Review before saving. Press 1–4 to go back to a step.",
 ];
