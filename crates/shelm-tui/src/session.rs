@@ -46,6 +46,8 @@ pub enum AppEvent {
     Cwds(usize, Vec<(String, String)>),
     /// Hasil pengambilan specs VPS.
     Specs(String, Box<shelm_core::HostSpecs>),
+    /// Sampel monitoring live (M20).
+    Live(String, Result<shelm_core::specs::LiveSample, String>),
     /// Hasil derivasi dua kunci untuk ganti master password.
     VaultRekey(Result<crate::vault_pw::RekeyKeys, String>),
     /// Hasil derivasi kunci vault (dijalankan di thread terpisah).

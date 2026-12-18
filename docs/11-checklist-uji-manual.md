@@ -28,6 +28,7 @@
 - [ ] `[` `]` filter grup/tag, dan `o` urut terakhir dipakai
 - [ ] Klik kartu memilih, klik 2× connect
 - [ ] Kartu menampilkan OS dan "N lalu" setelah connect
+- [ ] Buka sesi ke VPS lalu kembali ke daftar host (`^a w`): kartu menampilkan `CPU …% · RAM …%`, detail bertanda `live`; jalankan beban (mis. `apt upgrade`) dan lihat angkanya naik (M20)
 
 ## Host manager & keamanan (M1)
 - [ ] Wizard host baru (`n`): penjelasan tiap langkah mudah dipahami, dan "Buat key baru" + `p` + `c` langsung bisa login

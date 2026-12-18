@@ -42,6 +42,8 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 ## Daftar host
 Host tampil sebagai **kartu** per grup. Tiap kartu berisi status (`●` tersambung, `◐` menyambung, `○` belum ada sesi), nama, waktu terakhir connect, `user@host`, OS server, dan tag. Detail host terpilih ada di bawah grid.
 
+**Monitoring live:** selama host punya pane yang tersambung dan daftar host tampil, kartu menampilkan `CPU 23% · RAM 55%` dan kolom SERVER di detail bertanda `live`, dengan grafik kecil riwayat CPU. Angka diperbarui tiap 5 detik.
+
 | Tombol | Aksi |
 |---|---|
 | `Enter` / klik 2× | connect di tab baru |

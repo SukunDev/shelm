@@ -16,7 +16,7 @@ use crate::host_grid::{
     CARD_H, GAP, HostGridGeom, card_line, content_height, grid_cols, scroll_for, section_height,
 };
 use crate::hostlist::{Entry, Filter, SortMode, Source};
-use crate::specs_ui::{ago, bar, fmt_ago, fmt_duration, fmt_kb, now_secs};
+use crate::specs_ui::{LiveState, ago, bar, fmt_ago, fmt_duration, fmt_kb, now_secs, sparkline};
 use crate::tabs::PaneState;
 use shelm_core::{HostSpecs, KeyRef};
 
@@ -305,12 +305,18 @@ impl App {
                 Style::new().fg(theme::DANGER),
             ))
         } else {
-            let os = self
-                .specs
-                .hosts
-                .get(e.source.id())
-                .and_then(|s| s.os.as_deref())
-                .map(short_os);
+            let specs = self.specs.hosts.get(e.source.id());
+            let os = specs.and_then(|s| s.os.as_deref()).map(short_os);
+            // Tersambung dan ada sampel live: OS diganti CPU dan RAM saat ini.
+            let live = self
+                .live_for(e.source.id())
+                .and_then(|l| l.cpu_pct)
+                .map(|cpu| {
+                    let ram = specs.and_then(|s| {
+                        Some(bar(s.mem_total?.saturating_sub(s.mem_avail?), s.mem_total?, 1).2)
+                    });
+                    (cpu.round() as u64, ram)
+                });
             let tags = e
                 .host
                 .tags
@@ -320,7 +326,19 @@ impl App {
                 .join(" ");
             let mut spans = Vec::new();
             let mut used = 0;
-            if let Some(os) = os {
+            if let Some((cpu, ram)) = live {
+                let cpu_s = format!("CPU {cpu}%");
+                used += cpu_s.chars().count();
+                spans.push(Span::styled(cpu_s, Style::new().fg(theme::level(cpu))));
+                if let Some(ram) = ram {
+                    let ram_s = format!("RAM {ram}%");
+                    if used + 3 + ram_s.chars().count() <= w {
+                        spans.push(Span::styled(" · ", DIM));
+                        used += 3 + ram_s.chars().count();
+                        spans.push(Span::styled(ram_s, Style::new().fg(theme::level(ram))));
+                    }
+                }
+            } else if let Some(os) = os {
                 let os = ellipsize(&os, w);
                 used += os.chars().count();
                 spans.push(Span::raw(os));
@@ -503,7 +521,11 @@ impl App {
         }
         f.render_widget(Paragraph::new(lines), left);
         f.render_widget(
-            Paragraph::new(server_lines(self.specs.hosts.get(e.source.id()))),
+            Paragraph::new(server_lines(
+                self.specs.hosts.get(e.source.id()),
+                self.live_for(e.source.id()),
+                right.width as usize,
+            )),
             right,
         );
     }
@@ -526,8 +548,18 @@ impl App {
             .get(e.source.id())
             .filter(|s| s.error.is_none())
         {
-            if let Some(os) = &s.os {
-                spans.extend([sep(), Span::raw(short_os(os))]);
+            let cpu = self.live_for(e.source.id()).and_then(|l| l.cpu_pct);
+            match (cpu, &s.os) {
+                // Live: CPU saat ini menggantikan nama OS, seperti di kartu.
+                (Some(c), _) => {
+                    let c = c.round() as u64;
+                    spans.extend([
+                        sep(),
+                        Span::styled(format!("CPU {c}%"), Style::new().fg(theme::level(c))),
+                    ]);
+                }
+                (None, Some(os)) => spans.extend([sep(), Span::raw(short_os(os))]),
+                (None, None) => {}
             }
             if let (Some(t), Some(a)) = (s.mem_total, s.mem_avail) {
                 let pct = bar(t.saturating_sub(a), t, 1).2;
@@ -567,9 +599,12 @@ impl App {
     }
 }
 
-/// "baru saja" / "5 mnt lalu".
-/// Kolom "Server" di panel detail.
-fn server_lines(s: Option<&HostSpecs>) -> Vec<Line<'static>> {
+/// Kolom "Server" di panel detail; `width` = lebar kolom.
+fn server_lines(
+    s: Option<&HostSpecs>,
+    live: Option<&LiveState>,
+    width: usize,
+) -> Vec<Line<'static>> {
     let label = |l: &str| Span::styled(format!(" {l:<6}"), DIM);
     let Some(s) = s else {
         return vec![
@@ -577,9 +612,14 @@ fn server_lines(s: Option<&HostSpecs>) -> Vec<Line<'static>> {
             Line::styled(" No data yet. Specs are fetched on connect.", DIM),
         ];
     };
+    // Tanpa titik: titik hijau sudah berarti "ada sesi" di header kiri.
+    let age = match live {
+        Some(_) => Span::styled("live", Style::new().fg(theme::OK)),
+        None => Span::styled(fmt_ago(s.fetched_at, now_secs()), DIM),
+    };
     let mut out = vec![Line::from(vec![
         Span::styled(" SERVER  ", theme::title()),
-        Span::styled(fmt_ago(s.fetched_at, now_secs()), DIM),
+        age,
     ])];
     if let Some(e) = &s.error {
         out.push(Line::styled(
@@ -593,7 +633,38 @@ fn server_lines(s: Option<&HostSpecs>) -> Vec<Line<'static>> {
         os.push_str(&format!(" · {a}"));
     }
     out.push(Line::from(vec![label("OS"), Span::raw(os)]));
-    if s.cores.is_some() || s.cpu_model.is_some() {
+    let live_cpu = live.and_then(|l| l.cpu_pct.map(|p| (p, l)));
+    if let Some((pct, l)) = live_cpu {
+        // Live: bar + persen + riwayat; model CPU diganti jumlah core.
+        let pct_u = pct.round() as u64;
+        let (fill, empty, _) = bar(pct_u, 100, 10);
+        // Label 7 + bar 10 + " 100% " 6. Sisa lebar untuk sparkline, lalu
+        // jumlah core bila masih muat (sparkline minimal 5 titik).
+        let cores = s
+            .cores
+            .map(|c| format!(" · {}", crate::plural(c as usize, "core", "")));
+        let room = width.saturating_sub(23);
+        let cores_w = cores.as_ref().map_or(0, |c| c.chars().count());
+        let (spark_w, cores) = if room >= cores_w + 5 {
+            ((room - cores_w).min(20), cores)
+        } else {
+            (room.min(20), None)
+        };
+        let mut spans = vec![
+            label("CPU"),
+            Span::styled(fill, Style::new().fg(theme::level(pct_u))),
+            Span::styled(empty, DIM),
+            Span::raw(format!(" {pct_u:>3}% ")),
+            Span::styled(
+                sparkline(&l.history, spark_w),
+                Style::new().fg(theme::level(pct_u)),
+            ),
+        ];
+        if let Some(c) = cores {
+            spans.push(Span::styled(c, DIM));
+        }
+        out.push(Line::from(spans));
+    } else if s.cores.is_some() || s.cpu_model.is_some() {
         let mut parts = Vec::new();
         if let Some(c) = s.cores {
             parts.push(crate::plural(c as usize, "core", ""));

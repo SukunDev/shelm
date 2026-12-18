@@ -166,7 +166,7 @@ Semua diambil dari sumber standar, dengan nilai kosong bila tidak tersedia:
 - Warna batang: hijau di bawah 70%, kuning 70–90%, merah di atas 90%.
 
 ### Batasan
-- Angka pemakaian adalah **potret saat connect**, bukan live monitoring. Live monitoring ada di daftar pasca-MVP.
+- ~~Angka pemakaian adalah **potret saat connect**, bukan live monitoring~~: live monitoring ada sejak M20, lihat [`27-m20-live-monitoring.md`](27-m20-live-monitoring.md).
 - Server non-Linux (BSD, macOS) hanya mendapat OS, kernel, dan arsitektur.
 - Probe yang gagal tidak menimpa data bagus yang sudah tersimpan. Dibatasi 10 menit per host hanya bila data terakhir berhasil, jadi probe yang gagal akan dicoba lagi pada connect berikutnya.
 

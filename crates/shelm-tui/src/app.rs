@@ -90,6 +90,9 @@ pub struct App {
     /// Cache specs VPS per host.
     pub(crate) specs: shelm_core::SpecsFile,
     pub(crate) specs_inflight: std::collections::HashSet<String>,
+    /// Monitoring live per host (M20), hanya di memori.
+    pub(crate) live: HashMap<String, crate::specs_ui::LiveState>,
+    pub(crate) live_inflight: std::collections::HashSet<String>,
     /// Kapan terakhir connect ke tiap host.
     pub(crate) recent: shelm_core::RecentFile,
     /// Geometri grid kartu hasil gambar terakhir (navigasi & mouse).
@@ -183,6 +186,8 @@ impl App {
             snippet_vars,
             specs,
             specs_inflight: Default::default(),
+            live: HashMap::new(),
+            live_inflight: Default::default(),
             recent,
             host_grid: Default::default(),
             host_click: None,
@@ -270,6 +275,8 @@ impl App {
         // dan probe folder kerja shell.
         let mut snapshot_tick = tokio::time::interval(Duration::from_secs(5));
         let mut cwd_tick = tokio::time::interval(Duration::from_secs(10));
+        let mut live_tick = tokio::time::interval(crate::specs_ui::LIVE_INTERVAL);
+        live_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         self.restore_session();
         self.autostart_forwards();
         while !self.quit {
@@ -328,6 +335,7 @@ impl App {
                 }
                 _ = snapshot_tick.tick() => self.save_snapshot(),
                 _ = cwd_tick.tick() => self.cwd_probe_tick(),
+                _ = live_tick.tick() => self.live_tick(),
                 _ = lock_tick.tick() => {
                     self.auto_lock_tick();
                     self.schedule();
@@ -426,6 +434,12 @@ impl App {
             AppEvent::Specs(host, specs) => {
                 self.on_specs(host, *specs);
                 self.schedule();
+            }
+            AppEvent::Live(host, res) => {
+                self.on_live(host, res);
+                if self.view == View::Hosts {
+                    self.schedule();
+                }
             }
             AppEvent::VaultRekey(result) => {
                 self.on_vault_rekey(result);

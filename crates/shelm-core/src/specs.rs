@@ -33,6 +33,100 @@ pub fn probe_command() -> String {
     format!("sh -c '{PROBE_SCRIPT}'")
 }
 
+/// Skrip ringan untuk monitoring live (M20): hanya nilai yang berubah.
+/// Baris CPU dari `/proc/stat` memakai kunci `stat` (bukan `cpu`, yang di
+/// [`PROBE_SCRIPT`] berarti model CPU). Server tanpa `/proc` menjawab
+/// `unsupported=1`.
+pub const LIVE_SCRIPT: &str = r#"
+[ -r /proc/stat ] || { echo "unsupported=1"; exit 0; }
+echo "stat=$(head -n 1 /proc/stat)"
+[ -r /proc/meminfo ] && echo "mem=$(grep -E "^(MemTotal|MemAvailable|SwapTotal|SwapFree):" /proc/meminfo | tr -s " " | tr "\n" ";")"
+echo "disk=$(df -kP / 2>/dev/null | tail -n 1)"
+[ -r /proc/uptime ] && echo "uptime=$(cut -d" " -f1 /proc/uptime)"
+[ -r /proc/loadavg ] && echo "load=$(cut -d" " -f1-3 /proc/loadavg)"
+"#;
+
+pub fn live_command() -> String {
+    format!("sh -c '{LIVE_SCRIPT}'")
+}
+
+/// Penghitung waktu CPU kumulatif (jiffies) dari baris `cpu` `/proc/stat`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CpuTimes {
+    pub total: u64,
+    /// idle + iowait.
+    pub idle: u64,
+}
+
+/// Satu sampel monitoring live.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LiveSample {
+    pub cpu: Option<CpuTimes>,
+    pub mem_total: Option<u64>,
+    pub mem_avail: Option<u64>,
+    pub swap_total: Option<u64>,
+    pub swap_free: Option<u64>,
+    pub disk_total: Option<u64>,
+    pub disk_used: Option<u64>,
+    pub uptime: Option<u64>,
+    pub load: Option<[f32; 3]>,
+    /// Server tanpa `/proc` (BSD, macOS): jangan di-poll lagi.
+    pub unsupported: bool,
+}
+
+/// `cpu  user nice system idle iowait irq softirq steal ...` → total dan idle.
+fn parse_stat(v: &str) -> Option<CpuTimes> {
+    let mut it = v.split_whitespace();
+    if it.next()? != "cpu" {
+        return None;
+    }
+    let f: Vec<u64> = it.take(8).filter_map(|x| x.parse().ok()).collect();
+    if f.len() < 4 {
+        return None;
+    }
+    Some(CpuTimes {
+        total: f.iter().sum(),
+        idle: f[3] + f.get(4).copied().unwrap_or(0),
+    })
+}
+
+/// Parse keluaran [`LIVE_SCRIPT`].
+pub fn parse_live(out: &str) -> LiveSample {
+    // mem, disk, uptime, load memakai format yang sama dengan probe penuh.
+    let p = parse_probe(out);
+    let mut s = LiveSample {
+        cpu: None,
+        mem_total: p.mem_total,
+        mem_avail: p.mem_avail,
+        swap_total: p.swap_total,
+        swap_free: p.swap_free,
+        disk_total: p.disk_total,
+        disk_used: p.disk_used,
+        uptime: p.uptime,
+        load: p.load,
+        unsupported: false,
+    };
+    for line in out.lines() {
+        match line.split_once('=') {
+            Some(("stat", v)) => s.cpu = parse_stat(v),
+            Some(("unsupported", _)) => s.unsupported = true,
+            _ => {}
+        }
+    }
+    s
+}
+
+/// Pemakaian CPU (0–100) di antara dua sampel. `None` bila tidak ada selisih
+/// atau penghitung mundur (server reboot).
+pub fn cpu_pct(prev: CpuTimes, cur: CpuTimes) -> Option<f32> {
+    let total = cur.total.checked_sub(prev.total)?;
+    let idle = cur.idle.checked_sub(prev.idle)?;
+    if total == 0 {
+        return None;
+    }
+    Some((total.saturating_sub(idle) as f32 * 100.0 / total as f32).clamp(0.0, 100.0))
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HostSpecs {
@@ -64,6 +158,28 @@ pub struct HostSpecs {
 fn nonempty(v: &str) -> Option<String> {
     let v = v.trim().trim_matches('"').trim();
     (!v.is_empty()).then(|| v.to_string())
+}
+
+impl HostSpecs {
+    /// Perbarui nilai yang berubah dari sampel live; nilai statis (OS, CPU,
+    /// kernel) tidak disentuh.
+    pub fn apply_live(&mut self, l: &LiveSample) {
+        let set = |dst: &mut Option<u64>, v: Option<u64>| {
+            if v.is_some() {
+                *dst = v;
+            }
+        };
+        set(&mut self.mem_total, l.mem_total);
+        set(&mut self.mem_avail, l.mem_avail);
+        set(&mut self.swap_total, l.swap_total);
+        set(&mut self.swap_free, l.swap_free);
+        set(&mut self.disk_total, l.disk_total);
+        set(&mut self.disk_used, l.disk_used);
+        set(&mut self.uptime, l.uptime);
+        if l.load.is_some() {
+            self.load = l.load;
+        }
+    }
 }
 
 /// Parse keluaran [`PROBE_SCRIPT`].
@@ -157,6 +273,59 @@ mod tests {
     fn script_has_no_single_quotes() {
         assert!(!PROBE_SCRIPT.contains('\''));
         assert!(probe_command().starts_with("sh -c '"));
+        assert!(!LIVE_SCRIPT.contains('\''));
+        assert!(live_command().starts_with("sh -c '"));
+    }
+
+    #[test]
+    fn parses_live_sample_and_cpu_usage() {
+        let a = parse_live(
+            "stat=cpu  100 0 50 800 50 0 0 0 0 0\n\
+             mem=MemTotal: 2000 kB;MemAvailable: 500 kB;SwapTotal: 0 kB;SwapFree: 0 kB;\n\
+             disk=/dev/vda1 1000 600 400 60% /\nuptime=3600.5 10.0\nload=1.50 0.75 0.25\n",
+        );
+        assert_eq!(
+            a.cpu,
+            Some(CpuTimes {
+                total: 1000,
+                idle: 850
+            })
+        );
+        assert_eq!((a.mem_total, a.mem_avail), (Some(2000), Some(500)));
+        assert_eq!((a.disk_total, a.disk_used), (Some(1000), Some(600)));
+        assert_eq!(a.uptime, Some(3600));
+        assert_eq!(a.load, Some([1.5, 0.75, 0.25]));
+        assert!(!a.unsupported);
+        // 1000 jiffies berikutnya: 250 sibuk → 25%.
+        let b = parse_live("stat=cpu  200 0 200 1450 150 0 0 0 0 0\n");
+        assert_eq!(cpu_pct(a.cpu.unwrap(), b.cpu.unwrap()), Some(25.0));
+        // Tanpa selisih, atau penghitung mundur (reboot): tidak ada angka.
+        assert_eq!(cpu_pct(a.cpu.unwrap(), a.cpu.unwrap()), None);
+        assert_eq!(cpu_pct(b.cpu.unwrap(), a.cpu.unwrap()), None);
+        // Baris rusak dan server tanpa /proc.
+        assert_eq!(parse_live("stat=intr 1 2 3\n").cpu, None);
+        assert!(parse_live("unsupported=1\n").unsupported);
+    }
+
+    #[test]
+    fn apply_live_keeps_static_fields() {
+        let mut s = HostSpecs {
+            os: Some("Debian 12".into()),
+            cpu_model: Some("EPYC".into()),
+            mem_total: Some(2000),
+            mem_avail: Some(1500),
+            load: Some([0.1, 0.1, 0.1]),
+            ..Default::default()
+        };
+        s.apply_live(&LiveSample {
+            mem_avail: Some(400),
+            load: Some([2.0, 1.0, 0.5]),
+            ..Default::default()
+        });
+        assert_eq!(s.os.as_deref(), Some("Debian 12"));
+        assert_eq!(s.cpu_model.as_deref(), Some("EPYC"));
+        assert_eq!((s.mem_total, s.mem_avail), (Some(2000), Some(400)));
+        assert_eq!(s.load, Some([2.0, 1.0, 0.5]));
     }
 
     #[test]

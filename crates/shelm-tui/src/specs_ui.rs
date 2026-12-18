@@ -4,13 +4,60 @@
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use std::collections::{HashMap, VecDeque};
+
 use shelm_core::HostSpecs;
-use shelm_core::specs::{parse_probe, probe_command};
+use shelm_core::specs::{
+    CpuTimes, LiveSample, cpu_pct, live_command, parse_live, parse_probe, probe_command,
+};
 use shelm_ssh::Connection;
 use tracing::debug;
 
 use crate::app::App;
 use crate::session::AppEvent;
+
+/// Interval monitoring live (M20).
+pub(crate) const LIVE_INTERVAL: Duration = Duration::from_secs(5);
+const LIVE_TIMEOUT: Duration = Duration::from_secs(4);
+/// Sampel live dianggap masih segar selama ini.
+const LIVE_FRESH: Duration = Duration::from_secs(15);
+/// Titik riwayat CPU untuk sparkline.
+pub(crate) const HISTORY: usize = 30;
+
+/// Status monitoring live satu host, hanya di memori.
+#[derive(Debug, Default)]
+pub(crate) struct LiveState {
+    last_cpu: Option<CpuTimes>,
+    pub cpu_pct: Option<f32>,
+    /// Riwayat CPU %, terlama di depan.
+    pub history: VecDeque<f32>,
+    updated: Option<tokio::time::Instant>,
+    /// Server tanpa `/proc`: tidak di-poll lagi.
+    unsupported: bool,
+}
+
+impl LiveState {
+    /// Catat sampel; CPU % dihitung dari selisih dengan sampel sebelumnya.
+    fn record(&mut self, s: &LiveSample, now: tokio::time::Instant) {
+        if let Some(cur) = s.cpu {
+            if let Some(prev) = self.last_cpu {
+                self.cpu_pct = cpu_pct(prev, cur);
+                if let Some(p) = self.cpu_pct {
+                    if self.history.len() == HISTORY {
+                        self.history.pop_front();
+                    }
+                    self.history.push_back(p);
+                }
+            }
+            self.last_cpu = Some(cur);
+        }
+        self.updated = Some(now);
+    }
+
+    pub fn fresh(&self) -> bool {
+        self.updated.is_some_and(|t| t.elapsed() < LIVE_FRESH)
+    }
+}
 
 /// Jeda minimum antar-probe untuk host yang sama.
 const MIN_INTERVAL: u64 = 10 * 60;
@@ -93,6 +140,90 @@ impl App {
         }
     }
 
+    /// Host yang punya pane terminal/SFTP tersambung, satu koneksi per host.
+    fn live_conns(&self) -> HashMap<String, Arc<Connection>> {
+        let mut out = HashMap::new();
+        for p in self.tabs.iter().flat_map(|t| &t.panes) {
+            if let Some(c) = p.state.conn().filter(|c| !c.is_closed()) {
+                out.entry(p.source.id().to_string())
+                    .or_insert_with(|| c.clone());
+            }
+        }
+        // Forward sengaja tidak dihitung: tanpa pane terbuka, kartu host
+        // menunjukkan "tidak ada sesi", jadi angka live akan membingungkan.
+        out
+    }
+
+    /// Tick monitoring live: hanya saat daftar host tampil, satu exec ringan
+    /// per host yang tersambung.
+    pub(crate) fn live_tick(&mut self) {
+        let conns = self.live_conns();
+        // Host yang sudah tidak tersambung kembali ke tampilan cache.
+        self.live.retain(|h, _| conns.contains_key(h));
+        if self.view != crate::app::View::Hosts {
+            return;
+        }
+        for (host, conn) in conns {
+            let skip = self.live.get(&host).is_some_and(|l| l.unsupported);
+            if skip || !self.live_inflight.insert(host.clone()) {
+                continue;
+            }
+            let tx = self.tx.clone();
+            tokio::spawn(async move {
+                let out = Arc::new(Mutex::new(Vec::new()));
+                let res = tokio::time::timeout(
+                    LIVE_TIMEOUT,
+                    shelm_ssh::exec::exec(&conn, &live_command(), out.clone()),
+                )
+                .await;
+                // Arc hanya dipegang selama exec (penutupan berbasis strong_count).
+                drop(conn);
+                let res = match res {
+                    Err(_) => Err("timed out".to_string()),
+                    Ok(Err(e)) => Err(format!("{e:#}")),
+                    Ok(Ok(_)) => {
+                        let text = out
+                            .lock()
+                            .map(|o| String::from_utf8_lossy(&o).into_owned())
+                            .unwrap_or_default();
+                        Ok(parse_live(&text))
+                    }
+                };
+                let _ = tx.send(AppEvent::Live(host, res)).await;
+            });
+        }
+    }
+
+    pub(crate) fn on_live(&mut self, host: String, res: Result<LiveSample, String>) {
+        self.live_inflight.remove(&host);
+        let sample = match res {
+            Ok(s) => s,
+            Err(e) => {
+                // Sampel berikutnya dicoba lagi; tampilan menjadi basi sendiri.
+                debug!(host, error = %e, "sampel live gagal");
+                return;
+            }
+        };
+        let state = self.live.entry(host.clone()).or_default();
+        if sample.unsupported {
+            state.unsupported = true;
+            return;
+        }
+        state.record(&sample, tokio::time::Instant::now());
+        // Hanya di memori: specs.json ditulis oleh probe penuh saat connect.
+        if self.file.hosts.contains_key(&host) {
+            let s = self.specs.hosts.entry(host).or_default();
+            s.apply_live(&sample);
+            // Angka sudah baru: setelah putus, label "fetched …" tetap jujur.
+            s.fetched_at = now_secs();
+        }
+    }
+
+    /// Status live yang masih segar untuk host ini.
+    pub(crate) fn live_for(&self, host: &str) -> Option<&LiveState> {
+        self.live.get(host).filter(|l| l.fresh() && !l.unsupported)
+    }
+
     pub(crate) fn forget_specs(&mut self, host: &str) {
         if self.recent.hosts.remove(host).is_some() {
             let _ = self.recent.save(&self.paths.recent_file());
@@ -142,6 +273,17 @@ pub(crate) fn fmt_ago(fetched_at: u64, now: u64) -> String {
 }
 
 /// Batang pemakaian sepanjang `width` sel.
+/// Grafik kecil riwayat CPU (`▁▂▃▅▇`), `width` titik terakhir.
+pub(crate) fn sparkline(history: &VecDeque<f32>, width: usize) -> String {
+    const BLOCKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    let skip = history.len().saturating_sub(width);
+    history
+        .iter()
+        .skip(skip)
+        .map(|&p| BLOCKS[((p.clamp(0.0, 100.0) / 100.0 * 7.0).round()) as usize])
+        .collect()
+}
+
 pub(crate) fn bar(used: u64, total: u64, width: usize) -> (String, String, u64) {
     let pct = (used.saturating_mul(100))
         .checked_div(total)
@@ -154,6 +296,29 @@ pub(crate) fn bar(used: u64, total: u64, width: usize) -> (String, String, u64) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_state_cpu_history() {
+        let mut l = LiveState::default();
+        let now = tokio::time::Instant::now();
+        let sample = |total, idle| LiveSample {
+            cpu: Some(CpuTimes { total, idle }),
+            ..Default::default()
+        };
+        l.record(&sample(1000, 900), now);
+        assert_eq!(l.cpu_pct, None, "sampel pertama belum punya selisih");
+        assert!(l.fresh());
+        l.record(&sample(2000, 1400), now);
+        assert_eq!(l.cpu_pct, Some(50.0));
+        for i in 0..40 {
+            l.record(&sample(3000 + i * 100, 1400 + i * 100), now);
+        }
+        assert_eq!(l.history.len(), HISTORY);
+        assert_eq!(sparkline(&l.history, 4), "▁▁▁▁");
+        let h: VecDeque<f32> = [0.0, 50.0, 100.0].into();
+        assert_eq!(sparkline(&h, 10), "▁▅█");
+        assert_eq!(sparkline(&h, 2), "▅█");
+    }
 
     #[test]
     fn formats_sizes_and_durations() {

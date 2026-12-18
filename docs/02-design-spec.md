@@ -391,7 +391,7 @@ Tampilan hasil multi-host:
 | **M3 SFTP** | dual pane, transfer rekursif dengan antrian & progress, rename/hapus/mkdir |
 | **M4 Port forwarding** | L/R/D, auto-start, monitor koneksi |
 | **M5 Snippets** | palette, 4 mode run, hasil multi-host, startup command → **MVP selesai** |
-| Pasca-MVP | ~~session logs~~ (M17), sync vault (git/folder), monitoring VPS, import cloud (DO/Vultr/Hetzner), theme, ~~variabel snippet `{{var}}`~~ (M16), Windows |
+| Pasca-MVP | ~~session logs~~ (M17), sync vault (git/folder), ~~monitoring VPS~~ (M20), import cloud (DO/Vultr/Hetzner), theme, ~~variabel snippet `{{var}}`~~ (M16), Windows |
 
 ## 5. Strategi pengujian
 
