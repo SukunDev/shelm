@@ -103,6 +103,64 @@ impl HostRun {
     pub fn ok(&self) -> bool {
         self.state == RunState::Done(Some(0))
     }
+
+    /// Teks status seperti di layar: `exit 0`, `failed`, `running…`.
+    pub fn status(&self) -> String {
+        match &self.state {
+            RunState::Waiting => "queued".into(),
+            RunState::Connecting => "connecting…".into(),
+            RunState::Running => "running…".into(),
+            RunState::Done(Some(c)) => format!("exit {c}"),
+            RunState::Done(None) => "no status".into(),
+            RunState::Failed(_) => "failed".into(),
+        }
+    }
+
+    /// Durasi `1.2s`, bila sudah selesai.
+    pub fn took(&self) -> Option<String> {
+        self.elapsed.map(|d| format!("{:.1}s", d.as_secs_f32()))
+    }
+}
+
+/// Isi file hasil snippet: header, script, lalu output bersih per host.
+pub fn render_run(run: &SnippetRun, saved_at: u64) -> String {
+    let (ok, failed, total) = run.summary();
+    let mut out = format!(
+        "# shelm snippet run\n# snippet: {}\n# saved: {} UTC\n# result: {ok}/{total} ok",
+        run.name,
+        crate::private_fs::stamp(saved_at)
+    );
+    if failed > 0 {
+        out.push_str(&format!(", {failed} failed"));
+    }
+    out.push_str("\n# script:\n");
+    for l in run.script.trim_end().lines() {
+        out.push_str(&format!("#   {l}\n"));
+    }
+    for h in &run.hosts {
+        let t = &h.target;
+        out.push_str(&format!(
+            "\n==> {} ({}@{}:{}) · {}",
+            h.label,
+            t.user,
+            t.host,
+            t.port,
+            h.status()
+        ));
+        if let Some(t) = h.took() {
+            out.push_str(&format!(" · {t}"));
+        }
+        out.push('\n');
+        let text = strip_ansi(&h.output.lock().map(|o| o.clone()).unwrap_or_default());
+        out.push_str(&text);
+        if !text.is_empty() && !text.ends_with('\n') {
+            out.push('\n');
+        }
+        if let RunState::Failed(e) = &h.state {
+            out.push_str(&format!("✖ {e}\n"));
+        }
+    }
+    out
 }
 
 pub struct SnippetRun {
@@ -724,10 +782,11 @@ impl App {
             h.state = ev.state;
             if !run.running() {
                 let (ok, failed, total) = run.summary();
-                flash = Some((
-                    format!("Snippet \"{}\": {ok}/{total} ok, {failed} failed", run.name),
-                    failed > 0,
-                ));
+                let mut msg = format!("Snippet \"{}\": {ok}/{total} ok", run.name);
+                if failed > 0 {
+                    msg.push_str(&format!(", {failed} failed"));
+                }
+                flash = Some((msg, failed > 0));
             }
         }
         if let Some(ctx) = ev.ctx {
@@ -740,12 +799,15 @@ impl App {
 
     pub(crate) fn snippet_pane_key(&mut self, pane: PaneId, k: KeyEvent) {
         let mut rerun = None;
+        let mut save = false;
+        let mut note: Option<&str> = None;
         {
             let Some(run) = self.snippet_run_mut(pane) else {
                 return;
             };
             let n = run.hosts.len();
             match k.code {
+                KeyCode::Char('s') => save = true,
                 KeyCode::Char('j') | KeyCode::Down if n > 0 => {
                     run.selected = (run.selected + 1).min(n - 1);
                     run.scroll = 0;
@@ -758,17 +820,60 @@ impl App {
                 KeyCode::PageDown => run.scroll = run.scroll.saturating_sub(10),
                 KeyCode::Char('g') => run.scroll = u16::MAX,
                 KeyCode::Char('G') => run.scroll = 0,
-                KeyCode::Char('R') if !run.running() => {
+                KeyCode::Char('R') if run.running() => {
+                    note = Some("Wait for all hosts to finish, then press R again")
+                }
+                KeyCode::Char('R') => {
                     let failed: Vec<usize> = (0..n).filter(|&i| !run.hosts[i].ok()).collect();
-                    if !failed.is_empty() {
+                    if failed.is_empty() {
+                        note = Some("Nothing to retry");
+                    } else {
                         rerun = Some(failed);
                     }
                 }
                 _ => {}
             }
         }
+        if let Some(n) = note {
+            self.flash(n, true);
+        }
+        if save {
+            self.save_snippet_run(pane);
+        }
         if let Some(idxs) = rerun {
             self.start_snippet_hosts(pane, Some(idxs));
+        }
+    }
+
+    /// `s` di tab hasil: simpan output semua host ke
+    /// `~/.local/state/shelm/snippet-runs/` (0600).
+    fn save_snippet_run(&mut self, pane: PaneId) {
+        let Some(run) = self.snippet_run(pane) else {
+            return;
+        };
+        if run.running() {
+            return self.flash("Wait for all hosts to finish, then press s again", true);
+        }
+        let now = crate::specs_ui::now_secs();
+        let body = render_run(run, now);
+        let base = format!(
+            "{}-{}",
+            crate::private_fs::file_stamp(now),
+            crate::private_fs::safe_name(&shelm_core::hosts::slug(&run.name))
+        );
+        let dir = self.paths.snippet_runs_dir();
+        let res = crate::private_fs::create_unique(&dir, &base, "txt").and_then(|(mut f, path)| {
+            use std::io::Write;
+            f.write_all(body.as_bytes())?;
+            f.sync_all()?;
+            Ok(path)
+        });
+        match res {
+            Ok(path) => {
+                let path = crate::ui::short_path(&path.display().to_string(), 60);
+                self.flash(format!("Results saved: {path}"), false);
+            }
+            Err(e) => self.flash(format!("Failed to save results: {e}"), true),
         }
     }
 
@@ -820,6 +925,46 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn host(label: &str, state: RunState, out: &[u8], secs: Option<f32>) -> HostRun {
+        HostRun {
+            label: label.into(),
+            target: HostTarget::default(),
+            source: Source::Shelm(label.into()),
+            output: Arc::new(Mutex::new(out.to_vec())),
+            state,
+            started: None,
+            elapsed: secs.map(Duration::from_secs_f32),
+        }
+    }
+
+    #[test]
+    fn rendered_run_matches_screen_text() {
+        let run = SnippetRun {
+            name: "Check disk".into(),
+            script: "df -h /\nuptime\n".into(),
+            hosts: vec![
+                host(
+                    "web",
+                    RunState::Done(Some(0)),
+                    b"\x1b[1mok\x1b[0m\r\n",
+                    Some(0.4),
+                ),
+                host("db", RunState::Done(Some(3)), b"10%\r100%", Some(1.25)),
+                host("old", RunState::Failed("timed out".into()), b"", None),
+            ],
+            selected: 0,
+            scroll: 0,
+        };
+        assert_eq!(
+            render_run(&run, 1_766_000_000),
+            "# shelm snippet run\n# snippet: Check disk\n# saved: 2025-12-17 19:33:20 UTC\n\
+             # result: 1/3 ok, 2 failed\n# script:\n#   df -h /\n#   uptime\n\
+             \n==> web (@:0) · exit 0 · 0.4s\nok\n\
+             \n==> db (@:0) · exit 3 · 1.2s\n100%\n\
+             \n==> old (@:0) · failed\n✖ timed out\n"
+        );
+    }
 
     #[test]
     fn strip_ansi_sequences() {

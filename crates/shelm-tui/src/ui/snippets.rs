@@ -390,19 +390,15 @@ impl App {
             .hosts
             .iter()
             .map(|h| {
-                let (sym, color, status) = match &h.state {
-                    RunState::Waiting => ("·", Color::DarkGray, "queued".to_string()),
-                    RunState::Connecting => ("◐", Color::Yellow, "connecting…".to_string()),
-                    RunState::Running => ("◐", Color::Yellow, "running…".to_string()),
-                    RunState::Done(Some(0)) => ("✔", Color::Green, "exit 0".to_string()),
-                    RunState::Done(Some(c)) => ("✖", Color::Red, format!("exit {c}")),
-                    RunState::Done(None) => ("?", Color::Yellow, "no status".to_string()),
-                    RunState::Failed(_) => ("✖", Color::Red, "failed".to_string()),
+                let (sym, color) = match &h.state {
+                    RunState::Waiting => ("·", Color::DarkGray),
+                    RunState::Connecting | RunState::Running => ("◐", Color::Yellow),
+                    RunState::Done(Some(0)) => ("✔", Color::Green),
+                    RunState::Done(Some(_)) | RunState::Failed(_) => ("✖", Color::Red),
+                    RunState::Done(None) => ("?", Color::Yellow),
                 };
-                let t = h
-                    .elapsed
-                    .map(|d| format!(" {:.1}s", d.as_secs_f32()))
-                    .unwrap_or_default();
+                let status = h.status();
+                let t = h.took().map(|t| format!(" {t}")).unwrap_or_default();
                 let name: String = h
                     .label
                     .chars()
@@ -435,11 +431,15 @@ impl App {
                 format!(" {} ", h.label),
                 Style::new().fg(ACCENT),
             ))
-            .title_bottom(Line::from(hints(&[
-                ("j/k", "host"),
-                ("PgUp/PgDn", "scroll"),
-                ("R", "retry failed"),
-            ])));
+            .title_bottom(fit_hints(
+                Line::from(hints(&[
+                    ("j/k", "switch host"),
+                    ("s", "save all"),
+                    ("R", "retry failed"),
+                    ("PgUp/PgDn", "scroll"),
+                ])),
+                right.width.saturating_sub(2),
+            ));
         let inner_h = block.inner(right).height as usize;
         let lines: Vec<&str> = text.lines().collect();
         let max_scroll = lines.len().saturating_sub(inner_h);

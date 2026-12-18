@@ -366,6 +366,35 @@ fn centered(area: Rect, w: u16, h: u16) -> Rect {
     )
 }
 
+/// Path untuk flash: `~/...`, lalu bila masih lebih dari `max` karakter,
+/// folder di tengah diganti `…` agar nama file (bagian terpenting) tetap
+/// terlihat. Contoh: `~/.local/…/snippet-runs/2026-…-check-disk.txt`.
+pub(crate) fn short_path(path: &str, max: usize) -> String {
+    let p = tilde(path);
+    if p.chars().count() <= max {
+        return p;
+    }
+    let parts: Vec<&str> = p.split('/').collect();
+    if parts.len() < 3 {
+        return p;
+    }
+    let (first, rest) = (parts[0], &parts[1..]);
+    // Ambil sebanyak mungkin komponen dari belakang.
+    let mut tail: Vec<&str> = Vec::new();
+    for part in rest.iter().rev() {
+        let len: usize = tail.iter().map(|t| t.chars().count() + 1).sum();
+        if !tail.is_empty() && first.chars().count() + 2 + len + part.chars().count() + 1 > max {
+            break;
+        }
+        tail.push(part);
+    }
+    tail.reverse();
+    if tail.len() == rest.len() {
+        return p;
+    }
+    format!("{first}/…/{}", tail.join("/"))
+}
+
 /// Singkat path di bawah home menjadi `~/...`.
 pub(crate) fn tilde(path: &str) -> String {
     match std::env::var("HOME") {
@@ -489,6 +518,22 @@ fn highlight(f: &mut Frame, offset: i32, r: Rect, a: (i32, u16), b: (i32, u16)) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_path_keeps_file_name() {
+        assert_eq!(short_path("/srv/a.txt", 60), "/srv/a.txt");
+        let long = "/home/u/.local/state/shelm/snippet-runs/2026-12-18_03-41-04Z-check-disk.txt";
+        let s = short_path(long, 60);
+        assert!(s.chars().count() <= 60, "{s}");
+        assert!(
+            s.ends_with("/snippet-runs/2026-12-18_03-41-04Z-check-disk.txt"),
+            "{s}"
+        );
+        assert!(s.starts_with("/…/") || s.starts_with("~/…/"), "{s}");
+        // Nama file yang sendirian sudah kepanjangan tetap utuh.
+        let huge = format!("/a/b/{}", "x".repeat(80));
+        assert!(short_path(&huge, 60).ends_with(&"x".repeat(80)));
+    }
 
     #[test]
     fn fit_hints_drops_whole_items() {

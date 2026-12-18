@@ -28,6 +28,7 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `~/.local/state/shelm/specs.json` | cache specs VPS per host |
 | `~/.local/state/shelm/recent.json` | waktu terakhir connect per host |
 | `~/.local/state/shelm/snippet-vars.json` | nilai variabel snippet terakhir |
+| `~/.local/state/shelm/snippet-runs/*.txt` | hasil snippet multi-host yang disimpan dengan `s`, permission 0600 |
 | `~/.local/state/shelm/logs/<host>/*.log` | session log teks bersih (`^a g` atau `log = true`), permission 0600 |
 | `~/.local/state/shelm/session.json` | snapshot sesi terakhir (layout, isi layar, folder). **Tidak dienkripsi**, permission 0600 |
 | `~/.local/state/shelm/shelm.log` | log debug. Atur levelnya dengan `SHELM_LOG=debug shelm` |
@@ -152,7 +153,7 @@ Jenis **L** (lokal ke server), **R** (server ke lokal), dan **D** (SOCKS5). `Ent
 - **Koneksi putus:** forward disambung ulang otomatis di background (`↻ ulang Ns`), dengan satu login per host. Bila butuh input (password tidak tersimpan, passphrase, atau vault terkunci), rule berhenti dengan status "perlu login manual". Tekan `Enter` untuk start lagi. `Enter` pada rule yang sedang menunggu akan menghentikannya.
 
 ## Snippet
-`Enter` jalankan di pane · `p` tempel · `a` semua pane · `m` banyak host (paralel, host PROD meminta konfirmasi) · `R` di tab hasil untuk menjalankan ulang yang gagal.
+`Enter` jalankan di pane · `p` tempel · `a` semua pane · `m` banyak host (paralel, host PROD meminta konfirmasi) · `R` di tab hasil untuk menjalankan ulang yang gagal · `s` di tab hasil untuk menyimpan output semua host ke `~/.local/state/shelm/snippet-runs/`.
 
 **Variabel:** tulis `{{nama}}` atau `{{nama:default}}` di script, misalnya `du -sh {{dir:/var/log}}`. Saat dijalankan, shelm meminta nilainya lebih dulu, dengan pratinjau perintah hasilnya. Nilai terakhir diingat per snippet, dan field kosong ditolak. Template seperti `{{.Names}}` (docker) bukan variabel dan dibiarkan apa adanya.
 

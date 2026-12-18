@@ -74,6 +74,11 @@ impl Paths {
         self.state_dir.join("session.json")
     }
 
+    /// Hasil snippet multi-host yang disimpan (M19).
+    pub fn snippet_runs_dir(&self) -> PathBuf {
+        self.state_dir.join("snippet-runs")
+    }
+
     /// Session log terminal (M17), satu folder per host.
     pub fn session_logs_dir(&self) -> PathBuf {
         self.state_dir.join("logs")

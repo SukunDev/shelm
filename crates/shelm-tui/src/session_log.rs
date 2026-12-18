@@ -14,10 +14,10 @@ use shelm_term::logtext::TextLog;
 use tracing::warn;
 
 use crate::layout::PaneId;
-use crate::sftp_ui::utc_parts;
+use crate::private_fs::{create_unique, file_stamp, safe_name, stamp};
 use crate::specs_ui::now_secs;
 use crate::tabs::{PaneKind, PaneState};
-use crate::ui::tilde;
+use crate::ui::short_path;
 
 /// Slot log milik pane; `None` = tidak merekam.
 pub type LogSlot = Arc<Mutex<Option<SessionLog>>>;
@@ -30,62 +30,6 @@ pub struct SessionLog {
     dirty: bool,
 }
 
-/// "2026-12-18 14:03:22".
-fn stamp(secs: u64) -> String {
-    let (y, m, d, hh, mm, ss) = utc_parts(secs);
-    format!("{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}:{ss:02}")
-}
-
-/// Nama folder yang aman dari id host (id shelm berupa slug, tapi jaga-jaga).
-fn safe_dir(id: &str) -> String {
-    let s: String = id
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    match s.trim_matches('.') {
-        "" => "host".into(),
-        t => t.to_string(),
-    }
-}
-
-#[cfg(unix)]
-fn create_private(path: &Path) -> std::io::Result<File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)
-}
-
-#[cfg(not(unix))]
-fn create_private(path: &Path) -> std::io::Result<File> {
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-}
-
-#[cfg(unix)]
-fn create_private_dir(dir: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)
-}
-
-#[cfg(not(unix))]
-fn create_private_dir(dir: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir)
-}
-
 impl SessionLog {
     /// Buat file log baru: `<logs>/<host>/<YYYY-MM-DD_HH-MM-SS>Z-p<pane>.log`.
     pub fn create(
@@ -95,24 +39,10 @@ impl SessionLog {
         target: &HostTarget,
         pane: PaneId,
     ) -> std::io::Result<Self> {
-        let dir = logs_dir.join(safe_dir(host_id));
-        create_private_dir(&dir)?;
+        let dir = logs_dir.join(safe_name(host_id));
         let now = now_secs();
-        let (y, m, d, hh, mm, ss) = utc_parts(now);
-        let base = format!("{y:04}-{m:02}-{d:02}_{hh:02}-{mm:02}-{ss:02}Z-p{pane}");
-        // Dua log untuk pane yang sama di detik yang sama: beri akhiran.
-        let mut path = dir.join(format!("{base}.log"));
-        let mut n = 1;
-        let file = loop {
-            match create_private(&path) {
-                Ok(f) => break f,
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 100 => {
-                    n += 1;
-                    path = dir.join(format!("{base}-{n}.log"));
-                }
-                Err(e) => return Err(e),
-            }
-        };
+        // Dua log untuk pane yang sama di detik yang sama mendapat akhiran.
+        let (file, path) = create_unique(&dir, &format!("{}-p{pane}", file_stamp(now)), "log")?;
         let mut log = Self {
             file: BufWriter::new(file),
             text: TextLog::new(),
@@ -227,7 +157,10 @@ impl crate::app::App {
             if let Some(p) = self.pane_mut(id) {
                 p.log_off = true;
             }
-            self.flash(format!("Session log stopped: {}", tilde(&path)), false);
+            self.flash(
+                format!("Session log stopped: {}", short_path(&path, 60)),
+                false,
+            );
             return;
         }
         match self.start_log(id) {
@@ -236,7 +169,10 @@ impl crate::app::App {
                     p.log_off = false;
                 }
                 let path = path.display().to_string();
-                self.flash(format!("Session log started: {}", tilde(&path)), false);
+                self.flash(
+                    format!("Session log started: {}", short_path(&path, 60)),
+                    false,
+                );
             }
             Err(e) => self.flash(format!("Failed to start session log: {e}"), true),
         }

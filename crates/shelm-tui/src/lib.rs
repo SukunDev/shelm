@@ -12,6 +12,7 @@ mod keychain;
 mod layout;
 mod manage;
 mod prefix;
+mod private_fs;
 mod reconnect;
 mod select;
 mod session;

@@ -93,6 +93,7 @@
 - [ ] Buat snippet, lalu jalankan di pane, tempel, dan jalankan di semua pane
 - [ ] Jalankan di banyak VPS sekaligus. Hasil per host dan exit code benar
 - [ ] Host bertag prod meminta konfirmasi
+- [ ] Jalankan snippet di beberapa VPS, lalu `s` di tab hasil: file di `~/.local/state/shelm/snippet-runs/` berisi output semua host dan exit code-nya (M19)
 - [ ] Snippet dengan `{{dir:/var/log}}`: form isian muncul, nilai diingat saat dijalankan lagi, dan `docker ps --format '{{.Names}}'` jalan tanpa form (M16)
 
 ---
