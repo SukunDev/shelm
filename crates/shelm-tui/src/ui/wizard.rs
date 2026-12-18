@@ -16,7 +16,7 @@ const WIZ_LABEL_W: usize = 12;
 
 impl App {
     pub(crate) fn draw_wizard(&self, f: &mut Frame, area: Rect) {
-        use crate::wizard::{AUTHS, Auth, Choices, Field, STEPS};
+        use crate::wizard::{AUTHS, Auth, Choices, Field, LOG_CHOICES, STEPS};
         let Some(w) = &self.wizard else { return };
         let c: Choices = self.wizard_choices();
         let total_w = 90.min(area.width);
@@ -275,6 +275,9 @@ impl App {
                     &w.startup,
                     "command to run after login (optional)",
                 );
+                lines.push(Line::raw(""));
+                let items: Vec<String> = LOG_CHOICES.iter().map(|s| s.to_string()).collect();
+                radio(&mut lines, Field::Log, "Session log", &items, w.log_sel, 3);
             }
             _ => {
                 let row = |k: &str, v: String| {
@@ -338,6 +341,12 @@ impl App {
                 lines.push(row("Tags", opt(w.tags.text())));
                 lines.push(row("Jump host", jump));
                 lines.push(row("Startup", opt(w.startup.text())));
+                let log = match w.log_sel {
+                    1 => "recorded",
+                    2 => "off",
+                    _ => "from group (off by default)",
+                };
+                lines.push(row("Log", log.to_string()));
                 if w.auth() == Auth::NewKey {
                     lines.push(Line::raw(""));
                     let note = "Add the public key to the server: press p to copy it, then paste it into ~/.ssh/authorized_keys.";
@@ -414,6 +423,6 @@ pub(super) const WIZARD_HELP: [&str; 5] = [
     "Enter the server's IP or domain. Port is usually 22; Name is optional.",
     "User is the account on the server; leave it empty to inherit from the group. Choose a login method below.",
     "Groups keep the list tidy; group settings apply to the hosts inside. Tags help with search (comma-separated).",
-    "A jump host reaches servers that are only accessible through another server. The startup command runs automatically after login.",
+    "A jump host reaches servers that are only accessible through another server. The startup command runs automatically after login. Session log records terminal output to a file (toggle anytime with ^a g).",
     "Review before saving. Press 1–4 to go back to a step.",
 ];

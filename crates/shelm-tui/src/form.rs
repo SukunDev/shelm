@@ -55,6 +55,7 @@ const HOST_LABELS: &[&str] = &[
     "Jump host",
     "Tags",
     "Startup",
+    "Log",
 ];
 const HOST_HINTS: &[&str] = &[
     "",
@@ -67,6 +68,7 @@ const HOST_HINTS: &[&str] = &[
     "jump host name (optional, - = none)",
     "comma-separated",
     "command to run after login",
+    "y / n · record sessions to a log file (empty = inherit)",
 ];
 const GROUP_LABELS: &[&str] = &[
     "Name",
@@ -76,6 +78,7 @@ const GROUP_LABELS: &[&str] = &[
     "Key",
     "Identity",
     "Jump host",
+    "Log",
 ];
 const GROUP_HINTS: &[&str] = &[
     "",
@@ -85,6 +88,7 @@ const GROUP_HINTS: &[&str] = &[
     "keychain key name / file path (optional)",
     "identity name (optional)",
     "jump host for all hosts in the group",
+    "y / n · record sessions of all hosts in the group",
 ];
 const FORWARD_LABELS: &[&str] = &[
     "Name",
@@ -149,6 +153,25 @@ fn opt(o: &Option<String>) -> String {
     o.clone().unwrap_or_default()
 }
 
+/// Isian ya/tidak/warisi: kosong = `Some(None)`, tidak dikenali = `None`.
+pub(crate) fn parse_tri(v: &str) -> Option<Option<bool>> {
+    match v.trim().to_ascii_lowercase().as_str() {
+        "" => Some(None),
+        "y" | "ya" | "yes" | "1" | "true" | "on" => Some(Some(true)),
+        "n" | "no" | "tidak" | "0" | "false" | "off" => Some(Some(false)),
+        _ => None,
+    }
+}
+
+/// Tampilan field ya/tidak/warisi: `y`, `n`, atau kosong.
+fn tri_display(v: Option<bool>) -> String {
+    match v {
+        Some(true) => "y".into(),
+        Some(false) => "n".into(),
+        None => String::new(),
+    }
+}
+
 impl Form {
     fn new(kind: FormKind, mode: FormMode, values: Vec<String>) -> Self {
         let (labels, hints) = match kind {
@@ -197,6 +220,7 @@ impl Form {
                 jump_display(&h.jump, file),
                 h.tags.join(", "),
                 opt(&h.startup),
+                tri_display(h.log),
             ],
         );
         if !h.address.is_empty() {
@@ -227,6 +251,7 @@ impl Form {
                 opt(&g.key),
                 identity,
                 jump_display(&g.jump, file),
+                tri_display(g.log),
             ],
         )
     }
@@ -514,6 +539,11 @@ impl Form {
         }
     }
 
+    /// Field ya/tidak/warisi: kosong = `None` (ikut grup / defaults).
+    fn tri(&self, i: usize, label: &str) -> Result<Option<bool>, String> {
+        parse_tri(self.fields[i].text()).ok_or_else(|| format!("{label} must be y, n or empty"))
+    }
+
     /// Validasi form host. Grup baru dibuat di `file` bila perlu.
     pub fn build_host(&self, file: &mut HostsFile, ids: &IdentitiesFile) -> Result<Host, String> {
         let address = self.val(1).ok_or("Address is required")?;
@@ -540,6 +570,7 @@ impl Form {
             tags,
             jump,
             startup: self.val(9),
+            log: self.tri(10, "Log")?,
         })
     }
 
@@ -583,6 +614,7 @@ impl Form {
             key: self.val(4),
             identity: self.identity_ref(5, ids)?,
             jump: self.jump_ref(6, file, None)?,
+            log: self.tri(7, "Log")?,
         })
     }
 
@@ -611,6 +643,39 @@ mod tests {
 
     fn set(f: &mut Form, i: usize, v: &str) {
         f.fields[i] = LineInput::new(v);
+    }
+
+    #[test]
+    fn log_field_yes_no_inherit() {
+        assert_eq!(parse_tri(""), Some(None));
+        assert_eq!(parse_tri(" Y "), Some(Some(true)));
+        assert_eq!(parse_tri("no"), Some(Some(false)));
+        assert_eq!(parse_tri("maybe"), None);
+
+        let file = HostsFile::default();
+        let mut f = Form::host(&Host::default(), &file, &ids(), FormMode::New);
+        set(&mut f, 1, "10.0.0.1");
+        set(&mut f, 10, "y");
+        assert_eq!(
+            f.build_host(&mut file.clone(), &ids()).unwrap().log,
+            Some(true)
+        );
+        set(&mut f, 10, "");
+        assert_eq!(f.build_host(&mut file.clone(), &ids()).unwrap().log, None);
+        set(&mut f, 10, "maybe");
+        assert_eq!(
+            f.build_host(&mut file.clone(), &ids()).unwrap_err(),
+            "Log must be y, n or empty"
+        );
+        // Form edit menampilkan nilai tersimpan.
+        let h = Host {
+            log: Some(false),
+            ..Default::default()
+        };
+        assert_eq!(
+            Form::host(&h, &file, &ids(), FormMode::New).fields[10].text(),
+            "n"
+        );
     }
 
     fn ids() -> IdentitiesFile {

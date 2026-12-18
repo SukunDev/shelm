@@ -41,6 +41,8 @@ pub struct HostTarget {
     pub vault_scope: Option<String>,
     /// Jump host berurutan dari hop pertama (paling dekat dengan kita).
     pub jumps: Vec<HostTarget>,
+    /// Sesi terminal otomatis direkam ke file log sejak connect.
+    pub log: bool,
 }
 
 impl HostTarget {

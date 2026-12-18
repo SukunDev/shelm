@@ -5,8 +5,12 @@ use std::sync::{Arc, Mutex};
 
 use shelm_ssh::{ChannelMsg, Connection, ShellChannel};
 use shelm_term::{TermEvent, TerminalBackend};
+use std::time::Duration;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
+
 use tokio::time::{Instant, sleep_until};
+
+use crate::session_log::{LogSlot, flush as flush_log, record};
 use tracing::{debug, warn};
 
 pub use crate::layout::PaneId;
@@ -127,9 +131,9 @@ pub fn spawn_session(
     id: PaneId,
     backend: Arc<dyn TerminalBackend>,
     shell: ShellChannel,
-    mut replies: UnboundedReceiver<Vec<u8>>,
-    mut term_events: UnboundedReceiver<TermEvent>,
+    (mut replies, mut term_events): BackendChannels,
     app_tx: mpsc::Sender<AppEvent>,
+    log: LogSlot,
 ) -> SessionHandle {
     let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
     let dirty = Arc::new(AtomicBool::new(false));
@@ -151,6 +155,9 @@ pub fn spawn_session(
         };
         let mut exit_status = None;
         let mut lost = false;
+        // Flush session log ke disk paling lambat tiap detik.
+        let mut log_tick = tokio::time::interval(Duration::from_secs(1));
+        log_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
         loop {
             let deadline = backend.sync_deadline();
@@ -181,6 +188,7 @@ pub fn spawn_session(
                 msg = reader.wait() => match msg {
                     Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
                         backend.process(&data);
+                        record(&log, &data);
                         mark_dirty();
                     }
                     Some(ChannelMsg::ExitStatus { exit_status: s }) => exit_status = Some(s),
@@ -195,8 +203,10 @@ pub fn spawn_session(
                     backend.flush_sync();
                     mark_dirty();
                 }
+                _ = log_tick.tick() => flush_log(&log),
             }
         }
+        flush_log(&log);
         *chans.lock().unwrap() = Some((replies, term_events));
         let _ = app_tx.send(AppEvent::Closed(id, exit_status, lost)).await;
     });

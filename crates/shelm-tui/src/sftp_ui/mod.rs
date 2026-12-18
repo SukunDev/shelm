@@ -226,8 +226,8 @@ pub fn human_size(n: u64) -> String {
     }
 }
 
-/// "YYYY-MM-DD HH:MM" (UTC) dari detik epoch.
-pub fn format_time(secs: u64) -> String {
+/// (tahun, bulan, hari, jam, menit, detik) UTC dari detik epoch.
+pub fn utc_parts(secs: u64) -> (i64, i64, i64, u64, u64, u64) {
     let days = (secs / 86_400) as i64;
     let rem = secs % 86_400;
     // Algoritma civil-from-days (Howard Hinnant).
@@ -240,11 +240,13 @@ pub fn format_time(secs: u64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
-    format!(
-        "{y:04}-{m:02}-{d:02} {:02}:{:02}",
-        rem / 3600,
-        rem % 3600 / 60
-    )
+    (y, m, d, rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+/// "YYYY-MM-DD HH:MM" (UTC) dari detik epoch.
+pub fn format_time(secs: u64) -> String {
+    let (y, m, d, hh, mm, _) = utc_parts(secs);
+    format!("{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}")
 }
 
 #[cfg(test)]

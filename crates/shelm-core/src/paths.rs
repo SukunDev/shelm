@@ -74,6 +74,11 @@ impl Paths {
         self.state_dir.join("session.json")
     }
 
+    /// Session log terminal (M17), satu folder per host.
+    pub fn session_logs_dir(&self) -> PathBuf {
+        self.state_dir.join("logs")
+    }
+
     pub fn log_dir(&self) -> PathBuf {
         self.state_dir.clone()
     }

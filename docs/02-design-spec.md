@@ -24,9 +24,10 @@ Dicari lewat crate `directories` (Linux mengikuti XDG; Windows otomatis ke `%APP
 ~/.local/share/shelm/            # data aplikasi
 ├── vault.shelm                  # rahasia terenkripsi (password, passphrase, private key)
 ├── known_hosts                  # fingerprint yang diterima lewat shelm
-└── logs/                        # (pasca-MVP) session logs
+└── (session logs ada di ~/.local/state/shelm/logs, lihat M17)
 
 ~/.local/state/shelm/
+├── logs/<host>/*.log            # session log teks bersih (M17)
 └── shelm.log                    # log debug aplikasi (tracing), bukan session log
 ```
 
@@ -207,7 +208,7 @@ EventStream ┼─► input  → keymap → aksi / kirim bytes ke session       
             ┌── Session task (1 per terminal) ──────────────────────────────┐
             │  baca channel SSH → feed ke Term (alacritty) di Arc<FairMutex> │
             │  tulis input ke channel; window_change saat resize            │
-            │  tee ke session log (pasca-MVP)                               │
+            │  tee ke session log (M17)                                     │
             └───────────────────────────────────────────────────────────────┘
 ```
 
@@ -390,7 +391,7 @@ Tampilan hasil multi-host:
 | **M3 SFTP** | dual pane, transfer rekursif dengan antrian & progress, rename/hapus/mkdir |
 | **M4 Port forwarding** | L/R/D, auto-start, monitor koneksi |
 | **M5 Snippets** | palette, 4 mode run, hasil multi-host, startup command → **MVP selesai** |
-| Pasca-MVP | session logs, sync vault (git/folder), monitoring VPS, import cloud (DO/Vultr/Hetzner), theme, ~~variabel snippet `{{var}}`~~ (M16), Windows |
+| Pasca-MVP | ~~session logs~~ (M17), sync vault (git/folder), monitoring VPS, import cloud (DO/Vultr/Hetzner), theme, ~~variabel snippet `{{var}}`~~ (M16), Windows |
 
 ## 5. Strategi pengujian
 

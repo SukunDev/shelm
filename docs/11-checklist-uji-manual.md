@@ -57,6 +57,10 @@
 - [ ] Split dua pane + SFTP ke host yang sama, lalu koneksi putus: hanya sekali login ulang, dan panel SFTP kembali ke direktori yang sama
 - [ ] `exit` di shell tidak memunculkan kotak sambung ulang
 
+## Session log (M17)
+- [ ] `^a g` di pane: muncul ` REC `, lalu `ls --color`, `apt`/`curl` dengan progress, dan buka-tutup vim. File di `~/.local/state/shelm/logs/<host>/` bersih dari kode warna dan berisi `── full-screen app ──`
+- [ ] Host dengan `log = true`: terekam otomatis sejak connect, dan berlanjut di file yang sama setelah koneksi putus lalu tersambung lagi
+
 ## Snapshot sesi (M11)
 - [ ] Buka 2 tab + split, `cd` ke folder berbeda, lalu `^a q` `y`. Saat shelm dibuka lagi, tab, split, isi layar, dan folder kembali dengan sekali login per VPS
 - [ ] Tutup jendela terminal paksa (atau `kill -9`), lalu buka shelm: sesi terakhir dipulihkan

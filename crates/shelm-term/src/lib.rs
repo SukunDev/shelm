@@ -4,6 +4,7 @@
 mod alacritty;
 mod backend;
 pub mod input;
+pub mod logtext;
 pub mod palette;
 mod render;
 

@@ -68,7 +68,15 @@ pub enum Field {
     Tags,
     Jump,
     Startup,
+    Log,
 }
+
+/// Pilihan rekam sesi di langkah Lanjutan (urutan = `log_sel`).
+pub const LOG_CHOICES: [&str; 3] = [
+    "Inherit from group (off by default)",
+    "Record sessions to a log file",
+    "Don't record",
+];
 
 /// Hasil penanganan tombol oleh wizard yang perlu ditindaklanjuti App.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +110,8 @@ pub struct HostWizard {
     /// 0 = langsung, 1..=n = host.
     pub jump_sel: usize,
     pub startup: LineInput,
+    /// Rekam sesi: 0 = ikut grup / defaults, 1 = ya, 2 = tidak.
+    pub log_sel: usize,
     pub error: Option<String>,
     /// Key yang dibuat wizard ini (id keychain).
     pub generated: Option<String>,
@@ -169,6 +179,7 @@ impl Default for HostWizard {
             tags: LineInput::default(),
             jump_sel: 0,
             startup: LineInput::default(),
+            log_sel: 0,
             error: None,
             generated: None,
         }
@@ -226,7 +237,7 @@ impl HostWizard {
                 f.push(Field::Tags);
                 f
             }
-            3 => vec![Field::Jump, Field::Startup],
+            3 => vec![Field::Jump, Field::Startup, Field::Log],
             _ => Vec::new(),
         }
     }
@@ -322,6 +333,7 @@ impl HostWizard {
                     }
                     Field::Group => shift(&mut self.group_sel, c.groups.len() + 2, down),
                     Field::Jump => shift(&mut self.jump_sel, c.hosts.len() + 1, down),
+                    Field::Log => shift(&mut self.log_sel, LOG_CHOICES.len(), down),
                     _ => false,
                 };
                 if moved {
@@ -448,6 +460,11 @@ impl HostWizard {
                 .collect(),
             jump,
             startup: val(&self.startup),
+            log: match self.log_sel {
+                1 => Some(true),
+                2 => Some(false),
+                _ => None,
+            },
         })
     }
 }

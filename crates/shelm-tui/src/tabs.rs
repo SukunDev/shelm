@@ -1,6 +1,7 @@
 //! Tab dan pane: tiap tab berisi satu atau lebih pane (split), tiap pane satu
 //! sesi terminal. Pane ke host yang sama memakai koneksi SSH bersama.
 
+use crate::session_log::LogSlot;
 use std::sync::Arc;
 
 use tokio::time::Instant;
@@ -105,6 +106,10 @@ pub struct Pane {
     /// Direktori kerja terakhir yang diketahui.
     pub cwd: Option<String>,
     pub cwd_src: CwdSource,
+    /// Session log; tetap hidup saat sambung ulang.
+    pub log: LogSlot,
+    /// User mematikan log di pane ini (`^a g`): jangan nyalakan otomatis lagi.
+    pub log_off: bool,
 }
 
 /// Token acak 16 hex untuk `LC_SHELM_PANE`.
@@ -135,6 +140,8 @@ impl Pane {
             token: new_token(id),
             cwd: None,
             cwd_src: CwdSource::None,
+            log: LogSlot::default(),
+            log_off: false,
         }
     }
 
@@ -336,6 +343,8 @@ impl App {
             token: new_token(id),
             cwd: None,
             cwd_src: CwdSource::None,
+            log: LogSlot::default(),
+            log_off: false,
         };
         self.tabs.push(Tab::new(pane));
         self.view = View::Tab(self.tabs.len() - 1);
@@ -396,6 +405,9 @@ impl App {
             // Split baru mulai di folder pane asalnya.
             cwd: src.cwd.clone(),
             cwd_src: src.cwd_src.min(CwdSource::Restored),
+            // Split punya log sendiri; menyala otomatis bila host `log = true`.
+            log: LogSlot::default(),
+            log_off: false,
         };
         let conn = src.state.conn().cloned();
         tab.layout.split(tab.focus, dir, id);
@@ -618,6 +630,13 @@ impl App {
         }
     }
 
+    /// Slot session log pane (kosong bila pane tidak ditemukan).
+    fn log_slot(&self, id: PaneId) -> LogSlot {
+        self.locate(id)
+            .map(|(ti, pi)| self.tabs[ti].panes[pi].log.clone())
+            .unwrap_or_default()
+    }
+
     /// Opsi shell untuk pane: penanda `LC_SHELM_PANE` dan folder terakhir.
     fn shell_opts(&self, id: PaneId) -> ShellOpts {
         let Some((ti, pi)) = self.locate(id) else {
@@ -638,6 +657,7 @@ impl App {
         let kind = self.pane_kind(id);
         let leftover = self.leftover(id);
         let opts = self.shell_opts(id);
+        let log = self.log_slot(id);
         let host_id = self
             .locate(id)
             .map(|(ti, pi)| self.tabs[ti].panes[pi].source.id().to_string());
@@ -648,7 +668,16 @@ impl App {
                     if let Some(h) = host_id {
                         let _ = tx.send(AppEvent::ConnUp(h, Arc::downgrade(&conn))).await;
                     }
-                    open_pane(id, kind, conn, &target, size, tx.clone(), (leftover, opts)).await
+                    open_pane(
+                        id,
+                        kind,
+                        conn,
+                        &target,
+                        size,
+                        tx.clone(),
+                        (leftover, opts, log),
+                    )
+                    .await
                 }
                 Err(e) => AppEvent::ConnectFailed(id, format!("{e:#}")),
             };
@@ -663,13 +692,24 @@ impl App {
         let kind = self.pane_kind(id);
         let leftover = self.leftover(id);
         let opts = self.shell_opts(id);
+        let log = self.log_slot(id);
         tokio::spawn(async move {
-            let ev = open_pane(id, kind, conn, &target, size, tx.clone(), (leftover, opts)).await;
+            let ev = open_pane(
+                id,
+                kind,
+                conn,
+                &target,
+                size,
+                tx.clone(),
+                (leftover, opts, log),
+            )
+            .await;
             let _ = tx.send(ev).await;
         });
     }
 
     pub(crate) async fn shutdown(&mut self) {
+        self.close_logs();
         let mut conns: Vec<Arc<Connection>> = Vec::new();
         for c in self.shutdown_forwards() {
             if !conns.iter().any(|x| Arc::ptr_eq(x, &c)) {
@@ -909,6 +949,7 @@ impl App {
             conn: c.conn,
         };
         self.save_pending_for(id);
+        self.auto_log(id);
     }
 
     pub(crate) fn on_connect_failed(&mut self, id: PaneId, err: String) {
@@ -948,10 +989,10 @@ async fn open_pane(
     target: &HostTarget,
     size: (u16, u16),
     tx: tokio::sync::mpsc::Sender<AppEvent>,
-    (leftover, opts): (Option<Leftover>, ShellOpts),
+    (leftover, opts, log): (Option<Leftover>, ShellOpts, LogSlot),
 ) -> AppEvent {
     match kind {
-        PaneKind::Terminal => open_session(id, conn, target, size, tx, leftover, opts).await,
+        PaneKind::Terminal => open_session(id, conn, target, size, tx, (leftover, log), opts).await,
         PaneKind::Sftp => match shelm_ssh::files::open_sftp(&conn).await {
             Ok(sftp) => {
                 let remote_home = shelm_ssh::files::Fs::Remote(sftp.clone()).home().await;
@@ -983,7 +1024,7 @@ async fn open_session(
     target: &HostTarget,
     (w, h): (u16, u16),
     tx: tokio::sync::mpsc::Sender<AppEvent>,
-    leftover: Option<Leftover>,
+    (leftover, log): (Option<Leftover>, LogSlot),
     opts: ShellOpts,
 ) -> AppEvent {
     match ShellChannel::open(&conn, w, h, &opts).await {
@@ -995,6 +1036,11 @@ async fn open_session(
                     backend.resize(w, h);
                     if !quiet {
                         backend.process(RECONNECT_BANNER);
+                        if let Ok(mut g) = log.lock()
+                            && let Some(l) = g.as_mut()
+                        {
+                            let _ = l.note("reconnected");
+                        }
                     }
                     (backend, chans)
                 }
@@ -1003,7 +1049,7 @@ async fn open_session(
                     (Arc::new(b) as Arc<dyn shelm_term::TerminalBackend>, chans)
                 }
             };
-            let session = spawn_session(id, backend, shell, replies, events, tx);
+            let session = spawn_session(id, backend, shell, (replies, events), tx, log);
             if let Some(cmd) = &target.startup {
                 session.send_input(format!("{cmd}\r").into_bytes());
             }

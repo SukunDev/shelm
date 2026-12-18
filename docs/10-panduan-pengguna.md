@@ -27,6 +27,8 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `~/.local/share/shelm/known_hosts` | host key yang diterima lewat shelm |
 | `~/.local/state/shelm/specs.json` | cache specs VPS per host |
 | `~/.local/state/shelm/recent.json` | waktu terakhir connect per host |
+| `~/.local/state/shelm/snippet-vars.json` | nilai variabel snippet terakhir |
+| `~/.local/state/shelm/logs/<host>/*.log` | session log teks bersih (`^a g` atau `log = true`), permission 0600 |
 | `~/.local/state/shelm/session.json` | snapshot sesi terakhir (layout, isi layar, folder). **Tidak dienkripsi**, permission 0600 |
 | `~/.local/state/shelm/shelm.log` | log debug. Atur levelnya dengan `SHELM_LOG=debug shelm` |
 
@@ -75,6 +77,7 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 | `^a =` | samakan ukuran pane |
 | `^a z` | zoom pane |
 | `^a b` | broadcast ketikan ke semua pane di tab |
+| `^a g` | rekam sesi pane ke file log (nyala/mati) |
 | `^a [` | copy mode: `hjkl`, `v`/`V` pilih, `y` salin ke clipboard |
 | `^a s` | SFTP di samping pane |
 | `^a f` | port forwarding |
@@ -84,6 +87,11 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 | `^a ^a` | kirim `Ctrl+a` ke server |
 | `^a ?` | bantuan |
 | `^a q` | keluar |
+
+### Session log
+- `^a g` merekam output pane aktif ke `~/.local/state/shelm/logs/<host>/`. Tekan lagi untuk berhenti. Selama merekam, status bar menampilkan ` REC ` dan tab ditandai `◉`.
+- Isinya teks bersih tanpa kode warna. Progress bar hanya tersimpan keadaan akhirnya, dan isi aplikasi layar penuh (vim, htop) diganti satu baris `── full-screen app ──`.
+- Agar host selalu direkam sejak connect, isi field **Log** dengan `y` di form host atau grup, atau tulis `log = true` di `hosts.toml`. Rekaman berlanjut di file yang sama saat koneksi disambung ulang.
 
 ### Copy teks
 - **Drag mouse** untuk memilih teks. Teks langsung disalin saat tombol dilepas.
@@ -167,4 +175,5 @@ name = "Web Prod"
 address = "10.0.1.10"
 group = "production"
 startup = "cd /var/www/app"
+log = true            # rekam setiap sesi ke ~/.local/state/shelm/logs/web-prod/
 ```

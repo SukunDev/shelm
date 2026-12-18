@@ -30,6 +30,8 @@ pub enum KeyOutcome {
     Equalize,
     Zoom,
     Broadcast,
+    /// Nyalakan / matikan session log pane aktif.
+    ToggleLog,
     CopyMode,
     /// Buka SFTP di samping pane aktif.
     Sftp,
@@ -123,6 +125,7 @@ impl Prefix {
             KeyCode::Char('=') => KeyOutcome::Equalize,
             KeyCode::Char('z') => KeyOutcome::Zoom,
             KeyCode::Char('b') => KeyOutcome::Broadcast,
+            KeyCode::Char('g') => KeyOutcome::ToggleLog,
             KeyCode::Char('[') => KeyOutcome::CopyMode,
             KeyCode::Char('s') => KeyOutcome::Sftp,
             KeyCode::Char('f') => KeyOutcome::Forwards,
@@ -187,6 +190,7 @@ mod tests {
             (KeyCode::Up, KeyOutcome::FocusPane(Dir::Up)),
             (KeyCode::Char('z'), KeyOutcome::Zoom),
             (KeyCode::Char('b'), KeyOutcome::Broadcast),
+            (KeyCode::Char('g'), KeyOutcome::ToggleLog),
             (KeyCode::Char('['), KeyOutcome::CopyMode),
             (KeyCode::PageUp, KeyOutcome::ScrollPageUp),
             (KeyCode::Char('Q'), KeyOutcome::Consumed),

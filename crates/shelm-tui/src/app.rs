@@ -788,6 +788,7 @@ impl App {
             KeyOutcome::Equalize => self.equalize_panes(),
             KeyOutcome::Zoom => self.toggle_zoom(),
             KeyOutcome::Broadcast => self.toggle_broadcast(),
+            KeyOutcome::ToggleLog => self.toggle_log(),
             KeyOutcome::CopyMode => self.enter_copy_mode(),
             KeyOutcome::Sftp => self.sftp_beside(),
             KeyOutcome::Forwards => self.open_forwards(),

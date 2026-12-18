@@ -11,6 +11,7 @@ mod snippets;
 pub(crate) mod theme;
 mod wizard;
 
+use crate::session_log::is_logging;
 use dialogs::{draw_form, draw_prompt, draw_vault_modal};
 
 use ratatui::Frame;
@@ -76,6 +77,9 @@ impl App {
             spans.push(Span::raw(" "));
             spans.push(Span::styled(format!(" {}:{} ", i + 1, t.name()), base));
             spans.push(Span::styled(sym, base.fg(color)));
+            if t.panes.iter().any(|p| is_logging(&p.log)) {
+                spans.push(Span::styled("◉", base.fg(Color::Red)));
+            }
             spans.push(Span::styled(
                 if t.activity { "* " } else { " " },
                 base.fg(Color::Yellow),
@@ -188,6 +192,12 @@ impl App {
                             Style::new().fg(Color::Black).bg(Color::Yellow).bold(),
                         ));
                     }
+                    if t.focused().is_some_and(|p| is_logging(&p.log)) {
+                        s.push(Span::styled(
+                            " REC ",
+                            Style::new().fg(Color::White).bg(Color::Red).bold(),
+                        ));
+                    }
                     if let Some(p) = t.focused() {
                         s.push(Span::styled(
                             format!(" {}@{}:{} ", p.target.user, p.target.host, p.target.port),
@@ -281,6 +291,7 @@ impl App {
                     ("^a =", "equalize pane sizes"),
                     ("^a z", "zoom pane"),
                     ("^a b", "broadcast to all panes"),
+                    ("^a g", "record session to a log file (on/off)"),
                     ("mouse drag", "select & copy (2× click word, 3× line)"),
                     ("Shift+drag", "copy while an app grabs the mouse"),
                     ("^a [", "copy mode (v select, y copy)"),
@@ -356,7 +367,7 @@ fn centered(area: Rect, w: u16, h: u16) -> Rect {
 }
 
 /// Singkat path di bawah home menjadi `~/...`.
-fn tilde(path: &str) -> String {
+pub(crate) fn tilde(path: &str) -> String {
     match std::env::var("HOME") {
         Ok(home) if !home.is_empty() && path.starts_with(&home) => {
             format!("~{}", &path[home.len()..])

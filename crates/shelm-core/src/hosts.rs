@@ -20,6 +20,9 @@ pub struct Defaults {
     /// Identity (id di identities.toml).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub identity: Option<String>,
+    /// Rekam sesi terminal ke file log (`~/.local/state/shelm/logs`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub log: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +43,9 @@ pub struct Group {
     /// Jump host (id atau nama host shelm). String kosong = hapus warisan.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jump: Option<String>,
+    /// Rekam sesi terminal ke file log (`~/.local/state/shelm/logs`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub log: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,6 +73,9 @@ pub struct Host {
     /// Perintah yang dijalankan sekali setelah shell siap.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub startup: Option<String>,
+    /// Rekam sesi terminal ke file log (`~/.local/state/shelm/logs`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub log: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,6 +182,11 @@ impl HostsFile {
             .or_else(|| chain.iter().find_map(|g| g.port))
             .or(self.defaults.port)
             .unwrap_or(22);
+        let log = host
+            .log
+            .or_else(|| chain.iter().find_map(|g| g.log))
+            .or(self.defaults.log)
+            .unwrap_or(false);
         HostTarget {
             host: host.address.clone(),
             port,
@@ -182,6 +196,7 @@ impl HostsFile {
             identity,
             vault_scope: None,
             jumps: Vec::new(),
+            log,
         }
     }
 
@@ -372,6 +387,29 @@ name = "Solo"
 address = "198.51.100.7"
 port = 2222
 "#;
+
+    #[test]
+    fn log_inherits_from_group_chain_and_defaults() {
+        let mut f: HostsFile = toml::from_str(SAMPLE).unwrap();
+        let ids = IdentitiesFile::default();
+        let log = |f: &HostsFile, h: &str| f.resolve(&f.hosts[h], &ids).log;
+        assert!(!log(&f, "web-prod"), "bawaan: tidak merekam");
+        // Grup parent menyalakan, host di grup anak ikut.
+        f.groups.get_mut("production").unwrap().log = Some(true);
+        assert!(log(&f, "web-prod"));
+        assert!(!log(&f, "solo"));
+        // Grup terdekat bisa mematikan lagi; host bisa menimpa keduanya.
+        f.groups.get_mut("production-web").unwrap().log = Some(false);
+        assert!(!log(&f, "web-prod"));
+        f.hosts.get_mut("web-prod").unwrap().log = Some(true);
+        assert!(log(&f, "web-prod"));
+        // `[defaults]` berlaku untuk host tanpa grup.
+        f.defaults.log = Some(true);
+        assert!(log(&f, "solo"));
+        // Tersimpan sebagai `log = true` hanya bila diisi.
+        let text = toml::to_string(&f).unwrap();
+        assert_eq!(text.matches("log = ").count(), 4, "{text}");
+    }
 
     #[test]
     fn parse_and_inherit() {
