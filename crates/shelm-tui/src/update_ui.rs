@@ -52,13 +52,27 @@ pub enum UpdateEvent {
 /// Jeda sebelum cek otomatis, agar tidak memperlambat start.
 const AUTO_DELAY: Duration = Duration::from_secs(3);
 
+/// Interval tick cek update selama shelm terbuka. Build debug boleh
+/// mempercepatnya lewat `SHELM_UPDATE_TICK_SECS` (pengujian).
+pub(crate) fn update_tick_interval() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(s) = std::env::var("SHELM_UPDATE_TICK_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    {
+        return Duration::from_secs(s.max(1));
+    }
+    Duration::from_secs(60 * 60)
+}
+
 impl App {
     /// Rilis yang lebih baru dari versi ini, dari cache.
     pub(crate) fn newer_release(&self) -> Option<&Release> {
         self.update_cache.newer_than(Version::current())
     }
 
-    /// Dipanggil sekali saat start.
+    /// Dipanggil saat start dan tiap tick update (1 jam); request tetap
+    /// maksimal sekali per 24 jam lewat `UpdateCache::due`.
     pub(crate) fn start_auto_check(&mut self) {
         if !self.settings.update_check || !self.update_cache.due(now_secs()) {
             return;
@@ -66,7 +80,13 @@ impl App {
         self.spawn_check(false);
     }
 
-    fn spawn_check(&self, manual: bool) {
+    fn spawn_check(&mut self, manual: bool) {
+        // Satu cek pada satu waktu; hasil cek yang sedang berjalan juga
+        // mengisi dialog yang menunggu.
+        if self.update_inflight {
+            return;
+        }
+        self.update_inflight = true;
         let tx = self.tx.clone();
         tokio::spawn(async move {
             if !manual {
@@ -116,6 +136,7 @@ impl App {
     pub(crate) fn on_update_event(&mut self, ev: UpdateEvent) {
         match ev {
             UpdateEvent::Checked { manual, result } => {
+                self.update_inflight = false;
                 let known = self.newer_release().map(|r| r.version);
                 match result {
                     Ok(r) => {
@@ -127,7 +148,11 @@ impl App {
                     }
                     Err(e) => {
                         debug!(manual, error = %e, "cek update gagal");
-                        if manual && let Some(p) = self.panel_mut() {
+                        // Dialog yang menunggu (cek manual, atau cek otomatis
+                        // yang kebetulan sedang berjalan) menampilkan gagalnya.
+                        if let Some(p) = self.panel_mut()
+                            && (manual || matches!(p.state, UpdState::Checking))
+                        {
                             p.state = UpdState::Failed(format!("Failed to check for updates: {e}"));
                         }
                         return;
@@ -140,8 +165,13 @@ impl App {
                     && let Some(v) = found.filter(|v| Some(*v) != known)
                     && self.modal.is_none()
                 {
+                    // Sebut tombol yang berlaku di layar saat ini.
+                    let key = match self.view {
+                        crate::app::View::Hosts => "U",
+                        crate::app::View::Tab(_) => "^a U",
+                    };
                     self.flash(
-                        format!("shelm {v} is available · press U on the host list"),
+                        format!("shelm {v} is available · press {key} to update"),
                         false,
                     );
                 }

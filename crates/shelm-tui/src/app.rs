@@ -170,6 +170,8 @@ pub struct App {
     /// sudah terhapus/terganti, jadi path dicatat di awal.
     pub(crate) exe_path: Option<std::path::PathBuf>,
     pub(crate) update_cache: shelm_core::update::UpdateCache,
+    /// Cek update sedang berjalan.
+    pub(crate) update_inflight: bool,
     /// Editor sedang berjalan (terminal diserahkan).
     pub(crate) editing: bool,
     /// Pane yang sedang login ulang mewakili grupnya (pane → id grup).
@@ -256,6 +258,7 @@ impl App {
             settings,
             exe_path: crate::updater::current_exe().ok(),
             update_cache,
+            update_inflight: false,
             editing: false,
             tx,
             rx,
@@ -312,6 +315,10 @@ impl App {
         // dan probe folder kerja shell.
         let mut snapshot_tick = tokio::time::interval(Duration::from_secs(5));
         let mut cwd_tick = tokio::time::interval(Duration::from_secs(10));
+        // Cek update selama shelm terbuka (M23); tick pertama dilewati karena
+        // start_auto_check sudah dipanggil saat start.
+        let every = crate::update_ui::update_tick_interval();
+        let mut update_tick = tokio::time::interval_at(Instant::now() + every, every);
         let mut live_tick = tokio::time::interval(crate::specs_ui::LIVE_INTERVAL);
         live_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         self.restore_session();
@@ -393,6 +400,7 @@ impl App {
                 _ = snapshot_tick.tick() => self.save_snapshot(),
                 _ = cwd_tick.tick() => self.cwd_probe_tick(),
                 _ = live_tick.tick() => self.live_tick(),
+                _ = update_tick.tick() => self.start_auto_check(),
                 _ = lock_tick.tick() => {
                     self.auto_lock_tick();
                     self.schedule();

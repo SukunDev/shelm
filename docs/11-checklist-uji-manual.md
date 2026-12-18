@@ -70,6 +70,7 @@
 ## Workspace (M21)
 - [ ] Buka tab dan split ke beberapa VPS (termasuk SFTP), `^a W` `n` simpan; tutup semua tab, lalu `w` `Enter`: susunan kembali dengan sekali login per VPS
 - [ ] Buka workspace saat VPS-nya sudah tersambung: tidak ada login baru
+- [ ] Pane SFTP di workspace kembali ke folder lokal dan remote yang sama saat dibuka lagi (M23)
 
 ## Snapshot sesi (M11)
 - [ ] Buka 2 tab + split, `cd` ke folder berbeda, lalu `^a q` `y`. Saat shelm dibuka lagi, tab, split, isi layar, dan folder kembali dengan sekali login per VPS

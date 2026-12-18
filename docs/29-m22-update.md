@@ -63,6 +63,6 @@
   - **Belum diuji:** jalur `apt`/`dnf`/`zypper` (logika perintahnya tertutup unit test) dan update nyata dari GitHub. Versi 0.2.0 belum punya updater, jadi update nyata pertama baru bisa diuji dari v0.3.0 ke rilis sesudahnya.
 
 ## Batasan
-- Cek otomatis hanya saat start. shelm yang terbuka berhari-hari tidak mengecek lagi sampai dibuka ulang atau `c` ditekan.
+- ~~Cek otomatis hanya saat start~~: sejak M23 juga tiap jam selama shelm terbuka (tetap maks 1 request per 24 jam), lihat [`30-m23-polish.md`](30-m23-polish.md).
 - Update hanya untuk x86_64, karena rilis memang hanya x86_64.
 - Rotasi kunci rilis membuat versi lama menolak rilis baru (lihat [`21-rilis-paket.md`](21-rilis-paket.md)).

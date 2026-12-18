@@ -19,8 +19,8 @@ impl Default for SettingsFile {
 }
 
 const HEADER: &str = "# shelm settings.\n\
-# update_check: check GitHub for a new version when shelm starts, at most\n\
-# once a day (true / false). Toggle with a in the update dialog (U).\n\n";
+# update_check: check GitHub for a new version while shelm runs, at most\n\
+# once a day (true / false). Toggle with a in the update dialog (U or ^a U).\n\n";
 
 impl SettingsFile {
     pub fn load(path: &Path) -> Result<Self> {

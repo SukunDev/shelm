@@ -146,7 +146,7 @@ impl App {
         lines.push(Line::raw(""));
         lines.push(Line::styled(
             if self.settings.update_check {
-                "Auto-check: on (at start, at most once a day)"
+                "Auto-check: on (at most once a day)"
             } else {
                 "Auto-check: off"
             },

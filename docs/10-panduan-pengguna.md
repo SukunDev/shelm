@@ -95,7 +95,7 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 | `^a q` | keluar |
 
 ### Update shelm
-- Saat dibuka (maksimal sekali sehari), shelm mengecek versi baru di GitHub. Bila ada, tab bar menampilkan `↑ update 0.3.0`.
+- Saat dibuka dan selama terbuka (maksimal sekali sehari), shelm mengecek versi baru di GitHub. Bila ada, tab bar menampilkan `↑ update 0.3.0`.
 - `U` di daftar host (atau `^a U`) membuka dialog update. `Enter` mengunduh dan memverifikasi tanda tangan rilis, lalu memasang:
   - paket (`pacman`/`apt`/`dnf`/`zypper`): dijalankan di terminal dengan `sudo`, jadi ketik password bila diminta;
   - tar.gz: binary diganti langsung.
@@ -106,7 +106,7 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 ### Workspace
 - `w` di daftar host (atau `^a W` di sesi) membuka panel workspace. `n` menyimpan tab yang sedang terbuka (host tiap pane, split, SFTP, folder) dengan nama; `Enter` membukanya lagi sebagai tab baru. Host yang sudah tersambung tidak login ulang, dan host lain cukup login sekali.
 - `s` menimpa workspace terpilih dengan tab sekarang, `e` ganti nama, `d` hapus.
-- Disimpan di `~/.config/shelm/workspaces.toml` dan bisa diedit tangan; layout ditulis ringkas seperti `v(0, h(1, 2))@60`. Lihat [`28-m21-workspace.md`](28-m21-workspace.md).
+- Disimpan di `~/.config/shelm/workspaces.toml` dan bisa diedit tangan; layout ditulis ringkas seperti `v(0, h(1, 2))@60`. Pane SFTP ikut menyimpan folder kedua panelnya (`local` / `remote`). Lihat [`28-m21-workspace.md`](28-m21-workspace.md).
 
 ### Session log
 - `^a g` merekam output pane aktif ke `~/.local/state/shelm/logs/<host>/`. Tekan lagi untuk berhenti. Selama merekam, status bar menampilkan ` REC ` dan tab ditandai `◉`.
