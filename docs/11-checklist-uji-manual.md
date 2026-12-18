@@ -62,6 +62,10 @@
 - [ ] `^a g` di pane: muncul ` REC `, lalu `ls --color`, `apt`/`curl` dengan progress, dan buka-tutup vim. File di `~/.local/state/shelm/logs/<host>/` bersih dari kode warna dan berisi `── full-screen app ──`
 - [ ] Host dengan `log = true`: terekam otomatis sejak connect, dan berlanjut di file yang sama setelah koneksi putus lalu tersambung lagi
 
+## Workspace (M21)
+- [ ] Buka tab dan split ke beberapa VPS (termasuk SFTP), `^a W` `n` simpan; tutup semua tab, lalu `w` `Enter`: susunan kembali dengan sekali login per VPS
+- [ ] Buka workspace saat VPS-nya sudah tersambung: tidak ada login baru
+
 ## Snapshot sesi (M11)
 - [ ] Buka 2 tab + split, `cd` ke folder berbeda, lalu `^a q` `y`. Saat shelm dibuka lagi, tab, split, isi layar, dan folder kembali dengan sekali login per VPS
 - [ ] Tutup jendela terminal paksa (atau `kill -9`), lalu buka shelm: sesi terakhir dipulihkan

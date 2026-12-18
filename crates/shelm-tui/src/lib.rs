@@ -29,6 +29,7 @@ mod vault_pw;
 mod vault_ui;
 mod viewer;
 mod wizard;
+mod ws_ui;
 
 pub use app::{App, pane_area};
 

@@ -686,6 +686,10 @@ impl App {
     }
 
     /// Buka shell / SFTP baru di koneksi yang sudah ada (tanpa login ulang).
+    pub(crate) fn start_on_conn(&self, id: PaneId, conn: Arc<Connection>, target: HostTarget) {
+        self.start_on(id, conn, target);
+    }
+
     fn start_on(&self, id: PaneId, conn: Arc<Connection>, target: HostTarget) {
         let tx = self.tx.clone();
         let size = self.pane_size(id);

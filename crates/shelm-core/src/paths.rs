@@ -46,6 +46,11 @@ impl Paths {
         self.config_dir.join("snippets.toml")
     }
 
+    /// Workspace template (M21): config, bisa diedit tangan.
+    pub fn workspaces_file(&self) -> PathBuf {
+        self.config_dir.join("workspaces.toml")
+    }
+
     pub fn keys_file(&self) -> PathBuf {
         self.config_dir.join("keys.toml")
     }

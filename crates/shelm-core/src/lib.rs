@@ -13,6 +13,7 @@ pub mod snippets;
 pub mod specs;
 pub mod ssh_config;
 pub mod vault;
+pub mod workspaces;
 
 pub use forwards::{Forward, ForwardKind, ForwardsFile};
 pub use hosts::{Defaults, Group, Host, HostsFile};
@@ -23,6 +24,7 @@ pub use recent::RecentFile;
 pub use snippets::{Snippet, SnippetVarsFile, SnippetsFile, Var};
 pub use specs::{HostSpecs, SpecsFile};
 pub use vault::Vault;
+pub use workspaces::{Workspace, WorkspacesFile, WsPane, WsTab};
 
 use std::path::PathBuf;
 

@@ -22,6 +22,7 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `~/.config/shelm/identities.toml` | identitas (user + key) |
 | `~/.config/shelm/forwards.toml` | rule port forwarding |
 | `~/.config/shelm/snippets.toml` | snippet |
+| `~/.config/shelm/workspaces.toml` | workspace: susunan tab dan split bernama |
 | `~/.config/shelm/keys.toml` | keychain: nama, fingerprint, public key (tanpa private key) |
 | `~/.local/share/shelm/vault.shelm` | **rahasia terenkripsi** (password, passphrase) |
 | `~/.local/share/shelm/known_hosts` | host key yang diterima lewat shelm |
@@ -90,6 +91,11 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 | `^a ^a` | kirim `Ctrl+a` ke server |
 | `^a ?` | bantuan |
 | `^a q` | keluar |
+
+### Workspace
+- `w` di daftar host (atau `^a W` di sesi) membuka panel workspace. `n` menyimpan tab yang sedang terbuka (host tiap pane, split, SFTP, folder) dengan nama; `Enter` membukanya lagi sebagai tab baru. Host yang sudah tersambung tidak login ulang, dan host lain cukup login sekali.
+- `s` menimpa workspace terpilih dengan tab sekarang, `e` ganti nama, `d` hapus.
+- Disimpan di `~/.config/shelm/workspaces.toml` dan bisa diedit tangan; layout ditulis ringkas seperti `v(0, h(1, 2))@60`. Lihat [`28-m21-workspace.md`](28-m21-workspace.md).
 
 ### Session log
 - `^a g` merekam output pane aktif ke `~/.local/state/shelm/logs/<host>/`. Tekan lagi untuk berhenti. Selama merekam, status bar menampilkan ` REC ` dan tab ditandai `◉`.

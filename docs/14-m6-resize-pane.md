@@ -15,7 +15,7 @@
 - Tiap sisi tetap minimal **8 kolom / 3 baris** bila ruangnya cukup. Rasio dibatasi 5%–95%.
 - Panah biasa setelah `^a` tetap memindah fokus pane. Hanya Shift+panah yang mengubah ukuran.
 - Saat zoom (`^a z`), resize tidak berlaku.
-- Ukuran pane tidak disimpan ke file. Menyimpan layout sebagai workspace di luar scope.
+- Ukuran pane tidak disimpan ke file. Sejak M11 rasio ikut snapshot sesi, dan sejak M21 bisa disimpan sebagai workspace ([`28-m21-workspace.md`](28-m21-workspace.md)).
 
 ## Implementasi
 - `layout.rs`:

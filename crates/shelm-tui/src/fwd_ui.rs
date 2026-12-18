@@ -208,7 +208,7 @@ impl App {
     }
 
     /// Koneksi hidup yang bisa dipakai bersama untuk host ini.
-    fn shared_conn(&self, src: &Source) -> Option<Arc<Connection>> {
+    pub(crate) fn shared_conn(&self, src: &Source) -> Option<Arc<Connection>> {
         let from_panes = self
             .tabs
             .iter()

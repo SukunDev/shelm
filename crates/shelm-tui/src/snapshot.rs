@@ -360,8 +360,12 @@ impl App {
                 };
                 let mut h = DefaultHasher::new();
                 ps.host.hash(&mut h);
-                pane.state =
-                    PaneState::Lost(Box::new(Lost::restored(h.finish() as usize, resume, now)));
+                pane.state = PaneState::Lost(Box::new(Lost::restored(
+                    h.finish() as usize,
+                    resume,
+                    now,
+                    "Restoring last session",
+                )));
                 ids.push(Some(id));
                 panes.push(pane);
             }

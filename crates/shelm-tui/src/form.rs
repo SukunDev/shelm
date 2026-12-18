@@ -25,6 +25,8 @@ pub enum FormKind {
     KeyName,
     /// Impor private key dari file.
     KeyImport,
+    /// Nama workspace (M21).
+    Workspace,
 }
 
 pub enum FormAction {
@@ -126,6 +128,8 @@ const KEYIMPORT_HINTS: &[&str] = &[
     "e.g. Old laptop",
     "private key path, e.g. ~/.ssh/id_ed25519",
 ];
+const WORKSPACE_LABELS: &[&str] = &["Name"];
+const WORKSPACE_HINTS: &[&str] = &["e.g. Web stack"];
 const IDENTITY_LABELS: &[&str] = &["Name", "User", "Key"];
 const IDENTITY_HINTS: &[&str] = &["e.g. Deploy", "e.g. root", "keychain key name / file path"];
 
@@ -182,6 +186,7 @@ impl Form {
             FormKind::Snippet => (SNIPPET_LABELS, SNIPPET_HINTS),
             FormKind::KeyName => (KEYNAME_LABELS, KEYNAME_HINTS),
             FormKind::KeyImport => (KEYIMPORT_LABELS, KEYIMPORT_HINTS),
+            FormKind::Workspace => (WORKSPACE_LABELS, WORKSPACE_HINTS),
         };
         debug_assert_eq!(values.len(), labels.len());
         Self {
@@ -396,6 +401,10 @@ impl Form {
         Self::new(FormKind::KeyName, mode, vec![name.to_string()])
     }
 
+    pub fn workspace_name(name: &str, mode: FormMode) -> Self {
+        Self::new(FormKind::Workspace, mode, vec![name.to_string()])
+    }
+
     pub fn key_import() -> Self {
         Self::new(
             FormKind::KeyImport,
@@ -470,6 +479,8 @@ impl Form {
             (FormKind::KeyName, FormMode::Edit(_)) => " Rename key ",
             (FormKind::KeyName, _) => " New ed25519 key ",
             (FormKind::KeyImport, _) => " Import private key ",
+            (FormKind::Workspace, FormMode::Edit(_)) => " Rename workspace ",
+            (FormKind::Workspace, _) => " Save as workspace ",
         }
     }
 

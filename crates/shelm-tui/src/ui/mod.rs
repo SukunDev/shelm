@@ -10,6 +10,7 @@ mod sftp;
 mod snippets;
 pub(crate) mod theme;
 mod wizard;
+mod workspaces;
 
 use crate::session_log::is_logging;
 use dialogs::{draw_form, draw_prompt, draw_vault_modal};
@@ -261,6 +262,7 @@ impl App {
             Modal::Vault(m) => draw_vault_modal(f, m, area),
             Modal::VaultPassword(m) => dialogs::draw_password_modal(f, m, area),
             Modal::Forwards(p) => self.draw_forwards(f, p, area),
+            Modal::Workspaces(p) => self.draw_workspaces(f, p, area),
             Modal::Snippets(p) => self.draw_snippets(f, p, area),
             Modal::Import(d) => self.draw_import(f, d, area),
             Modal::Help => {
@@ -270,6 +272,7 @@ impl App {
                     ("s", "SFTP in new tab"),
                     ("f", "port forwarding"),
                     ("x", "snippets"),
+                    ("w", "workspaces"),
                     ("/", "search name/address/user/group/tag"),
                     ("n / e / d", "new host / edit / delete"),
                     ("I", "import ~/.ssh/config"),
@@ -297,6 +300,7 @@ impl App {
                     ("^a [", "copy mode (v select, y copy)"),
                     ("^a s", "SFTP side by side, no re-login"),
                     ("^a f", "port forwarding"),
+                    ("^a W", "workspaces"),
                     ("^a e", "snippets: paste / run ({{var}} prompts)"),
                     ("^a x / ^a &", "close pane / close tab"),
                     ("^a PgUp / PgDn", "scroll history"),

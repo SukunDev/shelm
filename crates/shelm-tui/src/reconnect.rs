@@ -56,11 +56,12 @@ impl Lost {
         }
     }
 
-    /// Pane hasil pemulihan snapshot: langsung disambung (tanpa hitungan
-    /// mundur), satu grup per host.
-    pub fn restored(group: usize, resume: Resume, now: Instant) -> Self {
+    /// Pane hasil pemulihan snapshot atau workspace: langsung disambung
+    /// (tanpa hitungan mundur), satu grup per host. `reason` tampil di kotak
+    /// status pane.
+    pub fn restored(group: usize, resume: Resume, now: Instant, reason: &str) -> Self {
         Self {
-            reason: "Restoring last session".into(),
+            reason: reason.into(),
             last_error: None,
             attempt: 0,
             retry_at: Some(now),

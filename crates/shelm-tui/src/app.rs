@@ -70,6 +70,7 @@ pub enum Modal {
     Forwards(FwdPanel),
     Snippets(SnipPanel),
     Import(ImportDialog),
+    Workspaces(crate::ws_ui::WsPanel),
 }
 
 pub struct Flash {
@@ -85,6 +86,8 @@ pub struct App {
     pub(crate) keys: KeysFile,
     pub(crate) forwards: ForwardsFile,
     pub(crate) snippets: SnippetsFile,
+    /// Workspace template (M21).
+    pub(crate) workspaces: shelm_core::WorkspacesFile,
     /// Nilai variabel snippet terakhir (state).
     pub(crate) snippet_vars: shelm_core::SnippetVarsFile,
     /// Cache specs VPS per host.
@@ -170,6 +173,7 @@ impl App {
         let ids = IdentitiesFile::load(&paths.identities_file())?;
         let forwards = ForwardsFile::load(&paths.forwards_file())?;
         let snippets = SnippetsFile::load(&paths.snippets_file())?;
+        let workspaces = shelm_core::WorkspacesFile::load(&paths.workspaces_file())?;
         let snippet_vars = shelm_core::SnippetVarsFile::load(&paths.snippet_vars_file());
         let specs = shelm_core::SpecsFile::load(&paths.specs_file());
         let recent = shelm_core::RecentFile::load(&paths.recent_file());
@@ -184,6 +188,7 @@ impl App {
             forwards,
             snippets,
             snippet_vars,
+            workspaces,
             specs,
             specs_inflight: Default::default(),
             live: HashMap::new(),
@@ -578,6 +583,11 @@ impl App {
         } else if let Some(Modal::Forwards(FwdPanel { form: Some(f), .. })) = &mut self.modal {
             let focus = f.focus;
             insert(&mut f.fields[focus]);
+        } else if let Some(Modal::Workspaces(crate::ws_ui::WsPanel { form: Some(f), .. })) =
+            &mut self.modal
+        {
+            let focus = f.focus;
+            insert(&mut f.fields[focus]);
         } else if let Some(Modal::Snippets(p)) = &mut self.modal {
             match (&mut p.form, &mut p.vars) {
                 (Some(f), _) => {
@@ -694,6 +704,7 @@ impl App {
             Some(Modal::VaultPassword(_)) => self.password_modal_key(k),
             Some(Modal::Manager(_)) => self.manager_key(k),
             Some(Modal::Forwards(_)) => self.forwards_key(k),
+            Some(Modal::Workspaces(_)) => self.workspaces_key(k),
             Some(Modal::Snippets(_)) => self.snippets_key(k),
             Some(Modal::Import(_)) => self.import_key(k),
             None => {}
@@ -761,6 +772,7 @@ impl App {
             KeyCode::Char('i') => self.open_manager(ManageKind::Identities),
             KeyCode::Char('I') => self.open_import(),
             KeyCode::Char('f') => self.open_forwards(),
+            KeyCode::Char('w') => self.open_workspaces(),
             KeyCode::Char('x') => self.open_snippets(),
             KeyCode::Char('m') => self.open_manager(ManageKind::Groups),
             KeyCode::Char('e') => self.edit_selected(),
@@ -806,6 +818,7 @@ impl App {
             KeyOutcome::CopyMode => self.enter_copy_mode(),
             KeyOutcome::Sftp => self.sftp_beside(),
             KeyOutcome::Forwards => self.open_forwards(),
+            KeyOutcome::Workspaces => self.open_workspaces(),
             KeyOutcome::Snippets => self.open_snippets(),
             KeyOutcome::Help => self.modal = Some(Modal::Help),
             KeyOutcome::ScrollPageUp | KeyOutcome::ScrollPageDown => {
