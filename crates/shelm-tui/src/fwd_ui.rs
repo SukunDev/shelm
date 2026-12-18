@@ -87,7 +87,9 @@ pub fn short_rate(bps: f64) -> String {
     const U: [&str; 4] = ["B", "K", "M", "G"];
     let mut v = bps.max(0.0);
     let mut i = 0;
-    while v >= 1024.0 && i < U.len() - 1 {
+    // Ganti satuan mulai 1000 (bukan 1024) agar maksimal 3 digit: `999K/s`,
+    // lalu `1.0M/s`; kolom status hanya ±23 karakter.
+    while v >= 1000.0 && i < U.len() - 1 {
         v /= 1024.0;
         i += 1;
     }
@@ -721,6 +723,9 @@ mod tests {
         assert_eq!(short_rate(40_960.0), "40.0K/s");
         assert_eq!(short_rate(204_800.0), "200K/s");
         assert_eq!(short_rate(2_516_582.0), "2.4M/s");
+        // 1000–1023 KiB/s tidak tampil sebagai `1023K/s` (4 digit).
+        assert_eq!(short_rate(1_040_000.0), "1.0M/s");
+        assert_eq!(short_rate(1_000.0), "1.0K/s");
     }
 
     #[test]

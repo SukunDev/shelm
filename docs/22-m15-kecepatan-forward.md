@@ -5,7 +5,7 @@
 ## Perilaku
 - Byte forward kini dihitung **saat mengalir**. Sebelumnya total byte baru bertambah setelah koneksi TCP ditutup, jadi unduhan yang sedang berjalan tampak `0 B`.
 - Kolom STATUS di panel forward (`f` / `^a f`):
-  - ada trafik: `1 conn ↓1.8M/s ↑40K/s`. Arah tanpa trafik tidak ditampilkan. Satuannya ringkas karena kolom ini hanya ±23 karakter.
+  - ada trafik: `1 conn ↓1.8M/s ↑40K/s`. Arah tanpa trafik tidak ditampilkan. Satuannya ringkas karena kolom ini hanya ±23 karakter, dan satuan naik mulai 1000 (`999K/s` → `1.0M/s`) agar angkanya maksimal 3 digit.
   - idle: `0 conn · 12.1 MB` (total seperti sebelumnya).
 - Baris detail rule terpilih sekarang dua baris:
   1. penjelasan arah (atau error koneksi terakhir);

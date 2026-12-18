@@ -72,11 +72,7 @@ pub enum Field {
 }
 
 /// Pilihan rekam sesi di langkah Lanjutan (urutan = `log_sel`).
-pub const LOG_CHOICES: [&str; 3] = [
-    "Inherit from group (off by default)",
-    "Record sessions to a log file",
-    "Don't record",
-];
+pub const LOG_CHOICES: [&str; 3] = ["Inherit from group", "Record to a log file", "Don't record"];
 
 /// Hasil penanganan tombol oleh wizard yang perlu ditindaklanjuti App.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

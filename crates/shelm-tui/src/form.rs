@@ -88,7 +88,7 @@ const GROUP_HINTS: &[&str] = &[
     "keychain key name / file path (optional)",
     "identity name (optional)",
     "jump host for all hosts in the group",
-    "y / n · record sessions of all hosts in the group",
+    "y / n · record all hosts in the group (empty = inherit)",
 ];
 const FORWARD_LABELS: &[&str] = &[
     "Name",

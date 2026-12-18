@@ -342,9 +342,9 @@ impl App {
                 lines.push(row("Jump host", jump));
                 lines.push(row("Startup", opt(w.startup.text())));
                 let log = match w.log_sel {
-                    1 => "recorded",
+                    1 => "on",
                     2 => "off",
-                    _ => "from group (off by default)",
+                    _ => "from group",
                 };
                 lines.push(row("Log", log.to_string()));
                 if w.auth() == Auth::NewKey {

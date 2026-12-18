@@ -148,7 +148,7 @@ impl SessionLog {
     /// Tandai sambung ulang di log.
     pub fn note(&mut self, msg: &str) -> std::io::Result<()> {
         let mut out = self.text.finish();
-        out.extend_from_slice(format!("# {msg} ({} UTC)\n", stamp(now_secs())).as_bytes());
+        out.extend_from_slice(format!("# {msg}: {} UTC\n", stamp(now_secs())).as_bytes());
         self.file.write_all(&out)?;
         self.dirty = true;
         Ok(())
@@ -198,14 +198,15 @@ pub fn flush(slot: &LogSlot) {
 }
 
 impl crate::app::App {
-    /// Mulai merekam pane `id` ke file baru. Mengembalikan path-nya.
+    /// Mulai merekam pane `id` ke file baru. Mengembalikan path-nya; error
+    /// berupa teks huruf kecil untuk `Failed to start session log: …`.
     fn start_log(&mut self, id: PaneId) -> Result<PathBuf, String> {
         let logs = self.paths.session_logs_dir();
-        let p = self.pane_mut(id).ok_or("pane not found")?;
+        let p = self.pane_mut(id).ok_or("pane is closed")?;
         let log = SessionLog::create(&logs, p.source.id(), &p.name, &p.target, id)
-            .map_err(|e| format!("failed to create session log: {e}"))?;
+            .map_err(|e| e.to_string())?;
         let path = log.path().to_path_buf();
-        *p.log.lock().map_err(|_| "session log is unavailable")? = Some(log);
+        *p.log.lock().map_err(|_| "internal error")? = Some(log);
         Ok(path)
     }
 
@@ -216,7 +217,7 @@ impl crate::app::App {
         };
         let id = p.id;
         if p.kind != PaneKind::Terminal || matches!(p.state, PaneState::Ended { .. }) {
-            self.flash("Session log works only in a live terminal pane", true);
+            self.flash("Session log needs a connected terminal pane", true);
             return;
         }
         let stopped = p.log.lock().ok().and_then(|mut g| g.take());
@@ -235,9 +236,9 @@ impl crate::app::App {
                     p.log_off = false;
                 }
                 let path = path.display().to_string();
-                self.flash(format!("Recording session to {}", tilde(&path)), false);
+                self.flash(format!("Session log started: {}", tilde(&path)), false);
             }
-            Err(e) => self.flash(e, true),
+            Err(e) => self.flash(format!("Failed to start session log: {e}"), true),
         }
     }
 
@@ -250,7 +251,7 @@ impl crate::app::App {
             return;
         }
         if let Err(e) = self.start_log(id) {
-            self.flash(e, true);
+            self.flash(format!("Failed to start session log: {e}"), true);
         }
     }
 

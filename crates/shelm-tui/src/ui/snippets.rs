@@ -249,9 +249,14 @@ impl App {
                 Style::new().fg(Color::Red),
             )));
         } else {
+            let enter = if vp.action == RunAction::Paste {
+                "paste"
+            } else {
+                "run"
+            };
             lines.push(Line::from(hints(&[
                 ("Tab/↑↓", "move"),
-                ("Enter", "run"),
+                ("Enter", enter),
                 ("Esc", "cancel"),
             ])));
         }
