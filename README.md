@@ -57,6 +57,8 @@ sudo apt install ./shelm_*_amd64.deb
 sudo dnf install ./shelm-*.x86_64.rpm
 ```
 
+Sejak 0.3.0, shelm mengecek versi baru sendiri (sekali sehari). Tekan `U` di daftar host untuk update; file rilis diverifikasi dengan tanda tangan sebelum dipasang.
+
 Distro lain: ekstrak `shelm-*-x86_64-linux-musl.tar.gz` dan salin `shelm` ke `PATH`. Binary-nya static, jadi bisa dipakai di distro apa pun. Detail ada di [Rilis paket](docs/21-rilis-paket.md).
 
 ### Dari source

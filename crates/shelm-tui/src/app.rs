@@ -71,6 +71,20 @@ pub enum Modal {
     Snippets(SnipPanel),
     Import(ImportDialog),
     Workspaces(crate::ws_ui::WsPanel),
+    Update(crate::update_ui::UpdatePanel),
+}
+
+/// Cara `App::run` berakhir.
+pub enum RunOutcome {
+    Quit,
+    /// Update terpasang: jalankan binary ini (sesi dipulihkan lewat snapshot).
+    Restart(std::path::PathBuf),
+}
+
+/// Proses yang memakai terminal sementara TUI dijeda.
+enum Foreground {
+    Edit(Box<crate::edit::EditJob>),
+    Install(Box<crate::updater::Prepared>),
 }
 
 pub struct Flash {
@@ -147,6 +161,15 @@ pub struct App {
     pub(crate) silent_blocked: std::collections::HashSet<u64>,
     /// File siap dibuka di `$EDITOR` pada iterasi event loop berikutnya.
     pub(crate) pending_editor: Option<Box<crate::edit::EditJob>>,
+    /// Paket update yang menunggu dipasang lewat package manager (M22).
+    pub(crate) pending_install: Option<Box<crate::updater::Prepared>>,
+    /// Set saat user memilih restart setelah update.
+    pub(crate) restart_to: Option<std::path::PathBuf>,
+    pub(crate) settings: shelm_core::SettingsFile,
+    /// Path binary saat start (M22). Setelah update terpasang, binary lama
+    /// sudah terhapus/terganti, jadi path dicatat di awal.
+    pub(crate) exe_path: Option<std::path::PathBuf>,
+    pub(crate) update_cache: shelm_core::update::UpdateCache,
     /// Editor sedang berjalan (terminal diserahkan).
     pub(crate) editing: bool,
     /// Pane yang sedang login ulang mewakili grupnya (pane → id grup).
@@ -158,7 +181,7 @@ pub struct App {
     pub(crate) screen: (u16, u16),
     next_frame: Option<Instant>,
     last_draw: Instant,
-    quit: bool,
+    pub(crate) quit: bool,
 }
 
 /// Area pane terminal: baris 0 = tab bar, baris terakhir = status.
@@ -174,6 +197,9 @@ impl App {
         let forwards = ForwardsFile::load(&paths.forwards_file())?;
         let snippets = SnippetsFile::load(&paths.snippets_file())?;
         let workspaces = shelm_core::WorkspacesFile::load(&paths.workspaces_file())?;
+        // Setelan rusak tidak boleh membuat shelm gagal dibuka.
+        let settings = shelm_core::SettingsFile::load(&paths.settings_file()).unwrap_or_default();
+        let update_cache = shelm_core::update::UpdateCache::load(&paths.update_file());
         let snippet_vars = shelm_core::SnippetVarsFile::load(&paths.snippet_vars_file());
         let specs = shelm_core::SpecsFile::load(&paths.specs_file());
         let recent = shelm_core::RecentFile::load(&paths.recent_file());
@@ -225,6 +251,11 @@ impl App {
             silent_ctx: Default::default(),
             silent_blocked: Default::default(),
             pending_editor: None,
+            pending_install: None,
+            restart_to: None,
+            settings,
+            exe_path: crate::updater::current_exe().ok(),
+            update_cache,
             editing: false,
             tx,
             rx,
@@ -265,11 +296,12 @@ impl App {
         });
     }
 
-    pub async fn run(mut self, terminal: &mut DefaultTerminal) -> Result<()> {
+    pub async fn run(mut self, terminal: &mut DefaultTerminal) -> Result<RunOutcome> {
         let mut input = Some(EventStream::new());
-        // Editor yang sedang berjalan: input dilepas dan layar tidak digambar,
-        // tapi event sesi, forward, dan SFTP tetap diproses.
-        let mut editor: Option<(Box<crate::edit::EditJob>, crate::edit::EditorRun)> = None;
+        // Proses foreground (editor, package manager) yang sedang berjalan:
+        // input dilepas dan layar tidak digambar, tapi event sesi, forward,
+        // dan SFTP tetap diproses.
+        let mut editor: Option<(Foreground, crate::edit::EditorRun)> = None;
         let mut _sigint = None;
         let mut lock_tick = tokio::time::interval(Duration::from_secs(30));
         let mut transfer_tick = tokio::time::interval(Duration::from_millis(150));
@@ -284,11 +316,26 @@ impl App {
         live_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         self.restore_session();
         self.autostart_forwards();
+        self.start_auto_check();
         while !self.quit {
-            if editor.is_none()
-                && let Some(job) = self.pending_editor.take()
-            {
-                // Ctrl+C di editor yang tidak memakai raw mode jangan sampai
+            let next: Option<(Foreground, crate::edit::EditorRun)> = if editor.is_some() {
+                None
+            } else if let Some(job) = self.pending_editor.take() {
+                let run = crate::edit::spawn_editor(&job.local);
+                Some((Foreground::Edit(job), run))
+            } else if let Some(prep) = self.pending_install.take() {
+                let tool = prep.kind.tool().unwrap_or("package manager");
+                crate::update_ui::install_command(&prep).map(|argv| {
+                    (
+                        Foreground::Install(prep),
+                        crate::update_ui::spawn_install(argv, tool),
+                    )
+                })
+            } else {
+                None
+            };
+            if let Some((fg, run)) = next {
+                // Ctrl+C di proses yang tidak memakai raw mode jangan sampai
                 // mematikan shelm.
                 if _sigint.is_none() {
                     _sigint =
@@ -297,8 +344,10 @@ impl App {
                 }
                 input = None;
                 crate::termmode::suspend();
-                let run = crate::edit::spawn_editor(&job.local);
-                editor = Some((job, run));
+                if let Foreground::Install(prep) = &fg {
+                    crate::update_ui::print_install_banner(prep);
+                }
+                editor = Some((fg, run));
                 self.editing = true;
             }
             let frame_at = self.next_frame.filter(|_| editor.is_none());
@@ -310,7 +359,7 @@ impl App {
                     None => break,
                 },
                 status = async { (&mut editor.as_mut().expect("editor active").1).await }, if editor.is_some() => {
-                    let (job, _) = editor.take().expect("editor active");
+                    let (fg, _) = editor.take().expect("editor active");
                     self.editing = false;
                     crate::termmode::resume()?;
                     terminal.clear()?;
@@ -318,7 +367,10 @@ impl App {
                     if let Ok((w, h)) = crossterm::terminal::size() {
                         self.on_event(Event::Resize(w, h));
                     }
-                    self.finish_edit(job, status);
+                    match fg {
+                        Foreground::Edit(job) => self.finish_edit(job, status),
+                        Foreground::Install(prep) => self.finish_install(&prep, status),
+                    }
                     self.schedule();
                 },
                 Some(ev) = self.rx.recv() => self.on_app_event(ev),
@@ -326,7 +378,7 @@ impl App {
                     self.on_prompt_request(req);
                     self.schedule();
                 }
-                _ = transfer_tick.tick(), if self.any_transfer_running() || self.any_snippet_running() => {
+                _ = transfer_tick.tick(), if self.any_transfer_running() || self.any_snippet_running() || self.update_downloading() => {
                     if self.active_tab().is_some() {
                         self.schedule();
                     }
@@ -378,7 +430,10 @@ impl App {
             self.save_snapshot();
         }
         self.shutdown().await;
-        Ok(())
+        Ok(match self.restart_to.take() {
+            Some(exe) => RunOutcome::Restart(exe),
+            None => RunOutcome::Quit,
+        })
     }
 
     fn on_app_event(&mut self, ev: AppEvent) {
@@ -438,6 +493,10 @@ impl App {
             AppEvent::Cwds(key, found) => self.on_cwds(key, found),
             AppEvent::Specs(host, specs) => {
                 self.on_specs(host, *specs);
+                self.schedule();
+            }
+            AppEvent::Update(ev) => {
+                self.on_update_event(ev);
                 self.schedule();
             }
             AppEvent::Live(host, res) => {
@@ -705,6 +764,7 @@ impl App {
             Some(Modal::Manager(_)) => self.manager_key(k),
             Some(Modal::Forwards(_)) => self.forwards_key(k),
             Some(Modal::Workspaces(_)) => self.workspaces_key(k),
+            Some(Modal::Update(_)) => self.update_key(k),
             Some(Modal::Snippets(_)) => self.snippets_key(k),
             Some(Modal::Import(_)) => self.import_key(k),
             None => {}
@@ -773,6 +833,7 @@ impl App {
             KeyCode::Char('I') => self.open_import(),
             KeyCode::Char('f') => self.open_forwards(),
             KeyCode::Char('w') => self.open_workspaces(),
+            KeyCode::Char('U') => self.open_update(),
             KeyCode::Char('x') => self.open_snippets(),
             KeyCode::Char('m') => self.open_manager(ManageKind::Groups),
             KeyCode::Char('e') => self.edit_selected(),
@@ -819,6 +880,7 @@ impl App {
             KeyOutcome::Sftp => self.sftp_beside(),
             KeyOutcome::Forwards => self.open_forwards(),
             KeyOutcome::Workspaces => self.open_workspaces(),
+            KeyOutcome::Update => self.open_update(),
             KeyOutcome::Snippets => self.open_snippets(),
             KeyOutcome::Help => self.modal = Some(Modal::Help),
             KeyOutcome::ScrollPageUp | KeyOutcome::ScrollPageDown => {

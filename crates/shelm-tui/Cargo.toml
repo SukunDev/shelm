@@ -21,6 +21,9 @@ serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 jiff.workspace = true
+ureq.workspace = true
+tar.workspace = true
+flate2.workspace = true
 
 [dev-dependencies]
 toml.workspace = true

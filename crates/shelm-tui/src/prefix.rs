@@ -39,6 +39,8 @@ pub enum KeyOutcome {
     Forwards,
     /// Panel workspace.
     Workspaces,
+    /// Dialog update shelm.
+    Update,
     /// Palette snippet.
     Snippets,
     Help,
@@ -132,6 +134,7 @@ impl Prefix {
             KeyCode::Char('s') => KeyOutcome::Sftp,
             KeyCode::Char('f') => KeyOutcome::Forwards,
             KeyCode::Char('W') => KeyOutcome::Workspaces,
+            KeyCode::Char('U') => KeyOutcome::Update,
             KeyCode::Char('e') => KeyOutcome::Snippets,
             KeyCode::Char('?') => KeyOutcome::Help,
             KeyCode::PageUp => KeyOutcome::ScrollPageUp,

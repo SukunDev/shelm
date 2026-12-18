@@ -62,6 +62,11 @@
 - [ ] `^a g` di pane: muncul ` REC `, lalu `ls --color`, `apt`/`curl` dengan progress, dan buka-tutup vim. File di `~/.local/state/shelm/logs/<host>/` bersih dari kode warna dan berisi `── full-screen app ──`
 - [ ] Host dengan `log = true`: terekam otomatis sejak connect, dan berlanjut di file yang sama setelah koneksi putus lalu tersambung lagi
 
+## Update (M22)
+- [ ] Setelah rilis baru (≥ 0.3.1) terbit, buka shelm 0.3.0: muncul `↑ update …`; `U` `Enter` memasang lewat package manager distromu (password sudo diminta di terminal), lalu `Enter` restart dan tab kembali
+- [ ] Instalasi tar.gz di `~/.local/bin`: update mengganti binary tanpa sudo
+- [ ] `a` mematikan cek otomatis; tidak ada lagi badge saat dibuka
+
 ## Workspace (M21)
 - [ ] Buka tab dan split ke beberapa VPS (termasuk SFTP), `^a W` `n` simpan; tutup semua tab, lalu `w` `Enter`: susunan kembali dengan sekali login per VPS
 - [ ] Buka workspace saat VPS-nya sudah tersambung: tidak ada login baru

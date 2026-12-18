@@ -46,6 +46,16 @@ impl Paths {
         self.config_dir.join("snippets.toml")
     }
 
+    /// Setelan umum (M22).
+    pub fn settings_file(&self) -> PathBuf {
+        self.config_dir.join("settings.toml")
+    }
+
+    /// Hasil pengecekan update terakhir (M22).
+    pub fn update_file(&self) -> PathBuf {
+        self.state_dir.join("update.json")
+    }
+
     /// Workspace template (M21): config, bisa diedit tangan.
     pub fn workspaces_file(&self) -> PathBuf {
         self.config_dir.join("workspaces.toml")

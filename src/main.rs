@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 use shelm_core::Paths;
-use shelm_tui::{App, termmode};
+use shelm_tui::{App, RunOutcome, termmode};
 
 fn init_logging(paths: &Paths) -> Option<tracing_appender::non_blocking::WorkerGuard> {
     let dir = paths.log_dir();
@@ -49,5 +49,14 @@ async fn main() -> Result<()> {
 
     termmode::disable_extras();
     ratatui::restore();
-    result
+    match result? {
+        RunOutcome::Quit => Ok(()),
+        // Update terpasang: ganti proses ini dengan binary baru. Sesi
+        // dipulihkan dari snapshot yang baru saja disimpan.
+        RunOutcome::Restart(exe) => {
+            use std::os::unix::process::CommandExt;
+            let err = std::process::Command::new(&exe).exec();
+            anyhow::bail!("failed to restart {}: {err}", exe.display())
+        }
+    }
 }

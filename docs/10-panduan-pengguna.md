@@ -22,6 +22,8 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `~/.config/shelm/identities.toml` | identitas (user + key) |
 | `~/.config/shelm/forwards.toml` | rule port forwarding |
 | `~/.config/shelm/snippets.toml` | snippet |
+| `~/.config/shelm/settings.toml` | setelan umum (`update_check`) |
+| `~/.local/state/shelm/update.json` | hasil cek update terakhir |
 | `~/.config/shelm/workspaces.toml` | workspace: susunan tab dan split bernama |
 | `~/.config/shelm/keys.toml` | keychain: nama, fingerprint, public key (tanpa private key) |
 | `~/.local/share/shelm/vault.shelm` | **rahasia terenkripsi** (password, passphrase) |
@@ -91,6 +93,15 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 | `^a ^a` | kirim `Ctrl+a` ke server |
 | `^a ?` | bantuan |
 | `^a q` | keluar |
+
+### Update shelm
+- Saat dibuka (maksimal sekali sehari), shelm mengecek versi baru di GitHub. Bila ada, tab bar menampilkan `↑ update 0.3.0`.
+- `U` di daftar host (atau `^a U`) membuka dialog update. `Enter` mengunduh dan memverifikasi tanda tangan rilis, lalu memasang:
+  - paket (`pacman`/`apt`/`dnf`/`zypper`): dijalankan di terminal dengan `sudo`, jadi ketik password bila diminta;
+  - tar.gz: binary diganti langsung.
+
+  Setelah itu `Enter` untuk restart; tab dan split kembali.
+- `a` di dialog mematikan/menyalakan cek otomatis (`update_check` di `~/.config/shelm/settings.toml`). Lihat [`29-m22-update.md`](29-m22-update.md).
 
 ### Workspace
 - `w` di daftar host (atau `^a W` di sesi) membuka panel workspace. `n` menyimpan tab yang sedang terbuka (host tiap pane, split, SFTP, folder) dengan nama; `Enter` membukanya lagi sebagai tab baru. Host yang sudah tersambung tidak login ulang, dan host lain cukup login sekali.

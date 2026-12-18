@@ -7,6 +7,7 @@ pub mod forward;
 mod handler;
 pub mod keys;
 mod prompt;
+pub mod release;
 mod shell;
 
 use std::path::PathBuf;
