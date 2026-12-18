@@ -1,7 +1,7 @@
 //! Panel port forwarding.
 
 use super::dialogs::draw_form;
-use super::{ACCENT, DIM, centered, hints, key};
+use super::{ACCENT, DIM, centered, fit_hints, hints, key};
 use std::sync::atomic::Ordering;
 
 use ratatui::Frame;
@@ -200,7 +200,8 @@ impl App {
                 ("Esc", "close"),
             ]))
         };
-        f.render_widget(Paragraph::new(foot_line), foot);
+        // Item dibuang utuh dari kanan bila tidak muat.
+        f.render_widget(Paragraph::new(fit_hints(foot_line, foot.width)), foot);
 
         if let Some(form) = &p.form {
             draw_form(f, form, area, self.prompts.is_empty());

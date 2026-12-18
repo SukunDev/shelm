@@ -145,8 +145,9 @@ impl App {
                 ("w", "hosts"),
                 ("1-9", "tab"),
                 ("n/p", "switch tab"),
-                ("x", "close tab"),
-                ("[ ]", "scroll"),
+                ("x", "close pane"),
+                ("[", "copy mode"),
+                ("PgUp/PgDn", "scroll"),
                 ("q", "quit"),
                 ("^a", "send ^a"),
             ]));
@@ -159,17 +160,22 @@ impl App {
                     ("⏎", "connect"),
                     ("Esc", "cancel"),
                 ])),
+                // Urutan: yang paling sering dipakai plus ? / q tetap terlihat
+                // di 80 kolom; fit_hints membuang dari kanan.
                 View::Hosts => Line::from(hints(&[
                     ("⏎", "connect"),
-                    ("s", "sftp"),
+                    ("s", "SFTP"),
                     ("f", "forward"),
                     ("/", "search"),
-                    ("[ ]", "filter"),
-                    ("o", "sort"),
                     ("n", "new"),
                     ("e", "edit"),
                     ("?", "help"),
                     ("q", "quit"),
+                    ("x", "snippets"),
+                    ("w", "workspaces"),
+                    ("U", "update"),
+                    ("[ ]", "filter"),
+                    ("o", "sort"),
                 ])),
                 View::Tab(_) if self.copy.is_some() => {
                     let mut s = vec![Span::styled(
@@ -181,7 +187,7 @@ impl App {
                         ("v/V", "select"),
                         ("y", "copy"),
                         ("^u/^d g/G", "scroll"),
-                        ("q", "quit"),
+                        ("q", "exit"),
                     ]));
                     Line::from(s)
                 }
@@ -282,6 +288,7 @@ impl App {
                     ("x", "snippets"),
                     ("w", "workspaces"),
                     ("U", "update shelm"),
+                    ("q", "quit"),
                     ("/", "search name/address/user/group/tag"),
                     ("n / e / d", "new host / edit / delete"),
                     ("I", "import ~/.ssh/config"),
@@ -310,6 +317,7 @@ impl App {
                     ("^a s", "SFTP side by side, no re-login"),
                     ("^a f", "port forwarding"),
                     ("^a W", "workspaces"),
+                    ("^a U", "update shelm"),
                     ("^a e", "snippets: paste / run ({{var}} prompts)"),
                     ("^a x / ^a &", "close pane / close tab"),
                     ("^a PgUp / PgDn", "scroll history"),
