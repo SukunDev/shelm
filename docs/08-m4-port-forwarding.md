@@ -91,6 +91,6 @@ auto_start = true
 
 ## Belum dikerjakan (ditunda)
 - ~~Sambung ulang otomatis untuk forward yang gagal karena koneksi terputus~~: selesai di M8, lihat [`16-m8-forward-reconnect-socks.md`](16-m8-forward-reconnect-socks.md).
-- Kecepatan transfer per forward. Yang ada saat ini total byte, dan nilainya baru bertambah setelah koneksi ditutup.
+- ~~Kecepatan transfer per forward~~: selesai di M15, lihat [`22-m15-kecepatan-forward.md`](22-m15-kecepatan-forward.md).
 - ~~Autentikasi SOCKS5~~: selesai di M8 (user/password). SOCKS4 belum.
 - Forward ke Unix socket (`-L /path`).

@@ -19,7 +19,7 @@ use tokio::time::{Instant, sleep_until};
 
 use crate::copy::CopyState;
 use crate::form::{Form, FormAction, FormMode};
-use crate::fwd_ui::{FwdPanel, FwdRuntime};
+use crate::fwd_ui::{FwdPanel, FwdRuntime, Rate};
 use crate::hostlist::{HostList, Source, build_entries};
 use crate::import_ui::ImportDialog;
 use crate::layout::PaneId;
@@ -104,6 +104,8 @@ pub struct App {
     pub(crate) cwd_inflight: std::collections::HashSet<usize>,
     /// Status forward yang sedang/pernah dijalankan (per id rule).
     pub(crate) fwd_rt: HashMap<String, FwdRuntime>,
+    /// Kecepatan live forward yang berjalan (per id rule).
+    pub(crate) fwd_rate: HashMap<String, Rate>,
     pub(crate) list: HostList,
     pub(crate) searching: bool,
     pub(crate) search: LineInput,
@@ -185,6 +187,7 @@ impl App {
             quit_discard: false,
             cwd_inflight: Default::default(),
             fwd_rt: HashMap::new(),
+            fwd_rate: HashMap::new(),
             list: HostList::default(),
             searching: false,
             search: LineInput::default(),

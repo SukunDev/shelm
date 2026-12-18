@@ -1,11 +1,13 @@
 //! Port forwarding: lokal (-L), remote (-R), dan dinamis (-D, SOCKS5).
 
 use std::collections::HashMap;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 
-use anyhow::{Context, Result, bail};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use anyhow::{Context as _, Result, bail};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 use tracing::debug;
@@ -113,19 +115,62 @@ impl Drop for Running {
     }
 }
 
-/// Salin dua arah sambil mencatat byte.
+/// Pembungkus sisi klien (TCP) yang mencatat byte saat mengalir, bukan
+/// setelah koneksi ditutup, agar kecepatan bisa dihitung secara live.
+/// Dibaca dari klien = keluar (ke tujuan), ditulis ke klien = masuk.
+struct Counted<'a, S> {
+    inner: S,
+    stats: &'a ForwardStats,
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for Counted<'_, S> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let res = Pin::new(&mut self.inner).poll_read(cx, buf);
+        let n = (buf.filled().len() - before) as u64;
+        if n > 0 {
+            self.stats.bytes_out.fetch_add(n, Ordering::Relaxed);
+        }
+        res
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for Counted<'_, S> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        let res = Pin::new(&mut self.inner).poll_write(cx, buf);
+        if let Poll::Ready(Ok(n)) = &res {
+            self.stats.bytes_in.fetch_add(*n as u64, Ordering::Relaxed);
+        }
+        res
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(cx)
+    }
+}
+
+/// Salin dua arah sambil mencatat byte. `a` adalah sisi klien (TCP).
 async fn pipe<A, B>(a: A, b: B, stats: &ForwardStats)
 where
     A: AsyncRead + AsyncWrite + Unpin,
     B: AsyncRead + AsyncWrite + Unpin,
 {
-    let (mut a, mut b) = (a, b);
-    match tokio::io::copy_bidirectional(&mut a, &mut b).await {
-        Ok((out, inn)) => {
-            stats.bytes_out.fetch_add(out, Ordering::Relaxed);
-            stats.bytes_in.fetch_add(inn, Ordering::Relaxed);
-        }
-        Err(e) => debug!(error = %e, "koneksi forward berakhir"),
+    let mut a = Counted { inner: a, stats };
+    let mut b = b;
+    if let Err(e) = tokio::io::copy_bidirectional(&mut a, &mut b).await {
+        debug!(error = %e, "koneksi forward berakhir");
     }
 }
 
@@ -386,6 +431,33 @@ async fn socks5_login<S: AsyncRead + AsyncWrite + Unpin>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn pipe_counts_bytes_while_open() {
+        // klien <-> [a | pipe | b] <-> tujuan
+        let (mut client, a) = tokio::io::duplex(1024);
+        let (b, mut target) = tokio::io::duplex(1024);
+        let stats = Arc::new(ForwardStats::default());
+        let s = stats.clone();
+        let task = tokio::spawn(async move { pipe(a, b, &s).await });
+
+        client.write_all(b"hello").await.unwrap();
+        let mut buf = [0u8; 5];
+        target.read_exact(&mut buf).await.unwrap();
+        target.write_all(b"world!!").await.unwrap();
+        let mut buf = [0u8; 7];
+        client.read_exact(&mut buf).await.unwrap();
+
+        // Koneksi masih terbuka, tapi byte sudah tercatat.
+        assert_eq!(stats.bytes_out.load(Ordering::Relaxed), 5);
+        assert_eq!(stats.bytes_in.load(Ordering::Relaxed), 7);
+
+        drop(client);
+        drop(target);
+        task.await.unwrap();
+        assert_eq!(stats.bytes_out.load(Ordering::Relaxed), 5);
+        assert_eq!(stats.bytes_in.load(Ordering::Relaxed), 7);
+    }
 
     #[tokio::test]
     async fn socks5_domain_request() {

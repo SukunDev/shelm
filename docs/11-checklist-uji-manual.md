@@ -82,6 +82,7 @@
 - [ ] D dengan user/password (M8): browser atau `curl --socks5 user:pass@127.0.0.1:PORT` berhasil, password salah ditolak
 - [ ] Koneksi putus (matikan wifi sebentar): forward menampilkan `↻`, lalu aktif lagi sendiri (M8)
 - [ ] Host dengan password yang tidak disimpan: setelah putus, rule menjadi "perlu login manual", dan `Enter` meminta password
+- [ ] Unduh file besar lewat forward: kolom STATUS menampilkan `↓…M/s` selama unduhan, lalu kembali ke total byte setelah selesai (M15)
 
 ## Snippets (M5)
 - [ ] Buat snippet, lalu jalankan di pane, tempel, dan jalankan di semua pane

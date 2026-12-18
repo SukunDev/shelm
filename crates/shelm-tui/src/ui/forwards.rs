@@ -8,12 +8,10 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{
-    Block, BorderType, Clear, List, ListItem, ListState, Padding, Paragraph, Wrap,
-};
+use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Padding, Paragraph};
 
 use crate::app::App;
-use crate::fwd_ui::{FwdPanel, FwdRuntime};
+use crate::fwd_ui::{FwdPanel, FwdRuntime, human_rate, short_rate};
 use crate::sftp_ui::human_size;
 
 impl App {
@@ -76,11 +74,19 @@ impl App {
                             let active = s.active.load(Ordering::Relaxed);
                             let bytes = s.bytes_in.load(Ordering::Relaxed)
                                 + s.bytes_out.load(Ordering::Relaxed);
-                            (
-                                "●",
-                                Color::Green,
-                                format!("{active} conn · {}", human_size(bytes)),
-                            )
+                            // Kolom status sempit (±23 kolom): saat ada trafik,
+                            // tampilkan kecepatan ringkas; total ada di baris detail.
+                            let status = match self.fwd_rate.get(id) {
+                                Some(r) if r.active() => {
+                                    let mut s = format!("{active} conn ↓{}", short_rate(r.down));
+                                    if r.up > 0.0 {
+                                        s.push_str(&format!(" ↑{}", short_rate(r.up)));
+                                    }
+                                    s
+                                }
+                                _ => format!("{active} conn · {}", human_size(bytes)),
+                            };
+                            ("●", Color::Green, status)
                         }
                         Some(FwdRuntime::Starting { retry: None }) => {
                             ("◐", Color::Yellow, "connecting…".into())
@@ -118,37 +124,53 @@ impl App {
             f.render_stateful_widget(list, list_area, &mut state);
         }
 
-        // Detail rule terpilih: error terakhir / penjelasan arah.
-        let detail_line = ids.get(p.selected).map(|id| {
+        // Detail rule terpilih (2 baris): error terakhir / penjelasan arah,
+        // lalu trafik untuk rule yang berjalan.
+        let detail_text = ids.get(p.selected).map(|id| {
             let fw = &self.forwards.forwards[id];
             match self.fwd_rt.get(id) {
-                Some(FwdRuntime::Failed(e)) => {
-                    Line::from(Span::styled(format!("✖ {e}"), Style::new().fg(Color::Red)))
-                }
+                Some(FwdRuntime::Failed(e)) => Text::from(Line::from(Span::styled(
+                    format!("✖ {e}"),
+                    Style::new().fg(Color::Red),
+                ))),
                 Some(FwdRuntime::Reconnecting { attempt, error, .. }) => {
                     let next = attempt + 1;
-                    Line::from(Span::styled(
+                    Text::from(Line::from(Span::styled(
                         format!(
                             "↻ auto-reconnecting (next attempt #{next}) · {error} · Enter stop"
                         ),
                         Style::new().fg(Color::Yellow),
-                    ))
+                    )))
                 }
                 Some(FwdRuntime::Running(run, _)) => {
-                    let err = run.stats.last_error.lock().ok().and_then(|e| e.clone());
-                    match err {
+                    let s = &run.stats;
+                    let err = s.last_error.lock().ok().and_then(|e| e.clone());
+                    let first = match err {
                         Some(e) => Line::from(Span::styled(
                             format!("⚠ last connection error: {e}"),
                             Style::new().fg(Color::Yellow),
                         )),
                         None => Line::from(Span::styled(describe_forward(fw, run.bound_port), DIM)),
+                    };
+                    let mut traffic = format!(
+                        "Transferred ↓ {} ↑ {}",
+                        human_size(s.bytes_in.load(Ordering::Relaxed)),
+                        human_size(s.bytes_out.load(Ordering::Relaxed)),
+                    );
+                    if let Some(r) = self.fwd_rate.get(id).filter(|r| r.active()) {
+                        traffic.push_str(&format!(
+                            " · now ↓ {} ↑ {}",
+                            human_rate(r.down),
+                            human_rate(r.up)
+                        ));
                     }
+                    Text::from(vec![first, Line::from(Span::styled(traffic, DIM))])
                 }
-                _ => Line::from(Span::styled(describe_forward(fw, 0), DIM)),
+                _ => Text::from(Line::from(Span::styled(describe_forward(fw, 0), DIM))),
             }
         });
-        if let Some(l) = detail_line {
-            f.render_widget(Paragraph::new(l).wrap(Wrap { trim: true }), detail);
+        if let Some(t) = detail_text {
+            f.render_widget(Paragraph::new(t), detail);
         }
 
         let foot_line = if let Some(id) = &p.confirm {

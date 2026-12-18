@@ -33,6 +33,71 @@ pub enum FwdRuntime {
     Failed(String),
 }
 
+/// Kecepatan live satu forward, dicuplik tiap tick kesehatan (1 detik) dari
+/// counter byte `ForwardStats`.
+#[derive(Debug, Default, Clone)]
+pub struct Rate {
+    last: Option<(u64, u64, Instant)>,
+    /// Byte per detik masuk (tujuan → klien) dan keluar.
+    pub down: f64,
+    pub up: f64,
+}
+
+impl Rate {
+    /// Catat nilai counter saat ini. Counter yang mengecil berarti forward
+    /// dimulai ulang dengan statistik baru dari 0.
+    pub fn sample(&mut self, bytes_in: u64, bytes_out: u64, now: Instant) {
+        if let Some((li, lo, at)) = self.last {
+            let dt = now.saturating_duration_since(at).as_secs_f64();
+            if dt > 0.0 {
+                self.down = smooth(self.down, delta(li, bytes_in) as f64 / dt);
+                self.up = smooth(self.up, delta(lo, bytes_out) as f64 / dt);
+            }
+        }
+        self.last = Some((bytes_in, bytes_out, now));
+    }
+
+    /// Ada trafik yang layak ditampilkan.
+    pub fn active(&self) -> bool {
+        self.down > 0.0 || self.up > 0.0
+    }
+}
+
+fn delta(last: u64, now: u64) -> u64 {
+    if now >= last { now - last } else { now }
+}
+
+/// Penghalusan ringan antar-detik selama trafik berjalan. Detik tanpa
+/// trafik langsung 0, agar transfer yang selesai tidak tampak masih jalan.
+fn smooth(prev: f64, cur: f64) -> f64 {
+    if cur == 0.0 || prev == 0.0 {
+        cur
+    } else {
+        prev * 0.3 + cur * 0.7
+    }
+}
+
+/// "1.2 MB/s".
+pub fn human_rate(bps: f64) -> String {
+    format!("{}/s", crate::sftp_ui::human_size(bps as u64))
+}
+
+/// Versi ringkas untuk kolom sempit: "512B/s", "40K/s", "2.4M/s".
+pub fn short_rate(bps: f64) -> String {
+    const U: [&str; 4] = ["B", "K", "M", "G"];
+    let mut v = bps.max(0.0);
+    let mut i = 0;
+    while v >= 1024.0 && i < U.len() - 1 {
+        v /= 1024.0;
+        i += 1;
+    }
+    if i == 0 || v >= 100.0 {
+        format!("{v:.0}{}/s", U[i])
+    } else {
+        format!("{v:.1}{}/s", U[i])
+    }
+}
+
 /// Jeda sebelum percobaan sambung ulang forward berikutnya, setelah `done`
 /// percobaan: 2, 4, 8, 16, 32, lalu 60 detik (tanpa batas jumlah).
 pub fn fwd_delay(done: u32) -> Duration {
@@ -327,6 +392,7 @@ impl App {
     /// perubahan status.
     pub(crate) fn check_forwards(&mut self) -> bool {
         let now = Instant::now();
+        self.sample_forward_rates(now);
         let dead: Vec<String> = self
             .fwd_rt
             .iter()
@@ -387,6 +453,24 @@ impl App {
             started = true;
         }
         !dead.is_empty() || started
+    }
+
+    /// Perbarui kecepatan forward yang berjalan; buang yang sudah berhenti.
+    fn sample_forward_rates(&mut self, now: Instant) {
+        use std::sync::atomic::Ordering;
+        let rt = &self.fwd_rt;
+        self.fwd_rate
+            .retain(|id, _| matches!(rt.get(id), Some(FwdRuntime::Running(..))));
+        for (id, r) in &self.fwd_rt {
+            if let FwdRuntime::Running(run, _) = r {
+                let s = &run.stats;
+                self.fwd_rate.entry(id.clone()).or_default().sample(
+                    s.bytes_in.load(Ordering::Relaxed),
+                    s.bytes_out.load(Ordering::Relaxed),
+                    now,
+                );
+            }
+        }
     }
 
     pub(crate) fn autostart_forwards(&mut self) {
@@ -599,6 +683,44 @@ mod tests {
     fn forward_backoff_schedule() {
         let secs: Vec<u64> = (0..8).map(|n| fwd_delay(n).as_secs()).collect();
         assert_eq!(secs, [2, 4, 8, 16, 32, 60, 60, 60]);
+    }
+
+    #[test]
+    fn rate_from_counter_deltas() {
+        let t0 = Instant::now();
+        let sec = |n: u64| t0 + Duration::from_secs(n);
+        let mut r = Rate::default();
+        r.sample(0, 0, sec(0));
+        assert!(!r.active(), "sampel pertama belum punya delta");
+        r.sample(10_000, 2_000, sec(1));
+        assert_eq!((r.down, r.up), (10_000.0, 2_000.0));
+        r.sample(30_000, 2_000, sec(2));
+        assert_eq!(r.down, 0.3 * 10_000.0 + 0.7 * 20_000.0);
+        assert_eq!(r.up, 0.0, "arah tanpa trafik langsung 0");
+        // Trafik berhenti: langsung 0.
+        r.sample(30_000, 2_000, sec(3));
+        assert!(!r.active());
+    }
+
+    #[test]
+    fn rate_survives_counter_reset() {
+        let t0 = Instant::now();
+        let mut r = Rate::default();
+        r.sample(50_000, 50_000, t0);
+        // Forward dimulai ulang: counter kembali dari 0, bukan delta negatif.
+        r.sample(100, 0, t0 + Duration::from_secs(1));
+        assert_eq!(r.down, 100.0);
+        assert_eq!(r.up, 0.0);
+    }
+
+    #[test]
+    fn human_rate_units() {
+        assert_eq!(human_rate(512.0), "512 B/s");
+        assert_eq!(human_rate(1_572_864.0), "1.5 MB/s");
+        assert_eq!(short_rate(512.0), "512B/s");
+        assert_eq!(short_rate(40_960.0), "40.0K/s");
+        assert_eq!(short_rate(204_800.0), "200K/s");
+        assert_eq!(short_rate(2_516_582.0), "2.4M/s");
     }
 
     #[test]

@@ -66,4 +66,4 @@
 
 ## Belum dikerjakan
 - SOCKS4/4a dan forward ke Unix socket.
-- Kecepatan transfer live per forward.
+- ~~Kecepatan transfer live per forward~~: selesai di M15, lihat [`22-m15-kecepatan-forward.md`](22-m15-kecepatan-forward.md).
