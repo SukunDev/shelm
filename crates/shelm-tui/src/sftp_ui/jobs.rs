@@ -84,14 +84,28 @@ impl App {
                     op,
                     select,
                 } => {
+                    // Nama item yang gagal disebut, karena item sebelumnya
+                    // mungkin sudah terhapus / berubah.
+                    let name = |p: &str| p.rsplit('/').next().unwrap_or(p).to_string();
                     let result = match op {
-                        Op::Mkdir(p) => fs.mkdir(&p).await.map(|_| "Directory created".to_string()),
-                        Op::Rename(a, b) => fs.rename(&a, &b).await.map(|_| "Renamed".to_string()),
+                        Op::Mkdir(p) => fs
+                            .mkdir(&p)
+                            .await
+                            .map(|_| "Directory created".to_string())
+                            .map_err(|e| format!("Failed to create directory: {e:#}")),
+                        Op::Rename(a, b) => fs
+                            .rename(&a, &b)
+                            .await
+                            .map(|_| "Renamed".to_string())
+                            .map_err(|e| format!("Failed to rename: {e:#}")),
                         Op::Chmod(items, mode) => {
                             let mut r = Ok(());
                             for it in &items {
-                                r = fs.chmod(&it.path, mode).await;
-                                if r.is_err() {
+                                if let Err(e) = fs.chmod(&it.path, mode).await {
+                                    r = Err(format!(
+                                        "Failed to change permissions of \"{}\": {e:#}",
+                                        name(&it.path)
+                                    ));
                                     break;
                                 }
                             }
@@ -105,15 +119,17 @@ impl App {
                         Op::Delete(items) => {
                             let mut r = Ok(());
                             for it in &items {
-                                r = fs.remove(&it.path, it.is_dir).await;
-                                if r.is_err() {
+                                if let Err(e) = fs.remove(&it.path, it.is_dir).await {
+                                    r = Err(format!(
+                                        "Failed to delete \"{}\": {e:#}",
+                                        name(&it.path)
+                                    ));
                                     break;
                                 }
                             }
                             r.map(|_| format!("{} deleted", crate::plural(items.len(), "item", "")))
                         }
-                    }
-                    .map_err(|e| format!("{e:#}"));
+                    };
                     SftpEvent::OpDone {
                         side,
                         result,

@@ -91,7 +91,7 @@ pub(crate) async fn fetch(
     fs: Fs,
     path: String,
 ) -> Result<Box<EditJob>, String> {
-    let err = |e: anyhow::Error| format!("{e:#}");
+    let err = |e: anyhow::Error| format!("Failed to open file: {e:#}");
     let sig = fs.stat_sig(&path).await.map_err(err)?;
     if sig.0 > EDIT_LIMIT {
         return Err("File too large to edit (max 10 MB)".into());
@@ -104,7 +104,7 @@ pub(crate) async fn fetch(
         let dir = tempfile::Builder::new()
             .prefix("shelm-edit-")
             .tempdir()
-            .map_err(|e| format!("failed to create temp directory: {e}"))?;
+            .map_err(|e| format!("Failed to create temp directory: {e}"))?;
         let name = path
             .rsplit('/')
             .next()
@@ -113,7 +113,7 @@ pub(crate) async fn fetch(
         let local = dir.path().join(name);
         tokio::fs::write(&local, &original)
             .await
-            .map_err(|e| format!("failed to write local copy: {e}"))?;
+            .map_err(|e| format!("Failed to write local copy: {e}"))?;
         (Some(path), Some(dir), local)
     } else {
         (None, None, PathBuf::from(path))
@@ -141,7 +141,7 @@ pub(crate) async fn push(job: Box<EditJob>, force: bool) -> PushOutcome {
     };
     let data = match tokio::fs::read(&job.local).await {
         Ok(d) => d,
-        Err(e) => return PushOutcome::Failed(format!("failed to read local copy: {e}"), job),
+        Err(e) => return PushOutcome::Failed(format!("can't read local copy: {e}"), job),
     };
     if !force {
         match job.fs.stat_sig(&remote).await {

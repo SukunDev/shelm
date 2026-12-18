@@ -501,7 +501,7 @@ impl App {
         };
         tab.broadcast = !tab.broadcast;
         let msg = if tab.broadcast {
-            "Broadcast ON: typing goes to all panes"
+            "Broadcast on: typing goes to all panes"
         } else {
             "Broadcast off"
         };

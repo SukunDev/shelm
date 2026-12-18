@@ -106,7 +106,7 @@ const FORWARD_HINTS: &[&str] = &[
     "host name from the list",
     "local port, e.g. 15432 (R: port on the server)",
     "target host:port, e.g. 10.0.0.5:5432 (empty for D)",
-    "y / n",
+    "y / n · start when shelm opens (empty = no)",
     "D only; empty = no authentication",
     "stored in the vault; empty = unchanged",
 ];
