@@ -113,6 +113,26 @@ jobs:
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
 
+      # Tanda tangan SSH (ed25519) atas SHA256SUMS. Updater shelm hanya
+      # memasang file yang hash-nya ada di SHA256SUMS bertanda tangan sah
+      # dari kunci di packaging/release-key.pub.
+      - name: Tanda tangani SHA256SUMS
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "::error::Secret RELEASE_SIGNING_KEY belum diisi (lihat docs/21-rilis-paket.md)"
+            exit 1
+          fi
+          KEY="$RUNNER_TEMP/release_key"
+          umask 077
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$KEY"
+          ssh-keygen -Y sign -f "$KEY" -n shelm-release dist/SHA256SUMS
+          rm -f "$KEY"
+          # Pastikan tanda tangan cocok dengan public key yang ditanam di shelm.
+          ssh-keygen -Y check-novalidate -n shelm-release \
+            -f packaging/release-key.pub -s dist/SHA256SUMS.sig < dist/SHA256SUMS
+
       - uses: actions/upload-artifact@v4
         with:
           name: shelm-${{ steps.ver.outputs.version }}

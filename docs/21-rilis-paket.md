@@ -16,6 +16,7 @@ jalan di distro apa pun tanpa bergantung pada versi glibc.
 | `PKGBUILD-shelm-bin` | PKGBUILD Arch yang memasang binary rilis (siap untuk AUR) |
 | `PKGBUILD-shelm` | PKGBUILD Arch yang build dari source tag |
 | `SHA256SUMS` | checksum semua file di atas |
+| `SHA256SUMS.sig` | tanda tangan SSH (ed25519) atas `SHA256SUMS`, diverifikasi updater shelm (M22) |
 
 Nama file paket persis mengikuti nfpm; lihat halaman rilis untuk nama finalnya.
 
@@ -68,6 +69,7 @@ install -Dm755 shelm-<versi>-x86_64-linux-musl/shelm ~/.local/bin/shelm
    - membuat tar.gz, lalu `.deb`, `.rpm`, dan `.pkg.tar.zst` dengan nfpm
      (`packaging/nfpm.yaml`);
    - mengisi `pkgver` dan `sha256sums` di kedua PKGBUILD (`packaging/arch/`);
+   - menandatangani `SHA256SUMS` dengan secret `RELEASE_SIGNING_KEY` menjadi `SHA256SUMS.sig`, lalu memverifikasinya terhadap `packaging/release-key.pub` (gagal bila secret kosong);
    - menguji `pacman -U` + `shelm --version` di container `archlinux:latest`;
    - menerbitkan GitHub Release berisi semua file plus catatan rilis otomatis.
 4. Bila perlu build ulang tag yang sudah ada: tab Actions → Release →
@@ -75,6 +77,16 @@ install -Dm755 shelm-<versi>-x86_64-linux-musl/shelm ~/.local/bin/shelm
 
 Workflow `CI` (`.github/workflows/ci.yml`) menjalankan `fmt`, `clippy`, dan
 `test` di setiap push ke `main` dan pull request.
+
+## Tanda tangan rilis
+- Kunci ed25519 khusus rilis. Private key dibuat dengan `ssh-keygen -t ed25519 -N "" -C shelm-release -f ~/.config/shelm-release/release_key` dan **tidak** masuk repo. Isinya disimpan di GitHub → Settings → Secrets and variables → Actions sebagai `RELEASE_SIGNING_KEY`. Public key-nya ada di `packaging/release-key.pub` dan ditanam di binary shelm.
+- Namespace tanda tangan: `shelm-release`.
+- Verifikasi manual oleh user:
+  ```bash
+  ssh-keygen -Y check-novalidate -n shelm-release -f release-key.pub -s SHA256SUMS.sig < SHA256SUMS
+  sha256sum -c --ignore-missing SHA256SUMS
+  ```
+- **Rotasi kunci:** buat kunci baru, perbarui secret dan `packaging/release-key.pub`, lalu rilis. Versi shelm lama hanya percaya kunci lama, jadi updater-nya akan menolak rilis yang ditandatangani kunci baru. User versi lama perlu memasang satu rilis secara manual. Simpan cadangan private key di tempat aman.
 
 ## Catatan
 
