@@ -83,9 +83,12 @@ Workflow `CI` (`.github/workflows/ci.yml`) menjalankan `fmt`, `clippy`, dan
 - Namespace tanda tangan: `shelm-release`.
 - Verifikasi manual oleh user:
   ```bash
-  ssh-keygen -Y check-novalidate -n shelm-release -f release-key.pub -s SHA256SUMS.sig < SHA256SUMS
+  # release-key.pub dari repo (packaging/release-key.pub)
+  printf 'shelm-release %s\n' "$(cut -d' ' -f1,2 release-key.pub)" > allowed_signers
+  ssh-keygen -Y verify -f allowed_signers -I shelm-release -n shelm-release -s SHA256SUMS.sig < SHA256SUMS
   sha256sum -c --ignore-missing SHA256SUMS
   ```
+  Jangan memakai `ssh-keygen -Y check-novalidate`: perintah itu menerima tanda tangan dari kunci apa pun.
 - **Rotasi kunci:** buat kunci baru, perbarui secret dan `packaging/release-key.pub`, lalu rilis. Versi shelm lama hanya percaya kunci lama, jadi updater-nya akan menolak rilis yang ditandatangani kunci baru. User versi lama perlu memasang satu rilis secara manual. Simpan cadangan private key di tempat aman.
 
 ## Catatan

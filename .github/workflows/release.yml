@@ -129,9 +129,12 @@ jobs:
           printf '%s\n' "$RELEASE_SIGNING_KEY" > "$KEY"
           ssh-keygen -Y sign -f "$KEY" -n shelm-release dist/SHA256SUMS
           rm -f "$KEY"
-          # Pastikan tanda tangan cocok dengan public key yang ditanam di shelm.
-          ssh-keygen -Y check-novalidate -n shelm-release \
-            -f packaging/release-key.pub -s dist/SHA256SUMS.sig < dist/SHA256SUMS
+          # Pastikan tanda tangan dibuat oleh kunci yang ditanam di shelm.
+          # (check-novalidate tidak cukup: ia menerima kunci apa pun.)
+          printf 'shelm-release %s\n' "$(cut -d' ' -f1,2 packaging/release-key.pub)" \
+            > "$RUNNER_TEMP/allowed_signers"
+          ssh-keygen -Y verify -f "$RUNNER_TEMP/allowed_signers" -I shelm-release \
+            -n shelm-release -s dist/SHA256SUMS.sig < dist/SHA256SUMS
 
       - uses: actions/upload-artifact@v4
         with:
