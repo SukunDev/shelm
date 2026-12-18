@@ -88,6 +88,7 @@
 - [ ] Buat snippet, lalu jalankan di pane, tempel, dan jalankan di semua pane
 - [ ] Jalankan di banyak VPS sekaligus. Hasil per host dan exit code benar
 - [ ] Host bertag prod meminta konfirmasi
+- [ ] Snippet dengan `{{dir:/var/log}}`: form isian muncul, nilai diingat saat dijalankan lagi, dan `docker ps --format '{{.Names}}'` jalan tanpa form (M16)
 
 ---
 

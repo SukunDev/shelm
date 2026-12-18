@@ -286,7 +286,7 @@ impl App {
                     ("^a [", "copy mode (v select, y copy)"),
                     ("^a s", "SFTP side by side, no re-login"),
                     ("^a f", "port forwarding"),
-                    ("^a e", "snippet: paste / run"),
+                    ("^a e", "snippet: paste / run ({{var}} asks a value)"),
                     ("^a x / ^a &", "close pane / close tab"),
                     ("^a PgUp / PgDn", "scroll history"),
                     ("^a ^a", "send Ctrl+a to server"),

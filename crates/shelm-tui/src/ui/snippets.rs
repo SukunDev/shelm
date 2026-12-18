@@ -5,12 +5,12 @@ use super::{ACCENT, DIM, centered, hints, key};
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Padding, Paragraph};
 
 use crate::app::App;
-use crate::snip_ui::{RunState, SnipPanel, SnippetRun, strip_ansi};
+use crate::snip_ui::{RunAction, RunState, SnipPanel, SnippetRun, VarPrompt, strip_ansi};
 
 impl App {
     pub(super) fn draw_snippets(&self, f: &mut Frame, p: &SnipPanel, area: Rect) {
@@ -77,6 +77,14 @@ impl App {
                             spans.push(Span::styled(
                                 format!("[{}] ", s.tags.join(", ")),
                                 Style::new().fg(Color::Magenta),
+                            ));
+                        }
+                        let vars = s.vars();
+                        if !vars.is_empty() {
+                            let names: Vec<&str> = vars.iter().map(|v| v.name.as_str()).collect();
+                            spans.push(Span::styled(
+                                format!("{{{}}} ", names.join(", ")),
+                                Style::new().fg(Color::Cyan),
                             ));
                         }
                         spans.push(Span::styled(s.preview(), DIM));
@@ -150,6 +158,108 @@ impl App {
 
         if let Some(form) = &p.form {
             draw_form(f, form, area, self.prompts.is_empty());
+        }
+        if let Some(vp) = &p.vars {
+            self.draw_var_prompt(f, vp, area);
+        }
+    }
+
+    /// Form isian variabel snippet dengan pratinjau perintah hasilnya.
+    fn draw_var_prompt(&self, f: &mut Frame, vp: &VarPrompt, area: Rect) {
+        let Some(sn) = self.snippets.snippets.get(&vp.sid) else {
+            return;
+        };
+        // Field kosong tetap tampil sebagai `{{nama}}` agar terlihat belum diisi.
+        let mut values = vp.values();
+        for (name, v) in values.iter_mut() {
+            if v.trim().is_empty() {
+                *v = format!("{{{{{name}}}}}");
+            }
+        }
+        let rendered = sn.render(&values);
+        const PREVIEW: usize = 3;
+        let preview: Vec<&str> = rendered.lines().take(PREVIEW).collect();
+        let more = rendered.lines().count() > PREVIEW;
+        let h = vp.names.len() as u16 + preview.len() as u16 + more as u16 + 7;
+        let r = centered(area, 80, h);
+        f.render_widget(Clear, r);
+        let verb = match vp.action {
+            RunAction::Paste => "Paste",
+            RunAction::Run => "Run",
+            RunAction::RunAll => "Run in all panes",
+            RunAction::MultiHost => "Run on hosts",
+        };
+        let block = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(Style::new().fg(ACCENT))
+            .title(Span::styled(
+                format!(" {verb}: {} ", sn.name),
+                Style::new().bold(),
+            ));
+        let inner = block.inner(r);
+        f.render_widget(block, r);
+
+        let label_w = vp
+            .names
+            .iter()
+            .map(|n| n.chars().count())
+            .max()
+            .unwrap_or(0)
+            .max(8);
+        let prefix_w = label_w as u16 + 4; // " " + label + " │ "
+        let value_w = inner.width.saturating_sub(prefix_w) as usize;
+        let mut lines = vec![Line::raw("")];
+        let mut cursor = None;
+        for (i, (name, input)) in vp.names.iter().zip(&vp.inputs).enumerate() {
+            let focused = i == vp.focus;
+            let (text, cur) = input.view(value_w);
+            let lstyle = if focused {
+                Style::new().fg(ACCENT).bold()
+            } else {
+                DIM
+            };
+            lines.push(Line::from(vec![
+                Span::styled(format!(" {name:>label_w$} │ "), lstyle),
+                Span::raw(text),
+            ]));
+            if focused {
+                cursor = Some((
+                    inner.x + prefix_w + cur as u16,
+                    inner.y + lines.len() as u16 - 1,
+                ));
+            }
+        }
+        lines.push(Line::raw(""));
+        for l in &preview {
+            lines.push(Line::from(Span::styled(
+                format!(" │ {l}"),
+                Style::new().fg(Color::Green),
+            )));
+        }
+        if more {
+            lines.push(Line::from(Span::styled(
+                " │ …",
+                DIM.add_modifier(Modifier::ITALIC),
+            )));
+        }
+        lines.push(Line::raw(""));
+        if let Some(err) = &vp.error {
+            lines.push(Line::from(Span::styled(
+                format!(" ✖ {err}"),
+                Style::new().fg(Color::Red),
+            )));
+        } else {
+            lines.push(Line::from(hints(&[
+                ("Tab/↑↓", "move"),
+                ("Enter", "run"),
+                ("Esc", "cancel"),
+            ])));
+        }
+        f.render_widget(Paragraph::new(lines), inner);
+        if let Some(pos) = cursor
+            && self.prompts.is_empty()
+        {
+            f.set_cursor_position(pos);
         }
     }
 

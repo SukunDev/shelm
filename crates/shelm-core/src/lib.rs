@@ -20,7 +20,7 @@ pub use identities::{IdentitiesFile, Identity};
 pub use keys::{KeyMeta, KeyRef, KeysFile};
 pub use paths::Paths;
 pub use recent::RecentFile;
-pub use snippets::{Snippet, SnippetsFile};
+pub use snippets::{Snippet, SnippetVarsFile, SnippetsFile, Var};
 pub use specs::{HostSpecs, SpecsFile};
 pub use vault::Vault;
 

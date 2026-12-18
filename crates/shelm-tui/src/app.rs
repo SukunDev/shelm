@@ -85,6 +85,8 @@ pub struct App {
     pub(crate) keys: KeysFile,
     pub(crate) forwards: ForwardsFile,
     pub(crate) snippets: SnippetsFile,
+    /// Nilai variabel snippet terakhir (state).
+    pub(crate) snippet_vars: shelm_core::SnippetVarsFile,
     /// Cache specs VPS per host.
     pub(crate) specs: shelm_core::SpecsFile,
     pub(crate) specs_inflight: std::collections::HashSet<String>,
@@ -165,6 +167,7 @@ impl App {
         let ids = IdentitiesFile::load(&paths.identities_file())?;
         let forwards = ForwardsFile::load(&paths.forwards_file())?;
         let snippets = SnippetsFile::load(&paths.snippets_file())?;
+        let snippet_vars = shelm_core::SnippetVarsFile::load(&paths.snippet_vars_file());
         let specs = shelm_core::SpecsFile::load(&paths.specs_file());
         let recent = shelm_core::RecentFile::load(&paths.recent_file());
         let keys = KeysFile::load(&paths.keys_file())?;
@@ -177,6 +180,7 @@ impl App {
             keys,
             forwards,
             snippets,
+            snippet_vars,
             specs,
             specs_inflight: Default::default(),
             recent,
@@ -561,13 +565,17 @@ impl App {
             let focus = f.focus;
             insert(&mut f.fields[focus]);
         } else if let Some(Modal::Snippets(p)) = &mut self.modal {
-            match &mut p.form {
-                Some(f) => {
+            match (&mut p.form, &mut p.vars) {
+                (Some(f), _) => {
                     let focus = f.focus;
                     insert(&mut f.fields[focus]);
                 }
-                None if p.filtering => insert(&mut p.filter),
-                None => {}
+                (None, Some(v)) => {
+                    let focus = v.focus;
+                    insert(&mut v.inputs[focus]);
+                }
+                (None, None) if p.filtering => insert(&mut p.filter),
+                (None, None) => {}
             }
         } else if let Some(Modal::VaultPassword(m)) = &mut self.modal {
             let focus = m.focus;

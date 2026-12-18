@@ -30,6 +30,39 @@ pub struct SnippetsFile {
 
 const HEADER: &str = "# shelm snippets. script may span multiple lines (\"\"\"...\"\"\").\n\n";
 
+/// Script → teks untuk diketik ke terminal: baris dipisah CR, tanpa CR akhir.
+pub fn typed(script: &str) -> String {
+    script
+        .trim_end_matches(['\n', '\r'])
+        .replace("\r\n", "\n")
+        .replace('\n', "\r")
+}
+
+/// Nilai variabel terakhir per snippet, untuk isian awal form variabel.
+/// Disimpan di `~/.local/state/shelm/snippet-vars.json` (state, bukan config).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SnippetVarsFile {
+    /// Id snippet → (nama variabel → nilai).
+    #[serde(default)]
+    pub snippets: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+impl SnippetVarsFile {
+    /// File yang tidak ada atau rusak menghasilkan data kosong.
+    pub fn load(path: &Path) -> Self {
+        std::fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        let body = serde_json::to_vec_pretty(self)?;
+        crate::persist::write_private_atomic(path, &[&body])
+            .context("failed to save snippet-vars.json")
+    }
+}
+
 impl SnippetsFile {
     pub fn load(path: &Path) -> Result<Self> {
         match std::fs::read_to_string(path) {
@@ -50,13 +83,110 @@ impl SnippetsFile {
     }
 }
 
+/// Variabel snippet: `{{nama}}` atau `{{nama:default}}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Var {
+    pub name: String,
+    pub default: Option<String>,
+}
+
+/// Satu kemunculan `{{...}}` yang valid di script: rentang byte dan isinya.
+struct Placeholder<'a> {
+    start: usize,
+    end: usize,
+    name: &'a str,
+    default: Option<&'a str>,
+}
+
+fn valid_name(n: &str) -> bool {
+    !n.is_empty()
+        && n.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// Semua placeholder valid, urut posisi. Pola lain seperti `{{.Names}}`
+/// (template docker/Go) bukan variabel dan dibiarkan apa adanya.
+fn placeholders(script: &str) -> Vec<Placeholder<'_>> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(rel) = script[from..].find("{{") {
+        let start = from + rel;
+        let Some(close) = script[start + 2..].find("}}") else {
+            break;
+        };
+        let body = &script[start + 2..start + 2 + close];
+        let end = start + 2 + close + 2;
+        let (name, default) = match body.split_once(':') {
+            Some((n, d)) => (n.trim(), Some(d)),
+            None => (body.trim(), None),
+        };
+        if valid_name(name) && !body.contains('\n') {
+            out.push(Placeholder {
+                start,
+                end,
+                name,
+                default,
+            });
+            from = end;
+        } else {
+            from = start + 2;
+        }
+    }
+    out
+}
+
 impl Snippet {
     /// Teks untuk ditempel ke terminal: baris-baris dipisah CR, tanpa CR akhir.
     pub fn as_typed(&self) -> String {
-        self.script
-            .trim_end_matches(['\n', '\r'])
-            .replace("\r\n", "\n")
-            .replace('\n', "\r")
+        typed(&self.script)
+    }
+
+    /// Variabel di script, urut kemunculan pertama, tanpa duplikat. Default
+    /// diambil dari kemunculan pertama yang menyebutnya.
+    pub fn vars(&self) -> Vec<Var> {
+        let mut out: Vec<Var> = Vec::new();
+        for p in placeholders(&self.script) {
+            match out.iter_mut().find(|v| v.name == p.name) {
+                Some(v) => {
+                    if v.default.is_none() {
+                        v.default = p.default.map(str::to_string);
+                    }
+                }
+                None => out.push(Var {
+                    name: p.name.to_string(),
+                    default: p.default.map(str::to_string),
+                }),
+            }
+        }
+        out
+    }
+
+    /// Script dengan semua variabel diganti nilainya. Variabel tanpa nilai
+    /// memakai default-nya (dari kemunculan mana pun); bila tidak ada juga,
+    /// placeholder dibiarkan.
+    pub fn render(&self, values: &BTreeMap<String, String>) -> String {
+        let vars = self.vars();
+        let default = |name: &str| {
+            vars.iter()
+                .find(|v| v.name == name)
+                .and_then(|v| v.default.as_deref())
+        };
+        let mut out = String::with_capacity(self.script.len());
+        let mut last = 0;
+        for p in placeholders(&self.script) {
+            out.push_str(&self.script[last..p.start]);
+            match values
+                .get(p.name)
+                .map(String::as_str)
+                .or_else(|| default(p.name))
+            {
+                Some(v) => out.push_str(v),
+                None => out.push_str(&self.script[p.start..p.end]),
+            }
+            last = p.end;
+        }
+        out.push_str(&self.script[last..]);
+        out
     }
 
     /// Ringkasan satu baris untuk daftar.
@@ -104,5 +234,71 @@ script = "df -h /"
         assert_eq!(u.preview(), "sudo apt update …");
         assert_eq!(f.snippets["disk"].preview(), "df -h /");
         assert_eq!(f.new_id("Cek disk"), "cek-disk");
+    }
+
+    fn sn(script: &str) -> Snippet {
+        Snippet {
+            script: script.into(),
+            ..Default::default()
+        }
+    }
+
+    fn var(name: &str, default: Option<&str>) -> Var {
+        Var {
+            name: name.into(),
+            default: default.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn vars_parsed_in_order_without_duplicates() {
+        let s = sn("du -sh {{dir:/var/log}} | head -n {{ n }}\nls {{dir}} {{svc-name}}");
+        assert_eq!(
+            s.vars(),
+            [
+                var("dir", Some("/var/log")),
+                var("n", None),
+                var("svc-name", None)
+            ]
+        );
+        // Default boleh berisi spasi dan titik dua.
+        assert_eq!(sn("echo {{msg:a: b}}").vars(), [var("msg", Some("a: b"))]);
+        // Default diambil dari kemunculan pertama yang menyebutnya.
+        assert_eq!(sn("{{x}} {{x:1}}").vars(), [var("x", Some("1"))]);
+    }
+
+    #[test]
+    fn docker_templates_are_not_vars() {
+        let s = sn("docker ps --format '{{.Names}} {{json .}}' && echo {{ }} {{a b}} {{");
+        assert!(s.vars().is_empty());
+        assert_eq!(s.render(&BTreeMap::new()), s.script);
+    }
+
+    #[test]
+    fn render_replaces_all_occurrences() {
+        let s = sn("cd {{dir:/srv}} && ls {{dir}} && echo {{who}} {{.Names}}");
+        let mut v = BTreeMap::new();
+        v.insert("who".to_string(), "me".to_string());
+        assert_eq!(s.render(&v), "cd /srv && ls /srv && echo me {{.Names}}");
+        v.insert("dir".to_string(), "/tmp".to_string());
+        assert_eq!(s.render(&v), "cd /tmp && ls /tmp && echo me {{.Names}}");
+        // Tanpa nilai dan tanpa default: placeholder dibiarkan.
+        assert_eq!(sn("echo {{x}}").render(&BTreeMap::new()), "echo {{x}}");
+    }
+
+    #[test]
+    fn vars_file_roundtrip_and_corrupt() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("snippet-vars.json");
+        assert!(SnippetVarsFile::load(&p).snippets.is_empty());
+        let mut f = SnippetVarsFile::default();
+        f.snippets
+            .entry("disk".into())
+            .or_default()
+            .insert("dir".into(), "/srv".into());
+        f.save(&p).unwrap();
+        assert_eq!(SnippetVarsFile::load(&p), f);
+        std::fs::write(&p, "{").unwrap();
+        assert!(SnippetVarsFile::load(&p).snippets.is_empty());
     }
 }

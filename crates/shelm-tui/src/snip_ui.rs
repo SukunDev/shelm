@@ -1,7 +1,7 @@
 //! Snippet: palette (cari, tempel, jalankan), pemilih host, dan pane hasil
 //! eksekusi di banyak host.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -23,6 +23,8 @@ pub const PARALLEL: usize = 8;
 
 pub struct HostPicker {
     pub sid: String,
+    /// Script yang akan dijalankan (variabel sudah diisi).
+    pub script: String,
     pub selected: usize,
     /// Kunci host yang dicentang.
     pub checked: BTreeSet<String>,
@@ -37,8 +39,45 @@ pub struct SnipPanel {
     pub form: Option<Form>,
     pub confirm_delete: Option<String>,
     pub picker: Option<HostPicker>,
+    /// Form isian variabel `{{nama}}` sebelum snippet dijalankan.
+    pub vars: Option<VarPrompt>,
     /// Dibuka dari tab sesi: mode tempel/jalan di pane tersedia.
     pub in_tab: bool,
+}
+
+/// Cara snippet dijalankan setelah variabelnya diisi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunAction {
+    /// Tempel ke pane aktif tanpa Enter.
+    Paste,
+    /// Jalankan di pane aktif.
+    Run,
+    /// Jalankan di semua pane tab.
+    RunAll,
+    /// Pilih host, lalu jalankan paralel.
+    MultiHost,
+}
+
+/// Form isian variabel snippet. Terpisah dari `Form` karena labelnya
+/// (nama variabel) dinamis.
+pub struct VarPrompt {
+    pub sid: String,
+    pub action: RunAction,
+    pub names: Vec<String>,
+    pub inputs: Vec<LineInput>,
+    pub focus: usize,
+    pub error: Option<String>,
+}
+
+impl VarPrompt {
+    /// Nilai saat ini per nama variabel.
+    pub fn values(&self) -> BTreeMap<String, String> {
+        self.names
+            .iter()
+            .zip(&self.inputs)
+            .map(|(n, i)| (n.clone(), i.text().to_string()))
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,6 +230,7 @@ impl App {
             form: None,
             confirm_delete: None,
             picker: None,
+            vars: None,
             in_tab,
         }));
     }
@@ -243,6 +283,10 @@ impl App {
                 FormAction::Cancel => p.form = None,
                 FormAction::None => {}
             }
+            return;
+        }
+        if p.vars.is_some() {
+            self.var_prompt_key(k);
             return;
         }
         if p.picker.is_some() {
@@ -303,30 +347,121 @@ impl App {
             KeyCode::Char('d') | KeyCode::Delete => p.confirm_delete = sel,
             KeyCode::Char('p') if in_tab => {
                 if let Some(sid) = sel {
-                    self.run_in_panes(&sid, false, false);
+                    self.begin_run(&sid, RunAction::Paste);
                 }
             }
             KeyCode::Enter if in_tab => {
                 if let Some(sid) = sel {
-                    self.run_in_panes(&sid, true, false);
+                    self.begin_run(&sid, RunAction::Run);
                 }
             }
             KeyCode::Char('a') if in_tab => {
                 if let Some(sid) = sel {
-                    self.run_in_panes(&sid, true, true);
+                    self.begin_run(&sid, RunAction::RunAll);
                 }
             }
             KeyCode::Enter | KeyCode::Char('m') => {
                 if let Some(sid) = sel {
-                    self.open_picker(&sid);
+                    self.begin_run(&sid, RunAction::MultiHost);
                 }
             }
             _ => {}
         }
     }
 
-    /// Tempel (`execute = false`) atau jalankan snippet di pane aktif / semua pane tab.
-    fn run_in_panes(&mut self, sid: &str, execute: bool, all: bool) {
+    /// Mulai menjalankan snippet: bila punya variabel, tampilkan form isian
+    /// dulu (diisi nilai terakhir, lalu default); bila tidak, langsung jalan.
+    fn begin_run(&mut self, sid: &str, action: RunAction) {
+        let Some(sn) = self.snippets.snippets.get(sid) else {
+            return;
+        };
+        let vars = sn.vars();
+        if vars.is_empty() {
+            let script = sn.script.clone();
+            self.dispatch_run(sid, action, script);
+            return;
+        }
+        let last = self.snippet_vars.snippets.get(sid);
+        let inputs = vars
+            .iter()
+            .map(|v| {
+                let text = last
+                    .and_then(|m| m.get(&v.name))
+                    .or(v.default.as_ref())
+                    .cloned()
+                    .unwrap_or_default();
+                LineInput::new(text)
+            })
+            .collect();
+        if let Some(Modal::Snippets(p)) = &mut self.modal {
+            p.vars = Some(VarPrompt {
+                sid: sid.to_string(),
+                action,
+                names: vars.into_iter().map(|v| v.name).collect(),
+                inputs,
+                focus: 0,
+                error: None,
+            });
+        }
+    }
+
+    /// Jalankan script (variabel sudah diisi) sesuai `action`.
+    fn dispatch_run(&mut self, sid: &str, action: RunAction, script: String) {
+        match action {
+            RunAction::Paste => self.run_in_panes(sid, &script, false, false),
+            RunAction::Run => self.run_in_panes(sid, &script, true, false),
+            RunAction::RunAll => self.run_in_panes(sid, &script, true, true),
+            RunAction::MultiHost => self.open_picker(sid, script),
+        }
+    }
+
+    fn var_prompt_key(&mut self, k: KeyEvent) {
+        let Some(Modal::Snippets(p)) = &mut self.modal else {
+            return;
+        };
+        let Some(vp) = &mut p.vars else { return };
+        let n = vp.inputs.len();
+        match k.code {
+            KeyCode::Esc => p.vars = None,
+            KeyCode::Tab | KeyCode::Down => vp.focus = (vp.focus + 1) % n,
+            KeyCode::BackTab | KeyCode::Up => vp.focus = (vp.focus + n - 1) % n,
+            KeyCode::Enter => self.submit_vars(),
+            _ => {
+                vp.error = None;
+                vp.inputs[vp.focus].handle_key(&k);
+            }
+        }
+    }
+
+    /// Validasi isian, ingat nilainya, lalu jalankan snippet.
+    fn submit_vars(&mut self) {
+        let Some(Modal::Snippets(p)) = &mut self.modal else {
+            return;
+        };
+        let Some(vp) = &mut p.vars else { return };
+        // Nilai kosong ditolak: perintah seperti `rm -rf /{{dir}}` jangan
+        // sampai jalan dengan bagian yang hilang.
+        if let Some(i) = vp.inputs.iter().position(|i| i.text().trim().is_empty()) {
+            vp.error = Some(format!("{} is empty", vp.names[i]));
+            vp.focus = i;
+            return;
+        }
+        let values = vp.values();
+        let (sid, action) = (vp.sid.clone(), vp.action);
+        p.vars = None;
+        let Some(sn) = self.snippets.snippets.get(&sid) else {
+            return;
+        };
+        let script = sn.render(&values);
+        self.snippet_vars.snippets.insert(sid.clone(), values);
+        if let Err(e) = self.snippet_vars.save(&self.paths.snippet_vars_file()) {
+            tracing::warn!(error = %e, "gagal menyimpan nilai variabel snippet");
+        }
+        self.dispatch_run(&sid, action, script);
+    }
+
+    /// Tempel (`execute = false`) atau jalankan script di pane aktif / semua pane tab.
+    fn run_in_panes(&mut self, sid: &str, script: &str, execute: bool, all: bool) {
         let Some(sn) = self.snippets.snippets.get(sid).cloned() else {
             return;
         };
@@ -343,9 +478,9 @@ impl App {
         for s in targets {
             s.backend.scroll(0);
             let bytes = if execute {
-                format!("{}\r", sn.as_typed()).into_bytes()
+                format!("{}\r", shelm_core::snippets::typed(script)).into_bytes()
             } else {
-                input::encode_paste(sn.script.trim_end_matches('\n'), &s.backend.input_mode())
+                input::encode_paste(script.trim_end_matches('\n'), &s.backend.input_mode())
             };
             s.send_input(bytes);
         }
@@ -358,7 +493,7 @@ impl App {
         self.flash(format!("Snippet \"{}\" {what}", sn.name), false);
     }
 
-    fn open_picker(&mut self, sid: &str) {
+    fn open_picker(&mut self, sid: &str, script: String) {
         let Some(sn) = self.snippets.snippets.get(sid) else {
             return;
         };
@@ -377,6 +512,7 @@ impl App {
         if let Some(Modal::Snippets(p)) = &mut self.modal {
             p.picker = Some(HostPicker {
                 sid: sid.to_string(),
+                script,
                 selected: 0,
                 checked,
                 confirm_prod: None,
@@ -466,7 +602,7 @@ impl App {
             .collect();
         let run = SnippetRun {
             name: sn.name.clone(),
-            script: sn.script.clone(),
+            script: pk.script,
             hosts,
             selected: 0,
             scroll: 0,

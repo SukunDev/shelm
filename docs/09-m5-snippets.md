@@ -71,6 +71,6 @@ hosts = ["web-prod", "db-prod"]   # target default untuk "banyak host"
 - Regresi: host manager 42/42, M2 18/18, M3 15/15, M4 16/16.
 
 ## Belum dikerjakan (ditunda)
-- Variabel `{{var}}` yang ditanyakan saat dijalankan.
+- ~~Variabel `{{var}}` yang ditanyakan saat dijalankan~~: selesai di M16, lihat [`23-m16-variabel-snippet.md`](23-m16-variabel-snippet.md).
 - Menyimpan hasil eksekusi multi-host ke file.
 - Paket/folder snippet (untuk sekarang, gunakan tag).

@@ -112,7 +112,7 @@ const SNIPPET_LABELS: &[&str] = &["Name", "Tags", "Script", "Target hosts"];
 const SNIPPET_HINTS: &[&str] = &[
     "e.g. Check disk",
     "comma-separated",
-    "command; use \\n for new lines",
+    "command; \\n = new line, {{name}} = asked on run",
     "host names, comma-separated",
 ];
 const KEYNAME_LABELS: &[&str] = &["Name"];

@@ -144,6 +144,8 @@ Jenis **L** (lokal ke server), **R** (server ke lokal), dan **D** (SOCKS5). `Ent
 ## Snippet
 `Enter` jalankan di pane · `p` tempel · `a` semua pane · `m` banyak host (paralel, host PROD meminta konfirmasi) · `R` di tab hasil untuk menjalankan ulang yang gagal.
 
+**Variabel:** tulis `{{nama}}` atau `{{nama:default}}` di script, misalnya `du -sh {{dir:/var/log}}`. Saat dijalankan, shelm meminta nilainya lebih dulu, dengan pratinjau perintah hasilnya. Nilai terakhir diingat per snippet, dan field kosong ditolak. Template seperti `{{.Names}}` (docker) bukan variabel dan dibiarkan apa adanya.
+
 ## Contoh `hosts.toml`
 ```toml
 [defaults]

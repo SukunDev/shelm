@@ -64,6 +64,11 @@ impl Paths {
         self.state_dir.join("recent.json")
     }
 
+    /// Nilai variabel snippet terakhir (isian awal form variabel).
+    pub fn snippet_vars_file(&self) -> PathBuf {
+        self.state_dir.join("snippet-vars.json")
+    }
+
     /// Snapshot sesi terakhir untuk dipulihkan saat shelm dibuka.
     pub fn session_file(&self) -> PathBuf {
         self.state_dir.join("session.json")
