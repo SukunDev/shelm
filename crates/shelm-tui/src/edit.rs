@@ -98,7 +98,7 @@ pub(crate) async fn fetch(
     }
     let original = fs.read_all(&path, EDIT_LIMIT).await.map_err(err)?;
     if files::is_binary(&original) {
-        return Err("Binary files can't be edited".into());
+        return Err("Binary files can't be edited · press v to view".into());
     }
     let (remote, dir, local) = if fs.is_remote() {
         let dir = tempfile::Builder::new()

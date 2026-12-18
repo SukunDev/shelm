@@ -32,7 +32,7 @@ SFTP adalah jenis pane biasa, jadi bisa digabung dengan fitur M2: split, zoom, p
 ```
 - Panel kiri lokal, panel kanan remote. Panel aktif bergaris aksen. Saat dibuka, panel remote yang aktif.
 - Direktori diurutkan lebih dulu (biru, akhiran `/`), symlink berakhiran `@`, item yang ditandai diberi `*` kuning.
-- Kolom ukuran dan waktu ubah. Waktu ditampilkan dalam **UTC**.
+- Kolom ukuran dan waktu ubah. Waktu ditampilkan dalam **UTC** (sejak M18: zona waktu lokal).
 
 ## Tombol
 | Tombol | Aksi |
@@ -87,7 +87,7 @@ SFTP adalah jenis pane biasa, jadi bisa digabung dengan fitur M2: split, zoom, p
 
 ## Belum dikerjakan (ditunda)
 - ~~Transfer paralel per file~~ dan ~~resume transfer yang terputus~~: selesai di M9, lihat [`17-m9-sftp-lanjutan.md`](17-m9-sftp-lanjutan.md).
-- ~~Edit file di `$EDITOR`~~: selesai di M10, lihat [`18-m10-sftp-edit.md`](18-m10-sftp-edit.md). Preview tanpa edit belum.
+- ~~Edit file di `$EDITOR`~~: selesai di M10, lihat [`18-m10-sftp-edit.md`](18-m10-sftp-edit.md). ~~Preview tanpa edit~~: selesai di M18, lihat [`25-m18-sftp-viewer.md`](25-m18-sftp-viewer.md).
 - ~~Ubah permission (chmod)~~: selesai di M9. Ubah owner belum.
-- Waktu dalam zona waktu lokal (sekarang UTC).
+- ~~Waktu dalam zona waktu lokal~~: selesai di M18.
 - Drag & drop dan seleksi dengan mouse.

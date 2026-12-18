@@ -74,6 +74,21 @@ impl App {
                     SftpEvent::EditReady(edit::fetch(pane, side, fs, path).await)
                 }
                 Job::PushEdit { job, force } => SftpEvent::EditPushed(edit::push(job, force).await),
+                Job::FetchView { fs, path, name } => {
+                    let result = match fs.read_all(&path, crate::viewer::VIEW_LIMIT).await {
+                        Ok(data) => {
+                            let binary = files::is_binary(&data);
+                            // Teks besar dipecah per baris di luar thread UI.
+                            tokio::task::spawn_blocking(move || {
+                                Box::new(crate::viewer::Viewer::new(name, data, binary))
+                            })
+                            .await
+                            .map_err(|e| format!("Failed to open file: {e}"))
+                        }
+                        Err(e) => Err(format!("Failed to open file: {e:#}")),
+                    };
+                    SftpEvent::ViewReady(result)
+                }
                 Job::List { side, fs, path } => {
                     let result = fs.list(&path).await.map_err(|e| format!("{e:#}"));
                     SftpEvent::Listed { side, path, result }
@@ -163,6 +178,8 @@ impl App {
         };
         let mut jobs = Vec::new();
         let mut flash: Option<(String, bool)> = None;
+        // Viewer terbuka: flash "Opening …" tidak relevan lagi.
+        let mut opened = false;
         {
             let Some(v) = self.sftp_view_mut(id) else {
                 return;
@@ -260,8 +277,18 @@ impl App {
                         v.transfers.retain(|t| !drop.contains(&t.id));
                     }
                 }
+                SftpEvent::ViewReady(r) => match r {
+                    Ok(vw) => {
+                        v.viewer = Some(vw);
+                        opened = true;
+                    }
+                    Err(e) => flash = Some((e, true)),
+                },
                 SftpEvent::EditReady(_) | SftpEvent::EditPushed(_) => {}
             }
+        }
+        if opened {
+            self.flash = None;
         }
         if let Some((m, e)) = flash {
             self.flash(m, e);
@@ -298,6 +325,12 @@ pub(crate) enum Job {
         side: usize,
         fs: Fs,
         path: String,
+    },
+    /// Baca file untuk viewer.
+    FetchView {
+        fs: Fs,
+        path: String,
+        name: String,
     },
     PushEdit {
         job: Box<EditJob>,

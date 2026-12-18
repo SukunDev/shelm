@@ -26,6 +26,7 @@ mod textinput;
 mod ui;
 mod vault_pw;
 mod vault_ui;
+mod viewer;
 mod wizard;
 
 pub use app::{App, pane_area};

@@ -2,7 +2,7 @@
 
 mod dialogs;
 mod forwards;
-mod hosts;
+pub(crate) mod hosts;
 mod import;
 mod manager;
 mod pane;

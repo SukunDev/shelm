@@ -148,6 +148,8 @@ pub struct SftpView {
     pub input: Option<SftpInput>,
     pub show_hidden: bool,
     remote_home: String,
+    /// Viewer read-only yang sedang terbuka (menutupi kedua panel).
+    pub viewer: Option<Box<crate::viewer::Viewer>>,
 }
 
 pub struct SftpReady {
@@ -173,6 +175,8 @@ pub enum SftpEvent {
     },
     EditReady(Result<Box<EditJob>, String>),
     EditPushed(PushOutcome),
+    /// File untuk viewer sudah dibaca.
+    ViewReady(Result<Box<crate::viewer::Viewer>, String>),
 }
 
 impl SftpView {
@@ -191,6 +195,7 @@ impl SftpView {
             input: None,
             show_hidden: false,
             remote_home: ready.remote_home,
+            viewer: None,
         }
     }
 
@@ -243,10 +248,27 @@ pub fn utc_parts(secs: u64) -> (i64, i64, i64, u64, u64, u64) {
     (y, m, d, rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
-/// "YYYY-MM-DD HH:MM" (UTC) dari detik epoch.
+/// Zona waktu sistem (`TZ`, `/etc/localtime`), dibaca sekali. Bila gagal
+/// dibaca, UTC.
+fn local_tz() -> &'static jiff::tz::TimeZone {
+    static TZ: std::sync::OnceLock<jiff::tz::TimeZone> = std::sync::OnceLock::new();
+    TZ.get_or_init(|| jiff::tz::TimeZone::try_system().unwrap_or(jiff::tz::TimeZone::UTC))
+}
+
+/// "YYYY-MM-DD HH:MM" di zona waktu lokal dari detik epoch.
 pub fn format_time(secs: u64) -> String {
-    let (y, m, d, hh, mm, _) = utc_parts(secs);
-    format!("{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}")
+    format_time_in(secs, local_tz())
+}
+
+/// "YYYY-MM-DD HH:MM" di zona waktu `tz`.
+pub fn format_time_in(secs: u64, tz: &jiff::tz::TimeZone) -> String {
+    let Ok(ts) = jiff::Timestamp::from_second(secs.min(i64::MAX as u64) as i64) else {
+        let (y, m, d, hh, mm, _) = utc_parts(secs);
+        return format!("{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}");
+    };
+    ts.to_zoned_datetime(tz.clone())
+        .strftime("%Y-%m-%d %H:%M")
+        .to_string()
 }
 
 #[cfg(test)]
@@ -258,9 +280,17 @@ mod tests {
         assert_eq!(human_size(512), "512 B");
         assert_eq!(human_size(1536), "1.5 KB");
         assert_eq!(human_size(5 * 1024 * 1024), "5.0 MB");
-        assert_eq!(format_time(0), "1970-01-01 00:00");
-        assert_eq!(format_time(1_766_000_000), "2025-12-17 19:33");
-        assert_eq!(format_time(951_782_400), "2000-02-29 00:00");
+        let utc = jiff::tz::TimeZone::UTC;
+        assert_eq!(format_time_in(0, &utc), "1970-01-01 00:00");
+        assert_eq!(format_time_in(1_766_000_000, &utc), "2025-12-17 19:33");
+        assert_eq!(format_time_in(951_782_400, &utc), "2000-02-29 00:00");
+        // WIB (+07:00): melewati tengah malam ke hari berikutnya.
+        let wib = jiff::tz::TimeZone::fixed(jiff::tz::offset(7));
+        assert_eq!(format_time_in(1_766_000_000, &wib), "2025-12-18 02:33");
+        // Nilai di luar jangkauan tidak panik (jatuh ke UTC).
+        assert!(!format_time_in(u64::MAX, &wib).is_empty());
+        // utc_parts tetap dipakai session log.
+        assert_eq!(utc_parts(1_766_000_000), (2025, 12, 17, 19, 33, 20));
     }
 
     #[test]

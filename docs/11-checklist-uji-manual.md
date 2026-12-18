@@ -77,6 +77,7 @@
 - [ ] `e` pada file konfigurasi remote, edit di editor favorit, lalu simpan: isi di server berubah (M10)
 - [ ] Edit sambil file diubah dari pane terminal: dialog konflik muncul (M10)
 - [ ] `^a s` di samping terminal
+- [ ] `v` pada log besar di server: scroll, `/` cari, `n` berikutnya; `v` pada file biner menampilkan hex; waktu di kolom sesuai jam lokal (M18)
 
 ## Port forwarding (M4)
 - [ ] L: akses database atau panel admin di server lewat `localhost`

@@ -25,11 +25,15 @@ impl App {
             Constraint::Length(1),
         ])
         .areas(r);
-        let [left, right] =
-            Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
-                .areas(panels);
-        for (side, area) in [(LOCAL, left), (REMOTE, right)] {
-            self.draw_sftp_panel(f, v, side, area, focused && v.active == side);
+        if let Some(vw) = &v.viewer {
+            draw_viewer(f, vw, panels, bottom, focused);
+        } else {
+            let [left, right] =
+                Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
+                    .areas(panels);
+            for (side, area) in [(LOCAL, left), (REMOTE, right)] {
+                self.draw_sftp_panel(f, v, side, area, focused && v.active == side);
+            }
         }
 
         // Transfer: progress, kecepatan, file saat ini.
@@ -87,6 +91,9 @@ impl App {
             f.render_widget(Paragraph::new(Line::from(spans)), row);
         }
 
+        if v.viewer.is_some() {
+            return;
+        }
         // Baris bawah: input aktif atau petunjuk.
         let mut cursor = None;
         let line = match &v.input {
@@ -155,8 +162,9 @@ impl App {
                 ("Enter/⌫", "open/up"),
                 ("Space", "mark"),
                 ("c", "copy ⇄"),
-                ("r", "rename"),
+                ("v", "view"),
                 ("e", "edit"),
+                ("r", "rename"),
                 ("m", "mkdir"),
                 ("D", "delete"),
                 ("p", "chmod"),
@@ -306,5 +314,94 @@ impl App {
         let mut state = ListState::default()
             .with_selected((!rows.is_empty()).then_some(p.selected.min(rows.len() - 1)));
         f.render_stateful_widget(list, list_area, &mut state);
+    }
+}
+
+/// Viewer read-only di area panel; baris bawah berisi pencarian atau status.
+fn draw_viewer(f: &mut Frame, vw: &crate::viewer::Viewer, area: Rect, bottom: Rect, focused: bool) {
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(ACCENT))
+        .title(Span::styled(format!(" {} ", vw.name), Style::new().bold()))
+        .title(
+            Line::from(Span::styled(
+                format!(
+                    " {}{} · read-only ",
+                    human_size(vw.size),
+                    if vw.is_hex() { " · hex" } else { "" }
+                ),
+                DIM,
+            ))
+            .right_aligned(),
+        );
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+
+    let total = vw.line_count();
+    // Nomor baris hanya untuk teks; hex dump sudah punya offset.
+    let gutter = if vw.is_hex() {
+        0
+    } else {
+        total.to_string().len() + 1
+    };
+    let height = inner.height as usize;
+    let shown = vw.visible(height);
+    let lines: Vec<Line> = shown
+        .iter()
+        .map(|(i, text)| {
+            let hit = vw.hit == Some(*i);
+            let body = if hit {
+                Span::styled(
+                    text.clone(),
+                    Style::new().fg(Color::Black).bg(Color::Yellow),
+                )
+            } else {
+                Span::raw(text.clone())
+            };
+            if gutter == 0 {
+                Line::from(body)
+            } else {
+                Line::from(vec![
+                    Span::styled(format!("{:>w$} ", i + 1, w = gutter - 1), DIM),
+                    body,
+                ])
+            }
+        })
+        .collect();
+    f.render_widget(Paragraph::new(lines), inner);
+
+    let mut cursor = None;
+    let line = if let Some(input) = &vw.search {
+        let label = " Search: ";
+        let (text, cur) = input.view(bottom.width.saturating_sub(label.len() as u16 + 2) as usize);
+        cursor = Some((bottom.x + label.len() as u16 + cur as u16, bottom.y));
+        Line::from(vec![
+            Span::styled(label, Style::new().fg(Color::Yellow).bold()),
+            Span::raw(text),
+        ])
+    } else {
+        let first = (vw.top + 1).min(total);
+        let last = (vw.top + shown.len()).max(first);
+        let mut spans = vec![Span::styled(
+            format!(" {first}–{last} of {total} "),
+            Style::new().fg(ACCENT),
+        )];
+        if let Some(note) = &vw.note {
+            spans.push(Span::styled(
+                format!("{note} "),
+                Style::new().fg(Color::Yellow),
+            ));
+        }
+        spans.extend(hints(&[
+            ("hjkl", "scroll"),
+            ("/", "search"),
+            ("n/N", "next/prev"),
+            ("q", "close"),
+        ]));
+        Line::from(spans)
+    };
+    f.render_widget(Paragraph::new(super::fit_hints(line, bottom.width)), bottom);
+    if let (Some(pos), true) = (cursor, focused) {
+        f.set_cursor_position(pos);
     }
 }

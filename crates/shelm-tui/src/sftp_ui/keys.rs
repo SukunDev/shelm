@@ -19,7 +19,11 @@ impl App {
             let Some(v) = self.sftp_view_mut(id) else {
                 return;
             };
-            if v.input.is_some() {
+            if let Some(vw) = &mut v.viewer {
+                if vw.key(&k) == crate::viewer::ViewKey::Close {
+                    v.viewer = None;
+                }
+            } else if v.input.is_some() {
                 sftp_input_key(v, k, &mut jobs, &mut flash);
             } else {
                 sftp_browse_key(v, k, &mut jobs, &mut flash);
@@ -37,6 +41,14 @@ impl App {
         let Some(v) = self.sftp_view_mut(id) else {
             return;
         };
+        if let Some(vw) = &mut v.viewer {
+            if let Some(i) = &mut vw.search {
+                for c in text.lines().next().unwrap_or("").chars() {
+                    i.handle_key(&KeyEvent::from(KeyCode::Char(c)));
+                }
+            }
+            return;
+        }
         let input = match &mut v.input {
             Some(SftpInput::Mkdir(i))
             | Some(SftpInput::Filter(i))
@@ -167,6 +179,24 @@ pub(super) fn sftp_browse_key(
                     side,
                     fs: p.fs.clone(),
                     path: files::join(&p.cwd, &e.name),
+                });
+            }
+        }
+        KeyCode::Char('v') | KeyCode::F(3) => {
+            if let Some(Row::Entry(i)) = rows.get(p.selected) {
+                let e = &p.entries[*i];
+                if e.is_dir {
+                    return;
+                }
+                if e.size > crate::viewer::VIEW_LIMIT {
+                    *flash = Some(("File too large to view (max 10 MB)".into(), true));
+                    return;
+                }
+                *flash = Some((format!("Opening {}…", e.name), false));
+                jobs.push(Job::FetchView {
+                    fs: p.fs.clone(),
+                    path: files::join(&p.cwd, &e.name),
+                    name: e.name.clone(),
                 });
             }
         }

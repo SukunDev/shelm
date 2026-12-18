@@ -51,4 +51,4 @@
 
 ## Batasan
 - Ctrl+Z di dalam editor ikut menghentikan editor, dan shelm menunggu sampai editor dilanjutkan (`fg`).
-- Tidak ada pratinjau (viewer) tanpa edit.
+- ~~Tidak ada pratinjau (viewer) tanpa edit~~: viewer read-only ada sejak M18 (`v`).
