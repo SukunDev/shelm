@@ -46,10 +46,30 @@ impl App {
         };
         let label = format!("{}@{}", p.target.user, p.target.host);
         let mut view = SftpView::new(ready, label);
-        // Sambung ulang: kembali ke direktori sebelumnya.
-        if let Some(Resume::Sftp(paths)) = p.state.lost().map(|l| &l.resume) {
-            for (panel, path) in view.panels.iter_mut().zip(paths) {
-                panel.cwd = path.clone();
+        // Sambung ulang: kembali ke direktori sebelumnya. Workspace: folder
+        // yang tersimpan (pane ini mungkin memakai koneksi yang sudah hidup,
+        // jadi tidak lewat `Resume`).
+        let start = match p.state.lost().map(|l| &l.resume) {
+            Some(Resume::Sftp(paths)) => Some(paths.clone()),
+            _ => p.sftp_start.take(),
+        };
+        if let Some([local, remote]) = start {
+            let home = |path: String, home: &str| match path.strip_prefix('~') {
+                Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("{home}{rest}"),
+                _ => path,
+            };
+            let local_home = view.panels[LOCAL].cwd.clone();
+            let remote_home = view.remote_home.clone();
+            for (side, path) in [(LOCAL, local), (REMOTE, remote)] {
+                if path.is_empty() {
+                    continue;
+                }
+                let base = if side == LOCAL {
+                    &local_home
+                } else {
+                    &remote_home
+                };
+                view.panels[side].cwd = home(path, base);
             }
         }
         let jobs = (0..2)

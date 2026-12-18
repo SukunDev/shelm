@@ -59,12 +59,18 @@ pub struct WsPane {
     /// Folder awal shell.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
+    /// Folder awal panel lokal dan remote (pane SFTP).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
 }
 
 const HEADER: &str = "# shelm workspaces: saved tabs and splits, opened with w (or ^a W).\n\
 # layout: 0 = pane 0 only, v(0, 1) = left | right, h(0, 1) = top / bottom,\n\
 # v(0, 1)@60 = first part takes 60%. Numbers point to the tab's panes, from 0.\n\
-# host = id from hosts.toml · sftp = true for an SFTP pane · cwd = start folder\n\n";
+# host = id from hosts.toml · cwd = start folder of the shell\n\
+# sftp = true for an SFTP pane · local / remote = start folder of each panel\n\n";
 
 impl WorkspacesFile {
     pub fn load(path: &Path) -> Result<Self> {
@@ -299,6 +305,8 @@ mod tests {
                             WsPane {
                                 host: "web".into(),
                                 sftp: true,
+                                local: Some("~/Downloads".into()),
+                                remote: Some("/var/www".into()),
                                 ..Default::default()
                             },
                         ],
@@ -320,12 +328,17 @@ mod tests {
         assert!(text.contains("[workspaces.web-stack]"), "{text}");
         assert!(text.contains("layout = \"v(0, 1)@60\""), "{text}");
         assert!(!text.contains("sftp = false"), "{text}");
+        assert!(text.contains("remote = \"/var/www\""), "{text}");
+        // Pane terminal tidak menulis local/remote.
+        assert_eq!(text.matches("local = ").count(), 1, "{text}");
         let back = WorkspacesFile::load(&p).unwrap();
         assert_eq!(back, f);
         assert_eq!(back.workspaces["web-stack"].pane_count(), 3);
-        // Tab tanpa layout memakai "0".
+        // Tab tanpa layout memakai "0"; file lama tanpa local/remote terbaca.
         let t: WorkspacesFile =
-            toml::from_str("[[workspaces.x.tabs]]\npanes = [{ host = \"a\" }]\n").unwrap();
+            toml::from_str("[[workspaces.x.tabs]]\npanes = [{ host = \"a\", sftp = true }]\n")
+                .unwrap();
         assert_eq!(t.workspaces["x"].tabs[0].layout, "0");
+        assert_eq!(t.workspaces["x"].tabs[0].panes[0].remote, None);
     }
 }

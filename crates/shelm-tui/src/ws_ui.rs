@@ -113,12 +113,35 @@ impl App {
                 layout: layout.to_string(),
                 panes: keep
                     .iter()
-                    .map(|p| WsPane {
-                        host: p.source.id().to_string(),
-                        sftp: p.kind == PaneKind::Sftp,
-                        cwd: (p.kind == PaneKind::Terminal)
-                            .then(|| p.cwd.clone())
-                            .flatten(),
+                    .map(|p| {
+                        // Folder panel SFTP: dari pane hidup, atau dari pane
+                        // yang sedang menyambung ulang.
+                        let dirs = match &p.state {
+                            PaneState::Sftp(v) => {
+                                Some([v.panels[0].cwd.clone(), v.panels[1].cwd.clone()])
+                            }
+                            PaneState::Lost(l) => match &l.resume {
+                                Resume::Sftp(paths) => Some(paths.clone()),
+                                _ => None,
+                            },
+                            _ => p.sftp_start.clone(),
+                        }
+                        .filter(|_| p.kind == PaneKind::Sftp);
+                        let [local, remote] = dirs.map_or([None, None], |[l, r]| {
+                            [
+                                Some(l).filter(|s| !s.is_empty()),
+                                Some(r).filter(|s| !s.is_empty()),
+                            ]
+                        });
+                        WsPane {
+                            host: p.source.id().to_string(),
+                            sftp: p.kind == PaneKind::Sftp,
+                            cwd: (p.kind == PaneKind::Terminal)
+                                .then(|| p.cwd.clone())
+                                .flatten(),
+                            local,
+                            remote,
+                        }
                     })
                     .collect(),
             });
@@ -311,6 +334,13 @@ impl App {
                 let mut pane = Pane::new(pid, &entry, kind);
                 if let Some(cwd) = &wp.cwd {
                     pane.set_cwd(cwd.clone(), CwdSource::Restored);
+                }
+                if wp.sftp && (wp.local.is_some() || wp.remote.is_some()) {
+                    // Kosong = folder bawaan panel (home).
+                    pane.sftp_start = Some([
+                        wp.local.clone().unwrap_or_default(),
+                        wp.remote.clone().unwrap_or_default(),
+                    ]);
                 }
                 match self.shared_conn(&entry.source) {
                     Some(conn) => on_conn.push((pid, conn, entry.target.clone())),

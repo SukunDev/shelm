@@ -110,6 +110,8 @@ pub struct Pane {
     pub log: LogSlot,
     /// User mematikan log di pane ini (`^a g`): jangan nyalakan otomatis lagi.
     pub log_off: bool,
+    /// Folder awal panel SFTP [lokal, remote] dari workspace (M23).
+    pub sftp_start: Option<[String; 2]>,
 }
 
 /// Token acak 16 hex untuk `LC_SHELM_PANE`.
@@ -142,6 +144,7 @@ impl Pane {
             cwd_src: CwdSource::None,
             log: LogSlot::default(),
             log_off: false,
+            sftp_start: None,
         }
     }
 
@@ -345,6 +348,7 @@ impl App {
             cwd_src: CwdSource::None,
             log: LogSlot::default(),
             log_off: false,
+            sftp_start: None,
         };
         self.tabs.push(Tab::new(pane));
         self.view = View::Tab(self.tabs.len() - 1);
@@ -408,6 +412,7 @@ impl App {
             // Split punya log sendiri; menyala otomatis bila host `log = true`.
             log: LogSlot::default(),
             log_off: false,
+            sftp_start: None,
         };
         let conn = src.state.conn().cloned();
         tab.layout.split(tab.focus, dir, id);

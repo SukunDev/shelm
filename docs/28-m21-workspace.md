@@ -50,7 +50,7 @@
   sftp = true
 
   [[workspaces.web-stack.tabs]]
-  panes = [{ host = "db" }]
+  panes = [{ host = "db" }, { host = "db", sftp = true, local = "~/Downloads", remote = "/var/log" }]
   ```
 
 ## Implementasi
@@ -82,5 +82,5 @@
 
 ## Batasan
 - Folder kerja ikut tersimpan hanya bila sudah terlacak (OSC 7, probe `/proc` tiap 10 detik, atau judul jendela; lihat M11). `cd` sesaat sebelum menyimpan bisa terlewat.
-- Path panel SFTP tidak disimpan. Pane SFTP dibuka di home.
+- ~~Path panel SFTP tidak disimpan~~: sejak M23 disimpan sebagai `local` / `remote`, lihat [`30-m23-polish.md`](30-m23-polish.md).
 - Header komentar baru hanya ditulis untuk file baru. File yang sudah ada mempertahankan teksnya.
