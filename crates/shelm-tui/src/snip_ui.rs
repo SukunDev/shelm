@@ -18,9 +18,6 @@ use crate::session::AppEvent;
 use crate::tabs::PaneState;
 use crate::textinput::LineInput;
 
-/// Maksimum host yang dieksekusi bersamaan.
-pub const PARALLEL: usize = 8;
-
 pub struct HostPicker {
     pub sid: String,
     /// Script yang akan dijalankan (variabel sudah diisi).
@@ -697,7 +694,9 @@ impl App {
                 h.started = None;
             }
         }
-        let sem = Arc::new(tokio::sync::Semaphore::new(PARALLEL));
+        let sem = Arc::new(tokio::sync::Semaphore::new(
+            self.settings.snippet_parallel(),
+        ));
         for ((idx, target, out, script), conn) in jobs.into_iter().zip(shared) {
             let ctx = self.next_id;
             self.next_id += 1;

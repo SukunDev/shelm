@@ -22,7 +22,7 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `~/.config/shelm/identities.toml` | identitas (user + key) |
 | `~/.config/shelm/forwards.toml` | rule port forwarding |
 | `~/.config/shelm/snippets.toml` | snippet |
-| `~/.config/shelm/settings.toml` | setelan umum (`update_check`) |
+| `~/.config/shelm/settings.toml` | setelan umum (`update_check`, `snippet_parallel`) |
 | `~/.local/state/shelm/update.json` | hasil cek update terakhir |
 | `~/.config/shelm/workspaces.toml` | workspace: susunan tab dan split bernama |
 | `~/.config/shelm/keys.toml` | keychain: nama, fingerprint, public key (tanpa private key) |
@@ -50,7 +50,7 @@ Host tampil sebagai **kartu** per grup. Tiap kartu berisi status (`●` tersambu
 | Tombol | Aksi |
 |---|---|
 | `Enter` / klik 2× | connect di tab baru |
-| `v` | connect sebagai split di tab terakhir |
+| `v` / `Shift+Enter` | connect sebagai split di tab terakhir (`Alt+Enter` untuk terminal yang tidak membedakan `Shift+Enter`) |
 | `h j k l` / panah | pindah kartu |
 | `g` `G` / PgUp PgDn | kartu pertama / terakhir / satu layar |
 | `[` `]` | filter: Semua, tiap grup, tiap `#tag` (atau klik chip) |
@@ -172,7 +172,7 @@ Jenis **L** (lokal ke server), **R** (server ke lokal), dan **D** (SOCKS5). `Ent
 - **Koneksi putus:** forward disambung ulang otomatis di background (`↻ ulang Ns`), dengan satu login per host. Bila butuh input (password tidak tersimpan, passphrase, atau vault terkunci), rule berhenti dengan status "perlu login manual". Tekan `Enter` untuk start lagi. `Enter` pada rule yang sedang menunggu akan menghentikannya.
 
 ## Snippet
-`Enter` jalankan di pane · `p` tempel · `a` semua pane · `m` banyak host (paralel, host PROD meminta konfirmasi) · `R` di tab hasil untuk menjalankan ulang yang gagal · `s` di tab hasil untuk menyimpan output semua host ke `~/.local/state/shelm/snippet-runs/`.
+`Enter` jalankan di pane · `p` tempel · `a` semua pane · `m` banyak host (paralel, maksimal `snippet_parallel` host bersamaan, default 8; host PROD meminta konfirmasi) · `R` di tab hasil untuk menjalankan ulang yang gagal · `s` di tab hasil untuk menyimpan output semua host ke `~/.local/state/shelm/snippet-runs/`.
 
 **Variabel:** tulis `{{nama}}` atau `{{nama:default}}` di script, misalnya `du -sh {{dir:/var/log}}`. Saat dijalankan, shelm meminta nilainya lebih dulu, dengan pratinjau perintah hasilnya. Nilai terakhir diingat per snippet, dan field kosong ditolak. Template seperti `{{.Names}}` (docker) bukan variabel dan dibiarkan apa adanya.
 

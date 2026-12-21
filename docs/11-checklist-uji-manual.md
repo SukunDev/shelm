@@ -57,6 +57,7 @@
 - [ ] Saat kotak hitungan mundur tampil: `Enter` mencoba sekarang, `Esc` membatalkan, lalu `r` untuk sambung ulang manual
 - [ ] Split dua pane + SFTP ke host yang sama, lalu koneksi putus: hanya sekali login ulang, dan panel SFTP kembali ke direktori yang sama
 - [ ] `exit` di shell tidak memunculkan kotak sambung ulang
+- [ ] Di daftar host, `Shift+Enter` (kitty, WezTerm, foot, Ghostty) dan `Alt+Enter` (GNOME Terminal, di dalam tmux) membuka host sebagai split di tab terakhir (M24)
 
 ## Session log (M17)
 - [ ] `^a g` di pane: muncul ` REC `, lalu `ls --color`, `apt`/`curl` dengan progress, dan buka-tutup vim. File di `~/.local/state/shelm/logs/<host>/` bersih dari kode warna dan berisi `── full-screen app ──`
@@ -106,6 +107,7 @@
 - [ ] Host bertag prod meminta konfirmasi
 - [ ] Jalankan snippet di beberapa VPS, lalu `s` di tab hasil: file di `~/.local/state/shelm/snippet-runs/` berisi output semua host dan exit code-nya (M19)
 - [ ] Snippet dengan `{{dir:/var/log}}`: form isian muncul, nilai diingat saat dijalankan lagi, dan `docker ps --format '{{.Names}}'` jalan tanpa form (M16)
+- [ ] `snippet_parallel = 2` di `~/.config/shelm/settings.toml`, lalu snippet `sleep 5; hostname` ke 4 host: host selesai dua-dua (M24)
 
 ---
 

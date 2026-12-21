@@ -42,7 +42,7 @@ hosts = ["web-prod", "db-prod"]   # target default untuk "banyak host"
   - `Space` mencentang, `a` mencentang semua atau tidak ada.
   - Host **produksi** (tag atau grup mengandung "prod") diberi label **PROD**. Bila ikut dicentang, shelm meminta **konfirmasi ekstra** dengan latar merah.
 - **Eksekusi:**
-  - Memakai exec channel (non-interaktif), maksimal **8 host bersamaan**.
+  - Memakai exec channel (non-interaktif), maksimal **8 host bersamaan** (sejak M24 bisa diatur lewat `snippet_parallel`).
   - Memakai koneksi yang sudah terbuka ke host yang sama bila ada. Bila tidak, koneksi baru dibuka, mendukung jump host, prompt login, dan vault.
 - **Tab hasil:**
   - Kiri: daftar host dengan status (antre, konek, jalan, `✔ exit 0`, `✖ exit N`, gagal) dan durasi.

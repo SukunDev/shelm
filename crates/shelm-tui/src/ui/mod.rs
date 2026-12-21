@@ -282,7 +282,8 @@ impl App {
             Modal::Help => {
                 let rows: &[(&str, &str)] = &[
                     ("Host list", ""),
-                    ("Enter / v", "connect in new tab / split"),
+                    ("Enter", "connect in new tab"),
+                    ("v / Shift+Enter", "connect in split (or Alt+Enter)"),
                     ("s", "SFTP in new tab"),
                     ("f", "port forwarding"),
                     ("x", "snippets"),

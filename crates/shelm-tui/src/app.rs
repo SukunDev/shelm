@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use crossterm::event::{
-    Event, EventStream, KeyCode, KeyEvent, KeyEventKind, MouseButton, MouseEventKind,
+    Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
 };
 use futures::StreamExt;
 use ratatui::DefaultTerminal;
@@ -189,6 +189,14 @@ pub struct App {
 /// Area pane terminal: baris 0 = tab bar, baris terakhir = status.
 pub fn pane_area(cols: u16, rows: u16) -> Rect {
     Rect::new(0, 1, cols, rows.saturating_sub(2).max(1))
+}
+
+/// Shift+Enter atau Alt+Enter: connect ke split, bukan tab baru (M24).
+/// Alt+Enter untuk terminal yang mengirim Shift+Enter sebagai Enter biasa.
+fn split_enter(k: &KeyEvent) -> bool {
+    k.code == KeyCode::Enter
+        && k.modifiers
+            .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT)
 }
 
 impl App {
@@ -789,7 +797,11 @@ impl App {
                 }
                 KeyCode::Enter => {
                     self.searching = false;
-                    self.connect_selected();
+                    if split_enter(&k) {
+                        self.connect_selected_split();
+                    } else {
+                        self.connect_selected();
+                    }
                     // Bersihkan filter tapi tetap pada host yang dipilih.
                     let keep = self.list.selected_entry().map(|e| e.source.clone());
                     self.search.clear();
@@ -829,6 +841,7 @@ impl App {
             KeyCode::Char('g') | KeyCode::Home => self.list.select_first(),
             KeyCode::Char('G') | KeyCode::End => self.list.select_last(),
             KeyCode::Char('/') => self.searching = true,
+            KeyCode::Enter if split_enter(&k) => self.connect_selected_split(),
             KeyCode::Enter => self.connect_selected(),
             KeyCode::Char('v') => self.connect_selected_split(),
             KeyCode::Char('s') => {
@@ -1170,5 +1183,22 @@ impl App {
             _ => return false,
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod split_enter_tests {
+    use super::*;
+
+    #[test]
+    fn shift_or_alt_enter_splits() {
+        let ev = |m| KeyEvent::new(KeyCode::Enter, m);
+        assert!(!split_enter(&ev(KeyModifiers::NONE)));
+        assert!(split_enter(&ev(KeyModifiers::SHIFT)));
+        assert!(split_enter(&ev(KeyModifiers::ALT)));
+        assert!(!split_enter(&KeyEvent::new(
+            KeyCode::Char('v'),
+            KeyModifiers::SHIFT
+        )));
     }
 }
