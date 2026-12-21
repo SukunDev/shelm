@@ -7,6 +7,8 @@ use shelm_tui::{App, RunOutcome, termmode};
 fn init_logging(paths: &Paths) -> Option<tracing_appender::non_blocking::WorkerGuard> {
     let dir = paths.log_dir();
     std::fs::create_dir_all(&dir).ok()?;
+    // shelm.log tidak dirotasi oleh tracing; batasi di sini saat start.
+    let _ = shelm_core::cleanup::rotate_if_big(&dir.join("shelm.log"), 5 * 1024 * 1024);
     let (writer, guard) =
         tracing_appender::non_blocking(tracing_appender::rolling::never(dir, "shelm.log"));
     tracing_subscriber::fmt()

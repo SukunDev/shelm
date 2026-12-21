@@ -196,6 +196,30 @@ pub fn pane_area(cols: u16, rows: u16) -> Rect {
     Rect::new(0, 1, cols, rows.saturating_sub(2).max(1))
 }
 
+/// Hapus session log dan hasil snippet yang lebih tua dari `age` di thread
+/// terpisah, agar start tidak tertahan oleh folder log yang besar (M29).
+fn spawn_log_cleanup(paths: &shelm_core::Paths, age: std::time::Duration) {
+    use shelm_core::cleanup::prune_old;
+    let dirs = [
+        (paths.session_logs_dir(), "log"),
+        (paths.snippet_runs_dir(), "txt"),
+    ];
+    std::thread::spawn(move || {
+        let now = std::time::SystemTime::now();
+        for (dir, ext) in dirs {
+            let r = prune_old(&dir, ext, age, now);
+            if r.files > 0 {
+                tracing::info!(
+                    files = r.files,
+                    bytes = r.bytes,
+                    dir = %dir.display(),
+                    "file lama dihapus"
+                );
+            }
+        }
+    });
+}
+
 /// Shift+Enter atau Alt+Enter: connect ke split, bukan tab baru (M24).
 /// Alt+Enter untuk terminal yang mengirim Shift+Enter sebagai Enter biasa.
 fn split_enter(k: &KeyEvent) -> bool {
@@ -225,6 +249,10 @@ impl App {
                 Default::default()
             }
         };
+        // Setelan rusak: jangan hapus apa pun (bisa jadi user memilih 0).
+        if !settings_broken && let Some(age) = settings.log_retention() {
+            spawn_log_cleanup(&paths, age);
+        }
         let (keymap, key_warn) = Keymap::build(&settings.keys);
         startup_warn.extend(key_warn);
         let update_cache = shelm_core::update::UpdateCache::load(&paths.update_file());

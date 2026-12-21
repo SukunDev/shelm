@@ -2,6 +2,7 @@
 //! setting dari group, identitas, keychain, vault, forward, snippet, dan
 //! parser `~/.ssh/config` untuk impor eksplisit.
 
+pub mod cleanup;
 pub mod color;
 pub mod forwards;
 pub mod hosts;

@@ -13,6 +13,9 @@ pub struct SettingsFile {
     pub update_check: bool,
     /// Maksimum host yang menjalankan snippet bersamaan (M24).
     pub snippet_parallel: usize,
+    /// Umur maksimum (hari) session log dan hasil snippet sebelum dihapus
+    /// otomatis saat shelm dibuka; 0 = simpan selamanya (M29).
+    pub log_retention_days: u32,
     /// Tombol yang diubah user (M27). Hanya menyimpan teks; diparse di TUI.
     #[serde(skip_serializing_if = "KeysConfig::is_empty")]
     pub keys: KeysConfig,
@@ -55,6 +58,9 @@ impl KeySpec {
     }
 }
 
+/// Default `log_retention_days`.
+pub const LOG_RETENTION_DAYS: u32 = 90;
+
 /// Default `snippet_parallel`.
 pub const SNIPPET_PARALLEL: usize = 8;
 
@@ -63,6 +69,7 @@ impl Default for SettingsFile {
         Self {
             update_check: true,
             snippet_parallel: SNIPPET_PARALLEL,
+            log_retention_days: LOG_RETENTION_DAYS,
             keys: KeysConfig::default(),
         }
     }
@@ -73,6 +80,8 @@ const HEADER: &str = "# shelm settings.\n\
 # once a day (true / false). Toggle with a in the update dialog (U or ^a U).\n\
 # snippet_parallel: how many hosts run a multi-host snippet at once\n\
 # (1-64, default 8; 0 counts as 1).\n\
+# log_retention_days: when shelm starts, delete session logs and saved\n\
+# snippet results older than this many days (default 90; 0 never deletes).\n\
 # [keys]: prefix = \"C-b\" (Ctrl or Alt plus a key). [keys.session]: keys\n\
 # after the prefix, e.g. zoom = \"z\". [keys.hosts]: keys on the host list,\n\
 # e.g. new-host = [\"n\", \"N\"]. An empty list [] means no key.\n\
@@ -104,6 +113,12 @@ impl SettingsFile {
 
     pub fn save(&self, path: &Path) -> Result<()> {
         crate::persist::save_toml(path, self, HEADER)
+    }
+
+    /// Umur maksimum log, `None` bila disimpan selamanya.
+    pub fn log_retention(&self) -> Option<std::time::Duration> {
+        (self.log_retention_days > 0)
+            .then(|| std::time::Duration::from_secs(u64::from(self.log_retention_days) * 86_400))
     }
 
     /// `snippet_parallel` yang aman dipakai: 0 dianggap 1, maksimal 64.
@@ -182,5 +197,17 @@ mod tests {
         assert_eq!(SettingsFile::load(&p).unwrap().snippet_parallel(), 64);
         std::fs::write(&p, "snippet_parallel = 3\n").unwrap();
         assert_eq!(SettingsFile::load(&p).unwrap().snippet_parallel(), 3);
+    }
+
+    #[test]
+    fn log_retention_default_and_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("settings.toml");
+        std::fs::write(&p, "update_check = true\n").unwrap();
+        let s = SettingsFile::load(&p).unwrap();
+        assert_eq!(s.log_retention_days, LOG_RETENTION_DAYS);
+        assert_eq!(s.log_retention().unwrap().as_secs(), 90 * 86_400);
+        std::fs::write(&p, "log_retention_days = 0\n").unwrap();
+        assert_eq!(SettingsFile::load(&p).unwrap().log_retention(), None);
     }
 }
