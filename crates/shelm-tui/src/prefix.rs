@@ -1,9 +1,11 @@
-//! State machine prefix key ala tmux. Default prefix: `Ctrl+a`.
+//! State machine prefix key ala tmux. Default prefix: `Ctrl+a`, bisa diubah
+//! lewat `[keys]` (M27). Tombol setelah prefix dibaca dari [`Keymap`].
 
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
+use crate::actions::{Keymap, Scope};
 use crate::layout::{Dir, SplitDir};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +59,7 @@ const REPEAT: Duration = Duration::from_secs(1);
 pub struct Prefix {
     armed: bool,
     repeat_until: Option<Instant>,
+    keymap: Keymap,
 }
 
 /// Tombol resize setelah prefix: `H/J/K/L` atau Shift+panah.
@@ -75,12 +78,46 @@ fn resize_dir(k: &KeyEvent) -> Option<Dir> {
     }
 }
 
-fn is_prefix(k: &KeyEvent) -> bool {
-    k.modifiers.contains(KeyModifiers::CONTROL)
-        && matches!(k.code, KeyCode::Char(c) if c.eq_ignore_ascii_case(&'a'))
+/// Byte terminal untuk Ctrl/Alt + karakter (prefix literal ke remote).
+pub(crate) fn key_bytes(code: KeyCode, mods: KeyModifiers) -> Vec<u8> {
+    let KeyCode::Char(c) = code else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    if mods.contains(KeyModifiers::ALT) {
+        out.push(0x1b);
+    }
+    if mods.contains(KeyModifiers::CONTROL) {
+        let b = match c.to_ascii_lowercase() {
+            c @ 'a'..='z' => c as u8 - b'a' + 1,
+            ' ' | '@' | '2' => 0,
+            '[' | '3' => 0x1b,
+            '\\' | '4' => 0x1c,
+            ']' | '5' => 0x1d,
+            '^' | '6' => 0x1e,
+            '_' | '/' | '7' => 0x1f,
+            _ => return Vec::new(),
+        };
+        out.push(b);
+    } else {
+        let mut buf = [0u8; 4];
+        out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+    }
+    out
 }
 
 impl Prefix {
+    pub fn new(keymap: Keymap) -> Self {
+        Self {
+            keymap,
+            ..Default::default()
+        }
+    }
+
+    pub fn keymap(&self) -> &Keymap {
+        &self.keymap
+    }
+
     pub fn is_armed(&self) -> bool {
         self.armed
     }
@@ -98,49 +135,27 @@ impl Prefix {
             return KeyOutcome::Resize(dir);
         }
         if !self.armed {
-            if is_prefix(&k) {
+            if self.keymap.is_prefix(&k) {
                 self.armed = true;
                 return KeyOutcome::Consumed;
             }
             return KeyOutcome::Forward(k);
         }
         self.armed = false;
-        if is_prefix(&k) {
-            return KeyOutcome::SendBytes(vec![0x01]);
+        if self.keymap.is_prefix(&k) {
+            return KeyOutcome::SendBytes(self.keymap.prefix_bytes());
         }
         if let Some(dir) = resize_dir(&k) {
             self.repeat_until = Some(Instant::now() + REPEAT);
             return KeyOutcome::Resize(dir);
         }
-        match k.code {
-            KeyCode::Char('q') => KeyOutcome::Quit,
-            KeyCode::Char('0' | 'w' | 'c') => KeyOutcome::Hosts,
-            KeyCode::Char(d @ '1'..='9') => KeyOutcome::GotoTab(d as usize - '0' as usize),
-            KeyCode::Char('n') => KeyOutcome::NextTab,
-            KeyCode::Char('p') => KeyOutcome::PrevTab,
-            KeyCode::Char('x') => KeyOutcome::ClosePane,
-            KeyCode::Char('&') => KeyOutcome::CloseTab,
-            KeyCode::Char('v' | '|' | '\\' | '%') => KeyOutcome::Split(SplitDir::Vertical),
-            KeyCode::Char('-' | '"') => KeyOutcome::Split(SplitDir::Horizontal),
-            KeyCode::Char('h') | KeyCode::Left => KeyOutcome::FocusPane(Dir::Left),
-            KeyCode::Char('l') | KeyCode::Right => KeyOutcome::FocusPane(Dir::Right),
-            KeyCode::Char('k') | KeyCode::Up => KeyOutcome::FocusPane(Dir::Up),
-            KeyCode::Char('j') | KeyCode::Down => KeyOutcome::FocusPane(Dir::Down),
-            KeyCode::Char('=') => KeyOutcome::Equalize,
-            KeyCode::Char('z') => KeyOutcome::Zoom,
-            KeyCode::Char('b') => KeyOutcome::Broadcast,
-            KeyCode::Char('g') => KeyOutcome::ToggleLog,
-            KeyCode::Char('[') => KeyOutcome::CopyMode,
-            KeyCode::Char('s') => KeyOutcome::Sftp,
-            KeyCode::Char('f') => KeyOutcome::Forwards,
-            KeyCode::Char('W') => KeyOutcome::Workspaces,
-            KeyCode::Char('U') => KeyOutcome::Update,
-            KeyCode::Char('e') => KeyOutcome::Snippets,
-            KeyCode::Char('?') => KeyOutcome::Help,
-            KeyCode::PageUp => KeyOutcome::ScrollPageUp,
-            KeyCode::Char(']') | KeyCode::PageDown => KeyOutcome::ScrollPageDown,
-            _ => KeyOutcome::Consumed,
+        if let KeyCode::Char(d @ '1'..='9') = k.code {
+            return KeyOutcome::GotoTab(d as usize - '0' as usize);
         }
+        self.keymap
+            .get(Scope::Session, &k)
+            .and_then(|a| a.outcome())
+            .unwrap_or(KeyOutcome::Consumed)
     }
 }
 

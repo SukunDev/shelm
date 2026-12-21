@@ -1,5 +1,6 @@
 //! `settings.toml`: setelan umum aplikasi (M22).
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -12,6 +13,46 @@ pub struct SettingsFile {
     pub update_check: bool,
     /// Maksimum host yang menjalankan snippet bersamaan (M24).
     pub snippet_parallel: usize,
+    /// Tombol yang diubah user (M27). Hanya menyimpan teks; diparse di TUI.
+    #[serde(skip_serializing_if = "KeysConfig::is_empty")]
+    pub keys: KeysConfig,
+}
+
+/// Bagian `[keys]`: prefix dan tombol per tempat. Nilai tiap aksi boleh satu
+/// tombol (`"N"`) atau daftar (`["v", "|"]`); daftar kosong = tanpa tombol.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeysConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<String>,
+    /// Perintah setelah prefix (berlaku di sesi dan daftar host).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub session: BTreeMap<String, KeySpec>,
+    /// Tombol langsung di daftar host.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub hosts: BTreeMap<String, KeySpec>,
+}
+
+impl KeysConfig {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum KeySpec {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl KeySpec {
+    pub fn keys(&self) -> Vec<&str> {
+        match self {
+            KeySpec::One(k) => vec![k.as_str()],
+            KeySpec::Many(v) => v.iter().map(String::as_str).collect(),
+        }
+    }
 }
 
 /// Default `snippet_parallel`.
@@ -22,6 +63,7 @@ impl Default for SettingsFile {
         Self {
             update_check: true,
             snippet_parallel: SNIPPET_PARALLEL,
+            keys: KeysConfig::default(),
         }
     }
 }
@@ -30,16 +72,33 @@ const HEADER: &str = "# shelm settings.\n\
 # update_check: check GitHub for a new version while shelm runs, at most\n\
 # once a day (true / false). Toggle with a in the update dialog (U or ^a U).\n\
 # snippet_parallel: how many hosts run a multi-host snippet at once\n\
-# (1-64, default 8; 0 counts as 1).\n\n";
+# (1-64, default 8; 0 counts as 1).\n\
+# [keys]: prefix = \"C-b\" (Ctrl or Alt plus a key). [keys.session]: keys\n\
+# after the prefix, e.g. zoom = \"z\". [keys.hosts]: keys on the host list,\n\
+# e.g. new-host = [\"n\", \"N\"]. An empty list [] means no key.\n\
+# Run `shelm keys` to list every action and its default keys.\n\n";
 
 impl SettingsFile {
+    /// Baca setelan. Pesan error lapisan teratas ringkas (untuk flash di UI);
+    /// rinciannya ada di rantai error (`{e:#}`, untuk shelm.log).
     pub fn load(path: &Path) -> Result<Self> {
         match std::fs::read_to_string(path) {
-            Ok(s) => {
-                toml::from_str(&s).with_context(|| format!("failed to parse {}", path.display()))
-            }
+            Ok(s) => toml::from_str(&s).map_err(|e| {
+                let msg = match e.span() {
+                    Some(span) => format!(
+                        "invalid TOML at line {}",
+                        s[..span.start.min(s.len())].matches('\n').count() + 1
+                    ),
+                    None => "invalid TOML".to_string(),
+                };
+                anyhow::Error::new(e)
+                    .context(format!("{}", path.display()))
+                    .context(msg)
+            }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e).with_context(|| format!("failed to read {}", path.display())),
+            Err(e) => Err(e)
+                .with_context(|| format!("{}", path.display()))
+                .context("can't read file"),
         }
     }
 
@@ -75,6 +134,38 @@ mod tests {
         // File kosong / kunci tidak dikenal tetap terbaca dengan default.
         std::fs::write(&p, "other = 1\n").unwrap();
         assert!(SettingsFile::load(&p).unwrap().update_check);
+    }
+
+    /// `[keys]` harus ikut tersimpan ulang, termasuk komentarnya; tanpa ini
+    /// `persist::merge` menghapus bagian yang tidak diserialisasi.
+    #[test]
+    fn keys_roundtrip_keeps_section_and_comments() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("settings.toml");
+        let text = "update_check = true\n\n# tombol saya\n[keys]\nprefix = \"C-b\" # seperti tmux\n\n[keys.session]\nsplit-vertical = [\"|\", \"v\"]\n\n[keys.hosts]\nnew-host = \"N\"\n";
+        std::fs::write(&p, text).unwrap();
+        let mut s = SettingsFile::load(&p).unwrap();
+        assert_eq!(s.keys.prefix.as_deref(), Some("C-b"));
+        assert_eq!(s.keys.session["split-vertical"].keys(), ["|", "v"]);
+        assert_eq!(s.keys.hosts["new-host"].keys(), ["N"]);
+        // Menyimpan setelan lain (mis. `a` di dialog update) tidak menyentuh [keys].
+        s.update_check = false;
+        s.save(&p).unwrap();
+        let out = std::fs::read_to_string(&p).unwrap();
+        assert!(out.contains("# tombol saya"), "{out}");
+        assert!(out.contains("prefix = \"C-b\" # seperti tmux"), "{out}");
+        assert!(out.contains("new-host = \"N\""), "{out}");
+        assert_eq!(SettingsFile::load(&p).unwrap().keys, s.keys);
+    }
+
+    #[test]
+    fn parse_error_is_short_with_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("settings.toml");
+        std::fs::write(&p, "update_check = true\n[keys]\nprefix = \n").unwrap();
+        let e = SettingsFile::load(&p).unwrap_err();
+        assert_eq!(e.to_string(), "invalid TOML at line 3");
+        assert!(format!("{e:#}").contains("settings.toml"), "{e:#}");
     }
 
     #[test]

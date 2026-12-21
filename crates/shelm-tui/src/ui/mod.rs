@@ -22,6 +22,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
+use crate::actions::{Action, Scope};
 use crate::app::{App, Modal, View};
 use crate::tabs::TabStatus;
 use crate::textinput::LineInput;
@@ -159,15 +160,27 @@ impl App {
                 " PREFIX ",
                 Style::new().fg(Color::Black).bg(Color::Yellow).bold(),
             )];
-            s.extend(hints(&[
-                ("w", "hosts"),
-                ("1-9", "tab"),
-                ("n/p", "switch tab"),
-                ("x", "close pane"),
-                ("[", "copy mode"),
-                ("PgUp/PgDn", "scroll"),
-                ("q", "quit"),
-                ("^a", "send ^a"),
+            let p = self.prefix.keymap().prefix_label();
+            let send = format!("send {p}");
+            s.extend(hints_owned(vec![
+                self.hint(Scope::Session, &[Action::Hosts], "hosts", false),
+                Some(("1-9".into(), "tab".into())),
+                self.hint(
+                    Scope::Session,
+                    &[Action::NextTab, Action::PrevTab],
+                    "switch tab",
+                    false,
+                ),
+                self.hint(Scope::Session, &[Action::ClosePane], "close pane", false),
+                self.hint(Scope::Session, &[Action::CopyMode], "copy mode", false),
+                self.hint(
+                    Scope::Session,
+                    &[Action::ScrollUp, Action::ScrollDown],
+                    "scroll",
+                    false,
+                ),
+                self.hint(Scope::Session, &[Action::Quit], "quit", false),
+                Some((p, send)),
             ]));
             Line::from(s)
         } else {
@@ -180,21 +193,24 @@ impl App {
                 ])),
                 // Urutan: yang paling sering dipakai plus ? / q tetap terlihat
                 // di 80 kolom; fit_hints membuang dari kanan.
-                View::Hosts => Line::from(hints(&[
-                    ("⏎", "connect"),
-                    ("s", "SFTP"),
-                    ("f", "forward"),
-                    ("/", "search"),
-                    ("n", "new"),
-                    ("e", "edit"),
-                    ("?", "help"),
-                    ("q", "quit"),
-                    ("x", "snippets"),
-                    ("w", "workspaces"),
-                    ("U", "update"),
-                    ("[ ]", "filter"),
-                    ("o", "sort"),
-                ])),
+                View::Hosts => {
+                    let h = |a: &[Action], d: &'static str| self.hint(Scope::Hosts, a, d, false);
+                    Line::from(hints_owned(vec![
+                        h(&[Action::Connect], "connect"),
+                        h(&[Action::SftpTab], "SFTP"),
+                        h(&[Action::Forwards], "forward"),
+                        h(&[Action::Search], "search"),
+                        h(&[Action::NewHost], "new"),
+                        h(&[Action::EditHost], "edit"),
+                        h(&[Action::Help], "help"),
+                        h(&[Action::Quit], "quit"),
+                        h(&[Action::Snippets], "snippets"),
+                        h(&[Action::Workspaces], "workspaces"),
+                        h(&[Action::Update], "update"),
+                        h(&[Action::FilterPrev, Action::FilterNext], "filter"),
+                        h(&[Action::ToggleSort], "sort"),
+                    ]))
+                }
                 View::Tab(_) if self.copy.is_some() => {
                     let mut s = vec![Span::styled(
                         " COPY ",
@@ -254,11 +270,11 @@ impl App {
                             DIM,
                         ));
                     }
-                    s.extend(hints(&[
-                        ("^a w", "hosts"),
-                        ("^a v", "split"),
-                        ("^a x", "close pane"),
-                        ("^a ?", "help"),
+                    s.extend(hints_owned(vec![
+                        self.hint(Scope::Session, &[Action::Hosts], "hosts", true),
+                        self.hint(Scope::Session, &[Action::SplitVertical], "split", true),
+                        self.hint(Scope::Session, &[Action::ClosePane], "close pane", true),
+                        self.hint(Scope::Session, &[Action::Help], "help", true),
                     ]));
                     Line::from(s)
                 }
@@ -298,59 +314,15 @@ impl App {
             Modal::Snippets(p) => self.draw_snippets(f, p, area),
             Modal::Import(d) => self.draw_import(f, d, area),
             Modal::Help => {
-                let rows: &[(&str, &str)] = &[
-                    ("Host list", ""),
-                    ("Enter", "connect in new tab"),
-                    ("v / Shift+Enter", "connect in split (or Alt+Enter)"),
-                    ("s", "SFTP in new tab"),
-                    ("f", "port forwarding"),
-                    ("x", "snippets"),
-                    ("w", "workspaces"),
-                    ("U", "update shelm"),
-                    ("q", "quit"),
-                    ("/", "search name/address/user/group/tag"),
-                    ("n / e / d", "new host / edit / delete"),
-                    ("I", "import ~/.ssh/config"),
-                    ("i / m", "manage identities/groups/keychain"),
-                    ("L", "lock / unlock vault"),
-                    ("P", "change master password"),
-                    ("hjkl / arrows", "move between cards (g G first/last)"),
-                    ("[ ]", "filter by group / tag"),
-                    ("o", "sort by name / recently used"),
-                    ("dbl-click", "connect to host"),
-                    ("1-9 / Tab", "open session tab"),
-                    ("", ""),
-                    ("In a session (prefix Ctrl+a)", ""),
-                    ("^a w / ^a 0", "back to host list"),
-                    ("^a 1-9, ^a n/p", "switch tab"),
-                    ("^a v / ^a -", "split left-right / top-bottom"),
-                    ("^a h j k l", "move between panes (or arrows)"),
-                    ("^a H J K L", "resize pane (or Shift+arrows)"),
-                    ("^a =", "equalize pane sizes"),
-                    ("^a z", "zoom pane"),
-                    ("^a b", "broadcast to all panes"),
-                    ("^a g", "session log (on / off)"),
-                    ("mouse drag", "select & copy (2× click word, 3× line)"),
-                    ("Shift+drag", "copy while an app grabs the mouse"),
-                    ("^a [", "copy mode (v select, y copy)"),
-                    ("^a s", "SFTP side by side, no re-login"),
-                    ("^a f", "port forwarding"),
-                    ("^a W", "workspaces"),
-                    ("^a U", "update shelm"),
-                    ("^a e", "snippets: paste / run ({{var}} prompts)"),
-                    ("^a x / ^a &", "close pane / close tab"),
-                    ("^a PgUp / PgDn", "scroll history"),
-                    ("^a ^a", "send Ctrl+a to server"),
-                    ("^a q", "quit shelm"),
-                ];
-                let to_line = |(k, d): &(&str, &str)| -> Line<'static> {
+                let rows = self.help_rows();
+                let to_line = |(k, d): &(String, String)| -> Line<'static> {
                     if d.is_empty() {
                         Line::from(Span::styled(k.to_string(), theme::title()))
                     } else {
                         Line::from(vec![
                             Span::raw("  "),
-                            Span::styled(format!("{k:<16}"), Style::new().fg(ACCENT)),
-                            Span::raw(d.to_string()),
+                            Span::styled(format!("{k:<HELP_KEY_W$}"), Style::new().fg(ACCENT)),
+                            Span::raw(d.clone()),
                         ])
                     }
                 };
@@ -443,6 +415,255 @@ pub(crate) fn tilde(path: &str) -> String {
         }
         _ => path.to_string(),
     }
+}
+
+/// Lebar kolom tombol di bantuan `?`.
+const HELP_KEY_W: usize = 16;
+
+/// Satu baris bantuan `?`: tombol diambil dari keymap aktif (M27).
+enum HelpKey {
+    /// Judul seksi.
+    Head,
+    /// Tombol aksi; beberapa aksi digabung dengan " / ".
+    Keys(Scope, &'static [Action]),
+    /// Teks tetap (navigasi, mouse).
+    Fixed(&'static str),
+    /// Teks tetap setelah prefix, mis. `^a 1-9`.
+    AfterPrefix(&'static str),
+    /// Prefix dua kali.
+    PrefixTwice,
+}
+
+impl App {
+    /// Tombol untuk hint status bar; `None` bila aksi tidak punya tombol
+    /// (hint dibuang). `with_prefix` = tulis prefix di depan (`^a v`).
+    fn hint(
+        &self,
+        scope: Scope,
+        actions: &[Action],
+        desc: &'static str,
+        with_prefix: bool,
+    ) -> Option<(String, String)> {
+        let km = self.prefix.keymap();
+        let keys: Option<Vec<String>> = actions
+            .iter()
+            .map(|a| km.labels(scope, *a).into_iter().next())
+            .collect();
+        let keys: Vec<String> = keys?
+            .into_iter()
+            .map(|k| if k == "Enter" { "⏎".to_string() } else { k })
+            .collect();
+        let sep = if actions.len() == 2 && actions[0] == Action::FilterPrev {
+            " "
+        } else {
+            "/"
+        };
+        let text = keys.join(sep);
+        Some(if with_prefix {
+            (format!("{} {text}", km.prefix_label()), desc.to_string())
+        } else {
+            (text, desc.to_string())
+        })
+    }
+
+    /// Isi bantuan `?` sesuai tombol aktif. Baris tanpa tombol dibuang.
+    fn help_rows(&self) -> Vec<(String, String)> {
+        use Action as A;
+        use HelpKey::*;
+        use Scope::{Hosts as H, Session as S};
+        let km = self.prefix.keymap();
+        let p = km.prefix_label();
+        let spec: &[(HelpKey, &str)] = &[
+            (Head, "Host list"),
+            (Keys(H, &[A::Connect]), "connect in new tab"),
+            (Keys(H, &[A::ConnectSplit]), "connect in split"),
+            (Keys(H, &[A::SftpTab]), "SFTP in new tab"),
+            (Keys(H, &[A::Forwards]), "port forwarding"),
+            (Keys(H, &[A::Snippets]), "snippets"),
+            (Keys(H, &[A::Workspaces]), "workspaces"),
+            (Keys(H, &[A::Update]), "update shelm"),
+            (Keys(H, &[A::Quit]), "quit"),
+            (Keys(H, &[A::Search]), "search name/address/user/group/tag"),
+            (
+                Keys(H, &[A::NewHost, A::EditHost, A::DeleteHost]),
+                "new host / edit / delete",
+            ),
+            (Keys(H, &[A::Import]), "import ~/.ssh/config"),
+            (
+                Keys(H, &[A::Identities, A::Groups]),
+                "manage identities/groups/keychain",
+            ),
+            (Keys(H, &[A::ToggleVault]), "lock / unlock vault"),
+            (Keys(H, &[A::ChangePassword]), "change master password"),
+            (
+                Fixed("hjkl / arrows"),
+                "move between cards (g G first/last)",
+            ),
+            (
+                Keys(H, &[A::FilterPrev, A::FilterNext]),
+                "previous / next filter (group, tag)",
+            ),
+            (Keys(H, &[A::ToggleSort]), "sort by name / recently used"),
+            (Fixed("dbl-click"), "connect to host"),
+            (Fixed("1-9 / Tab"), "open session tab"),
+            (Head, ""),
+            (Head, "In a session"),
+            (Keys(S, &[A::Hosts]), "back to host list"),
+            (AfterPrefix("1-9"), "go to tab"),
+            (Keys(S, &[A::NextTab, A::PrevTab]), "next / previous tab"),
+            (
+                Keys(S, &[A::SplitVertical, A::SplitHorizontal]),
+                "split left-right / top-bottom",
+            ),
+            (
+                Keys(S, &[A::FocusLeft, A::FocusDown, A::FocusUp, A::FocusRight]),
+                "move between panes",
+            ),
+            (AfterPrefix("H J K L"), "resize pane (or Shift+arrows)"),
+            (Keys(S, &[A::Equalize]), "equalize pane sizes"),
+            (Keys(S, &[A::Zoom]), "zoom pane"),
+            (Keys(S, &[A::Broadcast]), "broadcast to all panes"),
+            (Keys(S, &[A::ToggleLog]), "session log (on / off)"),
+            (
+                Fixed("mouse drag"),
+                "select & copy (2× click word, 3× line)",
+            ),
+            (Fixed("Shift+drag"), "copy while an app grabs the mouse"),
+            (Keys(S, &[A::CopyMode]), "copy mode (v select, y copy)"),
+            (Keys(S, &[A::SftpBeside]), "SFTP side by side, no re-login"),
+            (Keys(S, &[A::Forwards]), "port forwarding"),
+            (Keys(S, &[A::Workspaces]), "workspaces"),
+            (Keys(S, &[A::Update]), "update shelm"),
+            (
+                Keys(S, &[A::Snippets]),
+                "snippets: paste / run ({{var}} prompts)",
+            ),
+            (
+                Keys(S, &[A::ClosePane, A::CloseTab]),
+                "close pane / close tab",
+            ),
+            (
+                Keys(S, &[A::ScrollUp, A::ScrollDown]),
+                "scroll history up / down",
+            ),
+            (PrefixTwice, ""),
+            (Keys(S, &[A::Quit]), "quit shelm"),
+        ];
+        let mut rows = Vec::new();
+        for (k, d) in spec {
+            let row = match k {
+                Head if d.is_empty() => (String::new(), String::new()),
+                Head if *d == "In a session" => (
+                    format!("In a session (prefix {})", km.prefix_long()),
+                    String::new(),
+                ),
+                Head => (d.to_string(), String::new()),
+                Fixed(t) => (t.to_string(), d.to_string()),
+                AfterPrefix(t) => (format!("{p} {t}"), d.to_string()),
+                PrefixTwice => (
+                    format!("{p} {p}"),
+                    format!("send {} to server", km.prefix_long()),
+                ),
+                Keys(scope, actions) => {
+                    let pre = |k: String| match scope {
+                        S => format!("{p} {k}"),
+                        H => k,
+                    };
+                    let fits = |t: &str| t.chars().count() < HELP_KEY_W;
+                    let mut desc = d.to_string();
+                    let key = if let [a] = actions {
+                        // Satu aksi: tombol yang muat di kolom kiri (maks 2),
+                        // sisanya di deskripsi sebagai "(or …)".
+                        let labels: Vec<String> =
+                            km.labels(*scope, *a).into_iter().map(pre).collect();
+                        if labels.is_empty() {
+                            continue;
+                        }
+                        let two = labels
+                            .iter()
+                            .take(2)
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join(" / ");
+                        let shown = if labels.len() > 1 && fits(&two) { 2 } else { 1 };
+                        let extra = &labels[shown..];
+                        if !extra.is_empty() {
+                            desc = format!("{desc} (or {})", extra.join(", "));
+                        }
+                        labels[..shown].join(" / ")
+                    } else {
+                        // Beberapa aksi: tombol pertama masing-masing. Aksi
+                        // tanpa tombol dibuang, juga bagiannya di deskripsi
+                        // bila deskripsi punya satu bagian per aksi.
+                        let firsts: Vec<Option<String>> = actions
+                            .iter()
+                            .map(|a| km.labels(*scope, *a).into_iter().next())
+                            .collect();
+                        if firsts.iter().all(Option::is_none) {
+                            continue;
+                        }
+                        let parts: Vec<&str> = d.split(" / ").collect();
+                        if parts.len() == actions.len() {
+                            desc = parts
+                                .iter()
+                                .zip(&firsts)
+                                .filter(|(_, k)| k.is_some())
+                                .map(|(p, _)| *p)
+                                .collect::<Vec<_>>()
+                                .join(" / ");
+                        }
+                        let keys: Vec<String> = firsts.into_iter().flatten().collect();
+                        if matches!(actions.first(), Some(A::FocusLeft)) {
+                            // h j k l: satu prefix untuk keempatnya; panah hanya
+                            // disebut bila semua arah masih punya panah.
+                            let arrows = [A::FocusLeft, A::FocusDown, A::FocusUp, A::FocusRight]
+                                .iter()
+                                .all(|a| {
+                                    km.labels(*scope, *a)
+                                        .iter()
+                                        .any(|l| ["←", "↓", "↑", "→"].contains(&l.as_str()))
+                                });
+                            if arrows && keys.len() == 4 {
+                                desc = format!("{desc} (or arrows)");
+                            }
+                            pre(keys.join(" "))
+                        } else {
+                            let full = keys
+                                .iter()
+                                .cloned()
+                                .map(pre)
+                                .collect::<Vec<_>>()
+                                .join(" / ");
+                            // Tidak muat: satu prefix untuk semua (`^a PgUp / PgDn`).
+                            if fits(&full) {
+                                full
+                            } else {
+                                pre(keys.join(" / "))
+                            }
+                        }
+                    };
+                    (key, desc)
+                }
+            };
+            rows.push(row);
+        }
+        rows
+    }
+}
+
+fn hints_owned(items: Vec<Option<(String, String)>>) -> Vec<Span<'static>> {
+    let mut out = vec![Span::raw(" ")];
+    for (i, (k, d)) in items.into_iter().flatten().enumerate() {
+        if i > 0 {
+            out.push(Span::styled(" · ", DIM));
+        }
+        out.push(Span::styled(
+            k,
+            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+        ));
+        out.push(Span::styled(format!(" {d}"), DIM));
+    }
+    out
 }
 
 fn key(k: &str) -> Span<'_> {

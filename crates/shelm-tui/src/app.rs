@@ -17,6 +17,7 @@ use shelm_term::input::{self, MouseAction};
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until};
 
+use crate::actions::{Action, Keymap, Scope};
 use crate::copy::CopyState;
 use crate::form::{Form, FormAction, FormMode};
 use crate::fwd_ui::{FwdPanel, FwdRuntime, Rate};
@@ -166,6 +167,9 @@ pub struct App {
     /// Set saat user memilih restart setelah update.
     pub(crate) restart_to: Option<std::path::PathBuf>,
     pub(crate) settings: shelm_core::SettingsFile,
+    /// `settings.toml` gagal dibaca: jangan menimpanya dengan setelan bawaan
+    /// (isi user, termasuk `[keys]`, bisa hilang).
+    pub(crate) settings_broken: bool,
     /// Path binary saat start (M22). Setelah update terpasang, binary lama
     /// sudah terhapus/terganti, jadi path dicatat di awal.
     pub(crate) exe_path: Option<std::path::PathBuf>,
@@ -207,8 +211,21 @@ impl App {
         let forwards = ForwardsFile::load(&paths.forwards_file())?;
         let snippets = SnippetsFile::load(&paths.snippets_file())?;
         let workspaces = shelm_core::WorkspacesFile::load(&paths.workspaces_file())?;
-        // Setelan rusak tidak boleh membuat shelm gagal dibuka.
-        let settings = shelm_core::SettingsFile::load(&paths.settings_file()).unwrap_or_default();
+        // Setelan rusak tidak boleh membuat shelm gagal dibuka, tapi user
+        // perlu tahu (flash saat start).
+        let mut startup_warn = Vec::new();
+        let mut settings_broken = false;
+        let settings = match shelm_core::SettingsFile::load(&paths.settings_file()) {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::warn!("settings.toml: {e:#}");
+                startup_warn.push(format!("{e}; using default settings (see shelm.log)"));
+                settings_broken = true;
+                Default::default()
+            }
+        };
+        let (keymap, key_warn) = Keymap::build(&settings.keys);
+        startup_warn.extend(key_warn);
         let update_cache = shelm_core::update::UpdateCache::load(&paths.update_file());
         let snippet_vars = shelm_core::SnippetVarsFile::load(&paths.snippet_vars_file());
         let specs = shelm_core::SpecsFile::load(&paths.specs_file());
@@ -248,7 +265,7 @@ impl App {
             prompts: VecDeque::new(),
             modal: None,
             wizard: None,
-            prefix: Prefix::default(),
+            prefix: Prefix::new(keymap),
             flash: None,
             copy: None,
             mouse_sel: None,
@@ -264,6 +281,7 @@ impl App {
             pending_install: None,
             restart_to: None,
             settings,
+            settings_broken,
             exe_path: crate::updater::current_exe().ok(),
             update_cache,
             update_inflight: false,
@@ -278,6 +296,18 @@ impl App {
             quit: false,
         };
         app.reload_entries(None);
+        if let Some(first) = startup_warn.first() {
+            for w in &startup_warn {
+                tracing::warn!("settings.toml: {w}");
+            }
+            let more = startup_warn.len() - 1;
+            let text = if more == 0 {
+                format!("settings.toml: {first}")
+            } else {
+                format!("settings.toml: {first} (+{more} more in shelm.log)")
+            };
+            app.flash(text, true);
+        }
         Ok(app)
     }
 
@@ -828,50 +858,61 @@ impl App {
             }
         };
         use crate::host_grid::Nav;
+        // Tombol tetap: navigasi dan pindah tab (lihat `actions`).
         match k.code {
-            KeyCode::Char('j') | KeyCode::Down => self.grid_nav(Nav::Down, 1),
-            KeyCode::Char('k') | KeyCode::Up => self.grid_nav(Nav::Up, 1),
-            KeyCode::Char('h') | KeyCode::Left => self.grid_nav(Nav::Left, 1),
-            KeyCode::Char('l') | KeyCode::Right => self.grid_nav(Nav::Right, 1),
-            KeyCode::PageDown => self.grid_nav(Nav::Down, self.grid_page()),
-            KeyCode::PageUp => self.grid_nav(Nav::Up, self.grid_page()),
-            KeyCode::Char(']') => self.list.cycle_filter(1),
-            KeyCode::Char('[') => self.list.cycle_filter(-1),
-            KeyCode::Char('o') => self.list.toggle_sort(),
-            KeyCode::Char('g') | KeyCode::Home => self.list.select_first(),
-            KeyCode::Char('G') | KeyCode::End => self.list.select_last(),
-            KeyCode::Char('/') => self.searching = true,
-            KeyCode::Enter if split_enter(&k) => self.connect_selected_split(),
-            KeyCode::Enter => self.connect_selected(),
-            KeyCode::Char('v') => self.connect_selected_split(),
-            KeyCode::Char('s') => {
+            KeyCode::Char('j') | KeyCode::Down => return self.grid_nav(Nav::Down, 1),
+            KeyCode::Char('k') | KeyCode::Up => return self.grid_nav(Nav::Up, 1),
+            KeyCode::Char('h') | KeyCode::Left => return self.grid_nav(Nav::Left, 1),
+            KeyCode::Char('l') | KeyCode::Right => return self.grid_nav(Nav::Right, 1),
+            KeyCode::PageDown => return self.grid_nav(Nav::Down, self.grid_page()),
+            KeyCode::PageUp => return self.grid_nav(Nav::Up, self.grid_page()),
+            KeyCode::Char('g') | KeyCode::Home => return self.list.select_first(),
+            KeyCode::Char('G') | KeyCode::End => return self.list.select_last(),
+            KeyCode::Tab if !self.tabs.is_empty() => {
+                let t = self.last_tab.min(self.tabs.len() - 1);
+                return self.goto_tab(t + 1);
+            }
+            KeyCode::Char(c @ '1'..='9') => return self.goto_tab(c as usize - '0' as usize),
+            KeyCode::Esc if !self.list.query().is_empty() => {
+                self.search.clear();
+                self.list.set_query("");
+                return;
+            }
+            _ => {}
+        }
+        if let Some(action) = self.prefix.keymap().get(Scope::Hosts, &k) {
+            self.run_action(action);
+        }
+    }
+
+    /// Jalankan aksi dari tabel aksi (tombol daftar host, prefix, palette).
+    pub(crate) fn run_action(&mut self, action: Action) {
+        if let Some(outcome) = action.outcome() {
+            return self.global_prefix(outcome);
+        }
+        match action {
+            Action::Connect => self.connect_selected(),
+            Action::ConnectSplit => self.connect_selected_split(),
+            Action::SftpTab => {
                 if let Some(entry) = self.selected_for_connect() {
                     self.sftp_in_new_tab(&entry);
                 }
             }
-            KeyCode::Char('n') => self.open_wizard(),
-            KeyCode::Char('i') => self.open_manager(ManageKind::Identities),
-            KeyCode::Char('I') => self.open_import(),
-            KeyCode::Char('f') => self.open_forwards(),
-            KeyCode::Char('w') => self.open_workspaces(),
-            KeyCode::Char('U') => self.open_update(),
-            KeyCode::Char('x') => self.open_snippets(),
-            KeyCode::Char('m') => self.open_manager(ManageKind::Groups),
-            KeyCode::Char('e') => self.edit_selected(),
-            KeyCode::Char('d') | KeyCode::Delete => self.confirm_delete(),
-            KeyCode::Tab if !self.tabs.is_empty() => {
-                let t = self.last_tab.min(self.tabs.len() - 1);
-                self.goto_tab(t + 1);
+            Action::Search => {
+                self.view = View::Hosts;
+                self.searching = true;
             }
-            KeyCode::Char(c @ '1'..='9') => self.goto_tab(c as usize - '0' as usize),
-            KeyCode::Char('?') => self.modal = Some(Modal::Help),
-            KeyCode::Char('L') => self.toggle_vault(),
-            KeyCode::Char('P') => self.open_password_modal(),
-            KeyCode::Char('q') => self.request_quit(),
-            KeyCode::Esc if !self.list.query().is_empty() => {
-                self.search.clear();
-                self.list.set_query("");
-            }
+            Action::NewHost => self.open_wizard(),
+            Action::EditHost => self.edit_selected(),
+            Action::DeleteHost => self.confirm_delete(),
+            Action::Identities => self.open_manager(ManageKind::Identities),
+            Action::Groups => self.open_manager(ManageKind::Groups),
+            Action::Import => self.open_import(),
+            Action::ToggleVault => self.toggle_vault(),
+            Action::ChangePassword => self.open_password_modal(),
+            Action::FilterNext => self.list.cycle_filter(1),
+            Action::FilterPrev => self.list.cycle_filter(-1),
+            Action::ToggleSort => self.list.toggle_sort(),
             _ => {}
         }
     }

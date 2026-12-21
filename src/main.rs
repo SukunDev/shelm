@@ -25,9 +25,13 @@ async fn main() -> Result<()> {
     if let Some(arg) = std::env::args().nth(1) {
         match arg.as_str() {
             "-V" | "--version" => println!("shelm {}", env!("CARGO_PKG_VERSION")),
-            _ => {
-                println!("shelm — SSH workspace for the terminal.\nRun `shelm` with no arguments.")
-            }
+            "keys" => print!("{}", shelm_tui::actions::default_keys_toml()),
+            _ => println!(
+                "shelm — SSH workspace for the terminal.\n\n\
+                 Usage:\n  shelm             open shelm\n  \
+                 shelm keys        list every action and its default keys\n  \
+                 shelm --version   show the version"
+            ),
         }
         return Ok(());
     }

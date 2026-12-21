@@ -289,6 +289,10 @@ impl App {
     }
 
     fn toggle_auto_check(&mut self) {
+        if self.settings_broken {
+            self.flash("Not saved: settings.toml has errors (see shelm.log)", true);
+            return;
+        }
         let mut s = self.settings.clone();
         s.update_check = !s.update_check;
         match s.save(&self.paths.settings_file()) {

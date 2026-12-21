@@ -22,7 +22,7 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `~/.config/shelm/identities.toml` | identitas (user + key) |
 | `~/.config/shelm/forwards.toml` | rule port forwarding |
 | `~/.config/shelm/snippets.toml` | snippet |
-| `~/.config/shelm/settings.toml` | setelan umum (`update_check`, `snippet_parallel`) |
+| `~/.config/shelm/settings.toml` | setelan umum (`update_check`, `snippet_parallel`, `[keys]`) |
 | `~/.local/state/shelm/update.json` | hasil cek update terakhir |
 | `~/.config/shelm/workspaces.toml` | workspace: susunan tab dan split bernama |
 | `~/.config/shelm/keys.toml` | keychain: nama, fingerprint, public key (tanpa private key) |
@@ -93,6 +93,10 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 | `^a ^a` | kirim `Ctrl+a` ke server |
 | `^a ?` | bantuan |
 | `^a q` | keluar |
+
+### Mengubah tombol
+- Prefix dan tombol-tombol di atas, juga tombol daftar host, bisa diubah lewat `[keys]` di `~/.config/shelm/settings.toml`, misalnya `prefix = "C-b"` agar sama dengan tmux. Bantuan `?` dan status bar ikut menampilkan tombol yang baru.
+- Jalankan `shelm keys` untuk melihat semua nama aksi dan tombol bawaannya, siap disalin. Detail: [`34-m27-tombol.md`](34-m27-tombol.md).
 
 ### Update shelm
 - Saat dibuka dan selama terbuka (maksimal sekali sehari), shelm mengecek versi baru di GitHub. Bila ada, tab bar menampilkan `↑ update 0.3.0`.

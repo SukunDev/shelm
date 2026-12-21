@@ -1,5 +1,6 @@
 //! Lapisan UI shelm: host manager, tab sesi, prompt koneksi, prefix key.
 
+pub mod actions;
 mod app;
 mod copy;
 mod edit;

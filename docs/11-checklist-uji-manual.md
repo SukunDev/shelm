@@ -107,6 +107,10 @@
 - [ ] Grup `color = "red"`: kartu, strip tab, dan pemisah split merah. Di terminal 16 warna (mis. `TERM=xterm` tanpa true color) warnanya tetap terbaca
 - [ ] `#rrggbb` di terminal true color tampil sesuai; edit warna lewat `e` langsung terlihat di tab yang sudah terbuka
 
+## Tombol (M27)
+- [ ] `prefix = "C-b"` di dalam tmux di server: `^b` ke shelm, `^b ^b` meneruskan `Ctrl+b` ke tmux
+- [ ] Ubah beberapa tombol daftar host; `?` dan status bar menampilkan tombol baru, dan `shelm keys` cocok dengan bawaan
+
 ## Snippets (M5)
 - [ ] Buat snippet, lalu jalankan di pane, tempel, dan jalankan di semua pane
 - [ ] Jalankan di banyak VPS sekaligus. Hasil per host dan exit code benar
