@@ -5,6 +5,7 @@ mod forwards;
 pub(crate) mod hosts;
 mod import;
 mod manager;
+mod palette;
 mod pane;
 mod sftp;
 mod snippets;
@@ -275,6 +276,7 @@ impl App {
                         self.hint(Scope::Session, &[Action::SplitVertical], "split", true),
                         self.hint(Scope::Session, &[Action::ClosePane], "close pane", true),
                         self.hint(Scope::Session, &[Action::Help], "help", true),
+                        self.hint(Scope::Session, &[Action::Palette], "commands", true),
                     ]));
                     Line::from(s)
                 }
@@ -313,6 +315,7 @@ impl App {
             Modal::Update(p) => self.draw_update(f, p, area),
             Modal::Snippets(p) => self.draw_snippets(f, p, area),
             Modal::Import(d) => self.draw_import(f, d, area),
+            Modal::Palette(p) => self.draw_palette(f, p, area),
             Modal::Help => {
                 let rows = self.help_rows();
                 let to_line = |(k, d): &(String, String)| -> Line<'static> {
@@ -482,6 +485,7 @@ impl App {
             (Keys(H, &[A::Snippets]), "snippets"),
             (Keys(H, &[A::Workspaces]), "workspaces"),
             (Keys(H, &[A::Update]), "update shelm"),
+            (Keys(H, &[A::Palette]), "command palette"),
             (Keys(H, &[A::Quit]), "quit"),
             (Keys(H, &[A::Search]), "search name/address/user/group/tag"),
             (
@@ -547,6 +551,7 @@ impl App {
                 "scroll history up / down",
             ),
             (PrefixTwice, ""),
+            (Keys(S, &[A::Palette]), "command palette"),
             (Keys(S, &[A::Quit]), "quit shelm"),
         ];
         let mut rows = Vec::new();

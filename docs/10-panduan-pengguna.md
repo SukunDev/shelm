@@ -66,6 +66,7 @@ Host tampil sebagai **kartu** per grup. Tiap kartu berisi status (`●` tersambu
 | `L` | kunci / buka / buat vault |
 | `P` | ganti master password vault (password lama wajib) |
 | `1-9` `Tab` | buka tab sesi |
+| `:` | command palette (aksi, `Connect: <host>`, `Snippet: <nama>`) |
 | `?` | bantuan |
 | `q` | keluar |
 
@@ -92,6 +93,7 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 | `^a x` / `^a &` | tutup pane / tutup tab |
 | `^a ^a` | kirim `Ctrl+a` ke server |
 | `^a ?` | bantuan |
+| `^a :` | command palette: cari dan jalankan aksi apa pun, connect ke host, atau buka snippet |
 | `^a q` | keluar |
 
 ### Mengubah tombol

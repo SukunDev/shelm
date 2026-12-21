@@ -111,6 +111,9 @@
 - [ ] `prefix = "C-b"` di dalam tmux di server: `^b` ke shelm, `^b ^b` meneruskan `Ctrl+b` ke tmux
 - [ ] Ubah beberapa tombol daftar host; `?` dan status bar menampilkan tombol baru, dan `shelm keys` cocok dengan bawaan
 
+## Command palette (M28)
+- [ ] `^a :` di sesi dan `:` di daftar host: aksi yang tampil masuk akal untuk tempatnya, tombol di kanan sesuai, dan pencarian menemukan yang dimaksud dalam 2–3 huruf
+
 ## Snippets (M5)
 - [ ] Buat snippet, lalu jalankan di pane, tempel, dan jalankan di semua pane
 - [ ] Jalankan di banyak VPS sekaligus. Hasil per host dan exit code benar

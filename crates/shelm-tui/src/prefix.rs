@@ -46,6 +46,8 @@ pub enum KeyOutcome {
     /// Palette snippet.
     Snippets,
     Help,
+    /// Command palette (M28).
+    Palette,
     ScrollPageUp,
     ScrollPageDown,
     /// Tombol dipakai oleh state machine; tidak ada aksi lanjutan.

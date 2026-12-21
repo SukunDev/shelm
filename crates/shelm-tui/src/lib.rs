@@ -12,6 +12,7 @@ mod import_ui;
 mod keychain;
 mod layout;
 mod manage;
+mod palette;
 mod prefix;
 mod private_fs;
 mod reconnect;

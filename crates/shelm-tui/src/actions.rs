@@ -61,6 +61,8 @@ pub enum Action {
     Update,
     Snippets,
     Help,
+    /// Command palette (M28), di kedua scope.
+    Palette,
     ScrollUp,
     ScrollDown,
     // Daftar host.
@@ -109,6 +111,7 @@ impl Action {
             A::Update => KeyOutcome::Update,
             A::Snippets => KeyOutcome::Snippets,
             A::Help => KeyOutcome::Help,
+            A::Palette => KeyOutcome::Palette,
             A::ScrollUp => KeyOutcome::ScrollPageUp,
             A::ScrollDown => KeyOutcome::ScrollPageDown,
             _ => return None,
@@ -230,6 +233,7 @@ pub const ACTIONS: &[ActionDef] = &[
         &["PageDown", "]"],
         "Scroll history down",
     ),
+    def(S, A::Palette, "palette", &[":"], "Command palette"),
     def(S, A::Help, "help", &["?"], "Help"),
     def(S, A::Quit, "quit", &["q"], "Quit shelm"),
     def(H, A::Connect, "connect", &["Enter"], "Connect in new tab"),
@@ -281,6 +285,7 @@ pub const ACTIONS: &[ActionDef] = &[
         &["o"],
         "Sort by name / recently used",
     ),
+    def(H, A::Palette, "palette", &[":"], "Command palette"),
     def(H, A::Help, "help", &["?"], "Help"),
     def(H, A::Quit, "quit", &["q"], "Quit shelm"),
 ];

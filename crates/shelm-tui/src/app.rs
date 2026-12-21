@@ -73,6 +73,7 @@ pub enum Modal {
     Import(ImportDialog),
     Workspaces(crate::ws_ui::WsPanel),
     Update(crate::update_ui::UpdatePanel),
+    Palette(crate::palette::PalettePanel),
 }
 
 /// Cara `App::run` berakhir.
@@ -693,6 +694,9 @@ impl App {
         {
             let focus = f.focus;
             insert(&mut f.fields[focus]);
+        } else if let Some(Modal::Palette(p)) = &mut self.modal {
+            insert(&mut p.input);
+            p.selected = 0;
         } else if let Some(Modal::Snippets(p)) = &mut self.modal {
             match (&mut p.form, &mut p.vars) {
                 (Some(f), _) => {
@@ -813,6 +817,7 @@ impl App {
             Some(Modal::Update(_)) => self.update_key(k),
             Some(Modal::Snippets(_)) => self.snippets_key(k),
             Some(Modal::Import(_)) => self.import_key(k),
+            Some(Modal::Palette(_)) => self.palette_key(k),
             None => {}
         }
     }
@@ -945,6 +950,7 @@ impl App {
             KeyOutcome::Update => self.open_update(),
             KeyOutcome::Snippets => self.open_snippets(),
             KeyOutcome::Help => self.modal = Some(Modal::Help),
+            KeyOutcome::Palette => self.open_palette(),
             KeyOutcome::ScrollPageUp | KeyOutcome::ScrollPageDown => {
                 if let Some(s) = self.live_session() {
                     let page = (self.pane().height as i32 / 2).max(1);
