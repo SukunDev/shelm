@@ -40,7 +40,7 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 - **Terisolasi dari SSH lokal:**
   - `~/.ssh/config` tidak dibaca otomatis; host dari sana hanya masuk lewat **impor (`I`)**.
   - `~/.ssh/known_hosts` dan ssh-agent sistem tidak dipakai.
-  - Private key disimpan di **keychain** (vault). Lihat [`12-isolasi-ssh.md`](12-isolasi-ssh.md).
+  - Private key disimpan di **keychain** (vault).
 
 ## Daftar host
 Host tampil sebagai **kartu** per grup. Tiap kartu berisi status (`●` tersambung, `◐` menyambung, `○` belum ada sesi), nama, waktu terakhir connect, `user@host`, OS server, dan tag. Detail host terpilih ada di bawah grid.
@@ -59,7 +59,7 @@ Host tampil sebagai **kartu** per grup. Tiap kartu berisi status (`●` tersambu
 | `s` | SFTP ke host terpilih |
 | `f` | port forwarding |
 | `x` | snippet |
-| `n` | **host baru lewat wizard 5 langkah** (lihat [`13-wizard-host.md`](13-wizard-host.md)) |
+| `n` | **host baru lewat wizard 5 langkah** |
 | `e` `d` | edit (form lengkap) / hapus |
 | `I` | impor dari `~/.ssh/config` (host, ProxyJump, key → keychain) |
 | `i` `m` | kelola identitas / grup / **keychain** (`m`, lalu `Tab`) |
@@ -98,7 +98,7 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 
 ### Mengubah tombol
 - Prefix dan tombol-tombol di atas, juga tombol daftar host, bisa diubah lewat `[keys]` di `~/.config/shelm/settings.toml`, misalnya `prefix = "C-b"` agar sama dengan tmux. Bantuan `?` dan status bar ikut menampilkan tombol yang baru.
-- Jalankan `shelm keys` untuk melihat semua nama aksi dan tombol bawaannya, siap disalin. Detail: [`34-m27-tombol.md`](34-m27-tombol.md).
+- Jalankan `shelm keys` untuk melihat semua nama aksi dan tombol bawaannya, siap disalin.
 
 ### Update shelm
 - Saat dibuka dan selama terbuka (maksimal sekali sehari), shelm mengecek versi baru di GitHub. Bila ada, tab bar menampilkan `↑ update 0.3.0`.
@@ -107,12 +107,12 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
   - tar.gz: binary diganti langsung.
 
   Setelah itu `Enter` untuk restart; tab dan split kembali.
-- `a` di dialog mematikan/menyalakan cek otomatis (`update_check` di `~/.config/shelm/settings.toml`). Lihat [`29-m22-update.md`](29-m22-update.md).
+- `a` di dialog mematikan/menyalakan cek otomatis (`update_check` di `~/.config/shelm/settings.toml`).
 
 ### Workspace
 - `w` di daftar host (atau `^a W` di sesi) membuka panel workspace. `n` menyimpan tab yang sedang terbuka (host tiap pane, split, SFTP, folder) dengan nama; `Enter` membukanya lagi sebagai tab baru. Host yang sudah tersambung tidak login ulang, dan host lain cukup login sekali.
 - `s` menimpa workspace terpilih dengan tab sekarang, `e` ganti nama, `d` hapus.
-- Disimpan di `~/.config/shelm/workspaces.toml` dan bisa diedit tangan; layout ditulis ringkas seperti `v(0, h(1, 2))@60`. Pane SFTP ikut menyimpan folder kedua panelnya (`local` / `remote`). Lihat [`28-m21-workspace.md`](28-m21-workspace.md).
+- Disimpan di `~/.config/shelm/workspaces.toml` dan bisa diedit tangan; layout ditulis ringkas seperti `v(0, h(1, 2))@60`. Pane SFTP ikut menyimpan folder kedua panelnya (`local` / `remote`).
 
 ### Session log
 - `^a g` merekam output pane aktif ke `~/.local/state/shelm/logs/<host>/`. Tekan lagi untuk berhenti. Selama merekam, status bar menampilkan ` REC ` dan tab ditandai `◉`.
@@ -124,7 +124,7 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 - Field **Color** di form host atau grup (atau `color = "red"` di `hosts.toml`) memberi warna aksen: border kartu di daftar host, strip `▌` di depan nomor tab, dan garis pemisah pane yang aktif. Gunanya agar server production tidak tertukar dengan staging.
 - Nilainya nama (`red`, `yellow`, `green`, `blue`, `magenta`, `cyan`, `white`, `gray`, `light-red`, …) atau `#rrggbb`. Kosong = ikut grup / `[defaults]`, `-` = tanpa warna walau grup berwarna.
 - Host berwarna **merah** dianggap production: snippet multi-host menampilkan badge PROD dan meminta konfirmasi, sama seperti host bertag `prod`.
-- Wizard host baru punya pilihan warna di langkah 4. Lihat [`32-m25-warna-host.md`](32-m25-warna-host.md).
+- Wizard host baru punya pilihan warna di langkah 4.
 
 ### Copy teks
 - **Drag mouse** untuk memilih teks. Teks langsung disalin saat tombol dilepas.
