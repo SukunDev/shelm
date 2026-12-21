@@ -23,6 +23,20 @@ pub enum Prompt {
         retry: bool,
         vault_key: Option<String>,
     },
+    /// Satu pertanyaan login keyboard-interactive dari server (M26), mis.
+    /// password lewat PAM atau kode 2FA. `name` dan `instructions` dari
+    /// server (boleh kosong); `echo` = jawaban boleh terlihat saat diketik.
+    /// `vault_key` hanya diisi untuk pertanyaan yang berupa password.
+    KbdInteractive {
+        user: String,
+        host: String,
+        name: String,
+        instructions: String,
+        text: String,
+        echo: bool,
+        retry: bool,
+        vault_key: Option<String>,
+    },
     /// Private key dari keychain; dijawab otomatis dari vault (tanpa input).
     VaultKey { name: String, vault_key: String },
     /// Rahasia lain yang hanya tersimpan di vault (mis. password SOCKS);
@@ -34,9 +48,9 @@ impl Prompt {
     /// Nama entri vault untuk rahasia yang diminta, bila ada.
     pub fn vault_key(&self) -> Option<&str> {
         match self {
-            Prompt::Passphrase { vault_key, .. } | Prompt::Password { vault_key, .. } => {
-                vault_key.as_deref()
-            }
+            Prompt::Passphrase { vault_key, .. }
+            | Prompt::Password { vault_key, .. }
+            | Prompt::KbdInteractive { vault_key, .. } => vault_key.as_deref(),
             Prompt::VaultKey { vault_key, .. } | Prompt::VaultSecret { vault_key, .. } => {
                 Some(vault_key)
             }
@@ -53,7 +67,9 @@ impl Prompt {
     pub fn is_retry(&self) -> bool {
         matches!(
             self,
-            Prompt::Passphrase { retry: true, .. } | Prompt::Password { retry: true, .. }
+            Prompt::Passphrase { retry: true, .. }
+                | Prompt::Password { retry: true, .. }
+                | Prompt::KbdInteractive { retry: true, .. }
         )
     }
 }

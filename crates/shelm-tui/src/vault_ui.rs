@@ -139,7 +139,10 @@ impl App {
             }
         }
         let input = match req.prompt {
-            Prompt::UnknownHostKey { .. } => LineInput::default(),
+            // Server minta jawaban terlihat (mis. username, kode yang diketik).
+            Prompt::UnknownHostKey { .. } | Prompt::KbdInteractive { echo: true, .. } => {
+                LineInput::default()
+            }
             _ => LineInput::masked(),
         };
         self.prompts.push_back(ActivePrompt {
@@ -191,12 +194,15 @@ impl App {
                     let Some(p) = self.prompts.pop_front() else {
                         return;
                     };
-                    if p.save
-                        && let Some(key) = p.req.prompt.vault_key()
-                    {
+                    if let Some(key) = p.req.prompt.vault_key() {
+                        // Jawaban terbaru menggantikan yang lama: password salah
+                        // dari percobaan sebelumnya tidak boleh ikut tersimpan,
+                        // juga bila "save" dimatikan di percobaan ini.
                         let list = self.pending_saves.entry(p.req.context).or_default();
                         list.retain(|(k, _)| k != key);
-                        list.push((key.to_string(), Zeroizing::new(secret.clone())));
+                        if p.save {
+                            list.push((key.to_string(), Zeroizing::new(secret.clone())));
+                        }
                     }
                     let _ = p.req.reply.send(PromptReply::Secret(secret));
                 }

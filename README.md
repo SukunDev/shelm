@@ -15,7 +15,7 @@ shelm adalah aplikasi TUI berbasis Rust untuk mengelola VPS. Host manager, termi
 - **Workspace**: simpan susunan tab dan split bernama, lalu buka lagi dengan satu login per host.
 - **Sambung ulang otomatis**: cukup login sekali untuk semua pane ke host yang sama.
 - **Vault terenkripsi**: password, passphrase, dan private key disimpan aman.
-- **Keychain dan jump host**: buat atau impor key, lalu connect lewat jump host berantai.
+- **Keychain, jump host, dan 2FA**: buat atau impor key, connect lewat jump host berantai, dan login ke server PAM atau 2FA (keyboard-interactive).
 - **SFTP dua panel**: transfer paralel, resume, chmod, dan edit file remote di `$EDITOR`.
 - **Port forwarding**: Local, Remote, dan SOCKS5, yang tersambung lagi sendiri, dengan kecepatan live.
 - **Snippet**: jalankan perintah di satu pane atau paralel di banyak host, dengan variabel `{{nama}}` yang ditanyakan saat dijalankan.

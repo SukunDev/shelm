@@ -151,7 +151,7 @@ Pane yang sesinya berakhir menampilkan pilihan: `r` sambung ulang, `x` tutup, `E
 Bila **koneksi SSH putus**, pane tidak langsung berakhir. Muncul hitungan mundur sambung ulang: percobaan pertama setelah 5 detik, lalu 10, 20, 40, dan 60 detik (maksimal 5 kali). `Enter` mencoba sekarang, `Esc` membatalkan, `x` menutup pane. Pane lain yang memakai koneksi yang sama ikut tersambung lewat satu login. Scrollback terminal dan direktori SFTP dipulihkan. `exit` di shell tidak memicu sambung ulang.
 
 ## Login & keamanan
-- Urutan login: **private key (keychain atau file) → password**. ssh-agent sistem tidak dipakai. Key dan user bisa diwariskan dari identitas, grup, atau `[defaults]`.
+- Urutan login: **private key (keychain atau file) → password → keyboard-interactive**. Keyboard-interactive dipakai untuk server yang menolak password biasa (login lewat PAM) dan untuk 2FA: setiap pertanyaan server, termasuk kode verifikasi, muncul di dialog **Server login**. Hanya password yang bisa disimpan ke vault; kode 2FA selalu diketik. ssh-agent sistem tidak dipakai. Key dan user bisa diwariskan dari identitas, grup, atau `[defaults]`.
 - **Keychain** (`m` → tab Keychain): `g` buat key ed25519, `i` impor key dari file, `c` salin public key. Di form, field **Key** diisi nama key keychain atau path file.
 - Host baru menampilkan fingerprint lebih dulu: `y` untuk percaya dan menyimpan, `o` hanya untuk sekali ini, `n` untuk menolak. Bila host key **berubah**, koneksi ditolak (peringatan MITM).
 - Password dan passphrase bisa disimpan ke **vault**. Centangnya ada di prompt (`Tab`), dan penyimpanan terjadi setelah login berhasil.

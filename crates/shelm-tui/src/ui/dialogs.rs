@@ -55,7 +55,9 @@ pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
                 Prompt::VaultKey { name, .. } => format!("Key \"{name}\""),
                 Prompt::VaultSecret { label, .. } => label.clone(),
                 Prompt::Passphrase { path, .. } => format!("Passphrase for {}", tilde(path)),
-                Prompt::Password { user, host, .. } => format!("Password for {user}@{host}"),
+                Prompt::Password { user, host, .. } | Prompt::KbdInteractive { user, host, .. } => {
+                    format!("Password for {user}@{host}")
+                }
                 Prompt::UnknownHostKey { .. } => String::new(),
             };
             (
@@ -74,6 +76,34 @@ pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
                 l.push(Line::from(Span::styled("Wrong password, try again.", red)));
             }
             (" Password ", l)
+        }
+        Prompt::KbdInteractive {
+            user,
+            host,
+            name,
+            instructions,
+            text,
+            retry,
+            ..
+        } => {
+            // Teks dari server: buang karakter kontrol, bungkus agar tinggi
+            // dialog sesuai isi.
+            let mut l = vec![Line::raw(format!("{user}@{host}"))];
+            for part in [name, instructions] {
+                for raw in clean_server_text(part).lines() {
+                    for w in super::wrap_text(raw, field_w + 4, 0) {
+                        l.push(Line::from(Span::styled(w, DIM)));
+                    }
+                }
+            }
+            if *retry {
+                l.push(Line::from(Span::styled("Login failed, try again.", red)));
+            }
+            l.push(Line::raw(""));
+            for w in super::wrap_text(clean_server_text(text).trim(), field_w + 4, 0) {
+                l.push(Line::raw(w));
+            }
+            (" Server login ", l)
         }
         Prompt::VaultKey { name, .. } => (
             " Keychain ",
@@ -150,6 +180,14 @@ pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
     if let (Some((row, col)), false) = (cursor_row, p.busy) {
         f.set_cursor_position((inner.x + col, inner.y + row as u16));
     }
+}
+
+/// Teks pertanyaan dari server tanpa karakter kontrol (kecuali baris baru),
+/// agar server tidak bisa menyisipkan escape sequence ke layar.
+fn clean_server_text(s: &str) -> String {
+    s.chars()
+        .filter(|c| *c == '\n' || !c.is_control())
+        .collect()
 }
 
 pub(super) fn draw_vault_modal(f: &mut Frame, m: &VaultModal, area: Rect) {

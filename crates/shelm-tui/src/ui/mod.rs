@@ -514,7 +514,7 @@ fn input_line<'a>(input: &LineInput, width: usize, active: bool) -> (Line<'a>, u
 }
 
 /// Bungkus teks per kata ke lebar `width`.
-fn wrap_text(text: &str, width: usize, _indent: usize) -> Vec<String> {
+pub(super) fn wrap_text(text: &str, width: usize, _indent: usize) -> Vec<String> {
     let width = width.max(10);
     let mut out = Vec::new();
     let mut line = String::new();

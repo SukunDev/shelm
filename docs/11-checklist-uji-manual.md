@@ -37,6 +37,8 @@
 - [ ] Grup dan identitas (`m`, `i`): host mewarisi user dan key
 - [ ] Prompt fingerprint muncul sekali, lalu tidak lagi
 - [ ] Login dengan password, lalu simpan ke vault, lalu connect ulang tanpa ditanya password
+- [ ] Server 2FA (Google Authenticator / Duo lewat PAM): dialog **Server login** menanyakan kode, kode tidak ditawarkan untuk disimpan, dan login berhasil (M26)
+- [ ] Server dengan `PasswordAuthentication no` (hanya PAM): login lewat dialog **Server login**, simpan ke vault, connect ulang tanpa ditanya (M26)
 - [ ] Vault: `L` mengunci, connect ulang meminta master password
 - [ ] Vault: `P` ganti master password. Password lama yang salah ditolak; setelah berhasil, password lama tidak bisa membuka vault dan host tetap connect tanpa prompt
 - [ ] Keychain: buat key ed25519 (`g`), salin public key (`c`), pasang ke `authorized_keys` VPS, lalu login dengan key itu
