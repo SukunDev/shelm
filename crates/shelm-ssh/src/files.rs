@@ -251,7 +251,7 @@ impl Fs {
                 use std::os::unix::fs::PermissionsExt;
                 tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
                     .await
-                    .with_context(|| format!("failed to change permissions on {path}"))
+                    .with_context(|| format!("failed to change permissions of {path}"))
             }
             #[cfg(not(unix))]
             Fs::Local => bail!("local chmod not supported on this system"),
@@ -262,9 +262,131 @@ impl Fs {
                 };
                 s.set_metadata(path, attrs)
                     .await
-                    .with_context(|| format!("failed to change permissions on {path}"))
+                    .with_context(|| format!("failed to change permissions of {path}"))
             }
         }
+    }
+
+    /// Semua isi `root` (rekursif), urut dari atas ke bawah: `(path, is_dir)`.
+    /// Symlink dilewati sama sekali (tidak diikuti dan tidak diubah), agar
+    /// operasi rekursif tidak keluar dari folder yang dipilih.
+    pub async fn walk(&self, root: &str) -> Result<Vec<(String, bool)>> {
+        let mut out: Vec<(String, bool)> = Vec::new();
+        let mut dirs = vec![root.to_string()];
+        while let Some(d) = dirs.pop() {
+            for e in self.list(&d).await? {
+                if e.is_link {
+                    continue;
+                }
+                let p = join(&d, &e.name);
+                if e.is_dir {
+                    dirs.push(p.clone());
+                }
+                out.push((p, e.is_dir));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Terapkan `f` ke `path`, dan bila `recursive` dan `path` direktori, ke
+    /// seluruh isinya juga. Isi dibaca lebih dulu, lalu diubah dari yang
+    /// terdalam, agar mode tanpa `x` pada direktori tidak menghalangi
+    /// pembacaan isinya. Mengembalikan jumlah item yang diubah.
+    async fn apply_tree<F, Fut>(
+        &self,
+        path: &str,
+        is_dir: bool,
+        recursive: bool,
+        f: F,
+    ) -> Result<usize>
+    where
+        F: Fn(String, bool) -> Fut,
+        Fut: std::future::Future<Output = Result<()>>,
+    {
+        let mut all = if recursive && is_dir {
+            self.walk(path).await?
+        } else {
+            Vec::new()
+        };
+        all.insert(0, (path.to_string(), is_dir));
+        for (p, d) in all.iter().rev() {
+            f(p.clone(), *d).await?;
+        }
+        Ok(all.len())
+    }
+
+    /// chmod dengan mode terpisah untuk direktori dan file (mis. 755 / 644).
+    pub async fn chmod_tree(
+        &self,
+        path: &str,
+        is_dir: bool,
+        recursive: bool,
+        (dir_mode, file_mode): (u32, u32),
+    ) -> Result<usize> {
+        self.apply_tree(path, is_dir, recursive, |p, d| async move {
+            self.chmod(&p, if d { dir_mode } else { file_mode }).await
+        })
+        .await
+    }
+
+    /// Ganti pemilik dan/atau grup (id numerik). `None` = tidak diubah.
+    pub async fn chown(&self, path: &str, uid: Option<u32>, gid: Option<u32>) -> Result<()> {
+        if uid.is_none() && gid.is_none() {
+            return Ok(());
+        }
+        match self {
+            #[cfg(unix)]
+            Fs::Local => {
+                let path = path.to_string();
+                tokio::task::spawn_blocking(move || {
+                    std::os::unix::fs::chown(&path, uid, gid).map_err(|e| (path, e))
+                })
+                .await?
+                .map_err(|(p, e)| {
+                    anyhow::Error::new(e).context(format!("failed to change owner of {p}"))
+                })
+            }
+            #[cfg(not(unix))]
+            Fs::Local => bail!("local chown not supported on this system"),
+            Fs::Remote(s) => {
+                // SFTP selalu mengirim uid dan gid berpasangan (nilai kosong
+                // terkirim sebagai 0 = root), jadi lengkapi dari stat dulu.
+                let (uid, gid) = match (uid, gid) {
+                    (Some(u), Some(g)) => (u, g),
+                    _ => {
+                        let m = s
+                            .metadata(path)
+                            .await
+                            .with_context(|| format!("failed to read {path}"))?;
+                        match (uid.or(m.uid), gid.or(m.gid)) {
+                            (Some(u), Some(g)) => (u, g),
+                            _ => bail!("server did not report the current owner of {path}"),
+                        }
+                    }
+                };
+                let attrs = FileAttributes {
+                    uid: Some(uid),
+                    gid: Some(gid),
+                    ..FileAttributes::empty()
+                };
+                s.set_metadata(path, attrs)
+                    .await
+                    .with_context(|| format!("failed to change owner of {path}"))
+            }
+        }
+    }
+
+    pub async fn chown_tree(
+        &self,
+        path: &str,
+        is_dir: bool,
+        recursive: bool,
+        (uid, gid): (Option<u32>, Option<u32>),
+    ) -> Result<usize> {
+        self.apply_tree(path, is_dir, recursive, |p, _| async move {
+            self.chown(&p, uid, gid).await
+        })
+        .await
     }
 
     /// Ukuran file biasa di `path`; `None` bila tidak ada atau bukan file.
@@ -825,6 +947,94 @@ mod tests {
             Fs::Local.file_size(dir.path().to_str().unwrap()).await,
             None
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn chmod_tree_recursive_split_modes_and_skips_links() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("site");
+        std::fs::create_dir_all(root.join("a/b")).unwrap();
+        std::fs::write(root.join("a/b/f.txt"), b"1").unwrap();
+        std::fs::write(root.join("top.txt"), b"1").unwrap();
+        let outside = dir.path().join("outside.txt");
+        std::fs::write(&outside, b"1").unwrap();
+        std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
+        let mode =
+            |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+        let r = root.to_str().unwrap();
+        // Tanpa -R: hanya folder itu sendiri.
+        assert_eq!(
+            Fs::Local
+                .chmod_tree(r, true, false, (0o700, 0o600))
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(mode(&root), 0o700);
+        let top_before = mode(&root.join("top.txt"));
+        Fs::Local
+            .chmod_tree(r, true, false, (0o700, 0o600))
+            .await
+            .unwrap();
+        assert_eq!(
+            mode(&root.join("top.txt")),
+            top_before,
+            "isi tidak tersentuh"
+        );
+        // -R dengan mode tanpa x di folder tetap sampai ke isi terdalam.
+        let n = Fs::Local
+            .chmod_tree(r, true, true, (0o750, 0o640))
+            .await
+            .unwrap();
+        assert_eq!(n, 5);
+        assert_eq!(mode(&root), 0o750);
+        assert_eq!(mode(&root.join("a/b")), 0o750);
+        assert_eq!(mode(&root.join("a/b/f.txt")), 0o640);
+        assert_eq!(mode(&root.join("top.txt")), 0o640);
+        assert_eq!(mode(&outside), 0o600, "symlink tidak diikuti");
+        // Mode folder tanpa x: isi dibaca lebih dulu, jadi tetap berhasil.
+        assert_eq!(
+            Fs::Local
+                .chmod_tree(r, true, true, (0o600, 0o600))
+                .await
+                .unwrap(),
+            5
+        );
+        Fs::Local.chmod(r, 0o700).await.unwrap();
+        Fs::Local
+            .chmod(root.join("a").to_str().unwrap(), 0o700)
+            .await
+            .unwrap();
+        Fs::Local
+            .chmod(root.join("a/b").to_str().unwrap(), 0o700)
+            .await
+            .unwrap();
+        assert_eq!(mode(&root.join("a/b/f.txt")), 0o600);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn local_chown_to_self_is_ok() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("x");
+        std::fs::write(&f, b"1").unwrap();
+        let m = std::fs::metadata(&f).unwrap();
+        let p = f.to_str().unwrap();
+        Fs::Local.chown(p, None, Some(m.gid())).await.unwrap();
+        let n = Fs::Local
+            .chown_tree(
+                dir.path().to_str().unwrap(),
+                true,
+                true,
+                (Some(m.uid()), None),
+            )
+            .await
+            .unwrap();
+        assert_eq!(n, 2);
     }
 
     #[tokio::test]

@@ -100,11 +100,13 @@ impl App {
             Some(SftpInput::Mkdir(i))
             | Some(SftpInput::Filter(i))
             | Some(SftpInput::Rename { input: i, .. })
-            | Some(SftpInput::Chmod { input: i, .. }) => {
+            | Some(SftpInput::Chmod { input: i, .. })
+            | Some(SftpInput::Chown { input: i, .. }) => {
                 let label = match &v.input {
                     Some(SftpInput::Mkdir(_)) => " New directory: ",
                     Some(SftpInput::Filter(_)) => " Filter: ",
-                    Some(SftpInput::Chmod { .. }) => " chmod (octal): ",
+                    Some(SftpInput::Chmod { .. }) => " chmod [-R] mode[/file mode]: ",
+                    Some(SftpInput::Chown { .. }) => " chown [-R] user[:group]: ",
                     _ => " New name: ",
                 };
                 let (text, cur) =
@@ -168,6 +170,7 @@ impl App {
                 ("m", "mkdir"),
                 ("D", "delete"),
                 ("p", "chmod"),
+                ("o", "chown"),
                 ("/", "filter"),
                 (".", "hidden"),
                 ("C", "cancel transfer"),

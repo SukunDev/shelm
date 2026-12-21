@@ -217,6 +217,15 @@ pub(super) fn sftp_browse_key(
                 input: LineInput::new(init),
             });
         }
+        KeyCode::Char('o') => {
+            let items = p.targets(show);
+            if !items.is_empty() {
+                v.input = Some(SftpInput::Chown {
+                    items,
+                    input: LineInput::default(),
+                });
+            }
+        }
         KeyCode::Char('D') | KeyCode::Delete | KeyCode::F(8) => {
             let items = p.targets(show);
             if !items.is_empty() {
@@ -281,7 +290,8 @@ pub(super) fn sftp_input_key(
         SftpInput::Mkdir(i)
         | SftpInput::Filter(i)
         | SftpInput::Rename { input: i, .. }
-        | SftpInput::Chmod { input: i, .. } => Some(i),
+        | SftpInput::Chmod { input: i, .. }
+        | SftpInput::Chown { input: i, .. } => Some(i),
         _ => None,
     };
     if let Some(field) = field {
@@ -306,7 +316,7 @@ pub(super) fn sftp_input_key(
                             });
                         }
                     }
-                    Some(SftpInput::Chmod { items, input }) => match parse_mode(input.text()) {
+                    Some(SftpInput::Chmod { items, input }) => match parse_chmod(input.text()) {
                         Some(mode) => {
                             let fs = p.fs.clone();
                             v.panels[side].marked.clear();
@@ -319,10 +329,31 @@ pub(super) fn sftp_input_key(
                         }
                         None => {
                             *flash = Some((
-                                "Invalid mode: use 3–4 octal digits, e.g. 644 or 0755".into(),
+                                "Invalid mode: use 3–4 octal digits, e.g. 644, 0755 or -R 755/644"
+                                    .into(),
                                 true,
                             ));
                             v.input = Some(SftpInput::Chmod { items, input });
+                        }
+                    },
+                    Some(SftpInput::Chown { items, input }) => match parse_chown(input.text()) {
+                        Some(spec) => {
+                            let fs = p.fs.clone();
+                            let conn = fs.is_remote().then(|| v.conn.clone());
+                            v.panels[side].marked.clear();
+                            jobs.push(Job::Op {
+                                side,
+                                fs,
+                                op: Op::Chown { items, spec, conn },
+                                select: None,
+                            });
+                        }
+                        None => {
+                            *flash = Some((
+                                "Invalid owner: use user, user:group or :group".into(),
+                                true,
+                            ));
+                            v.input = Some(SftpInput::Chown { items, input });
                         }
                     },
                     Some(SftpInput::Rename { from, input }) => {

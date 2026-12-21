@@ -134,6 +134,10 @@ pub enum SftpInput {
         items: Vec<Item>,
         input: LineInput,
     },
+    Chown {
+        items: Vec<Item>,
+        input: LineInput,
+    },
     /// File di server berubah sejak dibuka untuk diedit.
     EditConflict(Box<EditJob>),
 }
@@ -213,6 +217,99 @@ pub(crate) fn parse_mode(s: &str) -> Option<u32> {
         return None;
     }
     u32::from_str_radix(s, 8).ok()
+}
+
+/// Isi kotak chmod: `[-R] MODE[/FILEMODE]`. Dengan dua mode, yang pertama
+/// untuk direktori dan yang kedua untuk file (mis. `-R 755/644`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ChmodSpec {
+    pub recursive: bool,
+    pub dir: u32,
+    pub file: u32,
+}
+
+/// Pisahkan flag `-R` di depan (boleh huruf kecil).
+fn split_recursive(s: &str) -> (bool, &str) {
+    let s = s.trim();
+    match s.split_once(char::is_whitespace) {
+        Some((f, rest)) if f == "-R" || f == "-r" => (true, rest.trim()),
+        _ => (false, s),
+    }
+}
+
+pub(crate) fn parse_chmod(s: &str) -> Option<ChmodSpec> {
+    let (recursive, rest) = split_recursive(s);
+    let (dir, file) = match rest.split_once('/') {
+        Some((d, f)) => (parse_mode(d)?, parse_mode(f)?),
+        None => {
+            let m = parse_mode(rest)?;
+            (m, m)
+        }
+    };
+    Some(ChmodSpec {
+        recursive,
+        dir,
+        file,
+    })
+}
+
+/// Pemilik atau grup: angka (uid/gid) atau nama.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum OwnerId {
+    Num(u32),
+    Name(String),
+}
+
+/// Isi kotak chown: `[-R] USER[:GROUP]` atau `[-R] :GROUP`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ChownSpec {
+    pub recursive: bool,
+    pub user: Option<OwnerId>,
+    pub group: Option<OwnerId>,
+}
+
+fn parse_owner_id(s: &str) -> Option<OwnerId> {
+    if s.bytes().all(|b| b.is_ascii_digit()) {
+        return s.parse().ok().map(OwnerId::Num);
+    }
+    // Nama user/grup gaya POSIX; sekaligus aman dipakai di perintah shell.
+    let mut it = s.chars();
+    let first = it.next()?;
+    let ok = s.len() <= 64
+        && (first.is_ascii_alphabetic() || first == '_')
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c));
+    ok.then(|| OwnerId::Name(s.to_string()))
+}
+
+pub(crate) fn parse_chown(s: &str) -> Option<ChownSpec> {
+    let (recursive, rest) = split_recursive(s);
+    if rest.is_empty() || rest.contains(char::is_whitespace) {
+        return None;
+    }
+    let (user, group) = match rest.split_once(':') {
+        Some((u, g)) => (
+            (!u.is_empty()).then_some(u),
+            Some(g).filter(|g| !g.is_empty()),
+        ),
+        None => (Some(rest), None),
+    };
+    // `user:` (grup login) tidak didukung: grupnya harus ditulis.
+    if rest.ends_with(':') {
+        return None;
+    }
+    Some(ChownSpec {
+        recursive,
+        user: match user {
+            Some(u) => Some(parse_owner_id(u)?),
+            None => None,
+        },
+        group: match group {
+            Some(g) => Some(parse_owner_id(g)?),
+            None => None,
+        },
+    })
+    .filter(|c| c.user.is_some() || c.group.is_some())
 }
 
 /// "1.5 MB" dsb.
@@ -329,6 +426,45 @@ mod tests {
         assert_eq!(parse_mode("4755"), Some(0o4755));
         for bad in ["8", "abc", "", "77777", "-1", "6 4"] {
             assert_eq!(parse_mode(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn chmod_spec_parsing() {
+        let spec = |r, d, f| {
+            Some(ChmodSpec {
+                recursive: r,
+                dir: d,
+                file: f,
+            })
+        };
+        assert_eq!(parse_chmod("644"), spec(false, 0o644, 0o644));
+        assert_eq!(parse_chmod(" -R 755 "), spec(true, 0o755, 0o755));
+        assert_eq!(parse_chmod("-r 755/644"), spec(true, 0o755, 0o644));
+        assert_eq!(parse_chmod("750/640"), spec(false, 0o750, 0o640));
+        for bad in ["", "-R", "-R abc", "755/", "/644", "-x 755", "755 644"] {
+            assert_eq!(parse_chmod(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn chown_spec_parsing() {
+        use OwnerId::*;
+        let c = parse_chown("-R www-data:www-data").unwrap();
+        assert!(c.recursive);
+        assert_eq!(c.user, Some(Name("www-data".into())));
+        assert_eq!(c.group, Some(Name("www-data".into())));
+        let c = parse_chown("1000").unwrap();
+        assert_eq!(
+            (c.user, c.group, c.recursive),
+            (Some(Num(1000)), None, false)
+        );
+        let c = parse_chown(":docker").unwrap();
+        assert_eq!((c.user, c.group), (None, Some(Name("docker".into()))));
+        for bad in [
+            "", ":", "-R", "bob:", "a b", "bob;rm", "$(x)", "-bob", "9bob",
+        ] {
+            assert_eq!(parse_chown(bad), None, "{bad:?}");
         }
     }
 }

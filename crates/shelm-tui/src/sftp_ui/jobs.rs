@@ -133,23 +133,53 @@ impl App {
                             .await
                             .map(|_| "Renamed".to_string())
                             .map_err(|e| format!("Failed to rename: {e:#}")),
-                        Op::Chmod(items, mode) => {
-                            let mut r = Ok(());
+                        Op::Chmod(items, spec) => {
+                            let mut r = Ok(0);
                             for it in &items {
-                                if let Err(e) = fs.chmod(&it.path, mode).await {
-                                    r = Err(format!(
-                                        "Failed to change permissions of \"{}\": {e:#}",
-                                        name(&it.path)
-                                    ));
-                                    break;
+                                let modes = (spec.dir, spec.file);
+                                match fs
+                                    .chmod_tree(&it.path, it.is_dir, spec.recursive, modes)
+                                    .await
+                                {
+                                    Ok(n) => r = r.map(|t| t + n),
+                                    Err(e) => {
+                                        r = Err(format!("Failed to change permissions: {e:#}"));
+                                        break;
+                                    }
                                 }
                             }
-                            r.map(|_| {
-                                format!(
-                                    "Permissions changed ({})",
-                                    crate::plural(items.len(), "item", "")
-                                )
+                            r.map(|n| {
+                                format!("Permissions changed ({})", crate::plural(n, "item", ""))
                             })
+                        }
+                        Op::Chown { items, spec, conn } => 'chown: {
+                            let conn = conn.as_deref();
+                            let mut ids = (None, None);
+                            for (slot, id, group) in [
+                                (&mut ids.0, &spec.user, false),
+                                (&mut ids.1, &spec.group, true),
+                            ] {
+                                if let Some(id) = id {
+                                    match resolve_id(id, group, conn).await {
+                                        Ok(n) => *slot = Some(n),
+                                        Err(e) => break 'chown Err(e),
+                                    }
+                                }
+                            }
+                            let mut r = Ok(0);
+                            for it in &items {
+                                match fs
+                                    .chown_tree(&it.path, it.is_dir, spec.recursive, ids)
+                                    .await
+                                {
+                                    Ok(n) => r = r.map(|t| t + n),
+                                    Err(e) => {
+                                        r = Err(format!("Failed to change owner: {e:#}"));
+                                        break;
+                                    }
+                                }
+                            }
+                            r.map(|n| format!("Owner changed ({})", crate::plural(n, "item", "")))
                         }
                         Op::Delete(items) => {
                             let mut r = Ok(());
@@ -362,7 +392,65 @@ pub(crate) enum Op {
     Mkdir(String),
     Rename(String, String),
     Delete(Vec<Item>),
-    Chmod(Vec<Item>, u32),
+    Chmod(Vec<Item>, ChmodSpec),
+    Chown {
+        items: Vec<Item>,
+        spec: ChownSpec,
+        /// Untuk mencari id dari nama di server; `None` = panel lokal.
+        conn: Option<Arc<Connection>>,
+    },
+}
+
+/// Ubah nama user/grup menjadi id numerik, di server (lewat exec) atau di
+/// mesin lokal. Nama sudah divalidasi `parse_chown`, jadi aman di perintah.
+async fn resolve_id(id: &OwnerId, group: bool, conn: Option<&Connection>) -> Result<u32, String> {
+    let name = match id {
+        OwnerId::Num(n) => return Ok(*n),
+        OwnerId::Name(n) => n,
+    };
+    let cmd = if group {
+        format!("getent group {name}")
+    } else {
+        format!("id -u {name}")
+    };
+    let out = match conn {
+        Some(c) => {
+            let buf = Arc::new(std::sync::Mutex::new(Vec::new()));
+            match shelm_ssh::exec::exec(c, &cmd, buf.clone()).await {
+                Ok(Some(0)) => String::from_utf8_lossy(&buf.lock().unwrap()).into_owned(),
+                Ok(_) => String::new(),
+                Err(e) => return Err(format!("Failed to look up \"{name}\": {e:#}")),
+            }
+        }
+        None => {
+            let mut parts = cmd.split(' ');
+            let prog = parts.next().unwrap_or_default();
+            match tokio::process::Command::new(prog)
+                .args(parts)
+                .output()
+                .await
+            {
+                Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).into_owned(),
+                _ => String::new(),
+            }
+        }
+    };
+    // `id -u` → "1000"; `getent group` → "nama:x:1000:anggota".
+    let field = if group {
+        out.trim().split(':').nth(2).unwrap_or("")
+    } else {
+        out.trim()
+    };
+    field.trim().parse().map_err(|_| {
+        let what = if group { "group" } else { "user" };
+        let num = if group { "GID" } else { "UID" };
+        let place = if conn.is_some() {
+            "on the server"
+        } else {
+            "on this machine"
+        };
+        format!("No {what} \"{name}\" {place}; try a numeric {num}")
+    })
 }
 
 pub(super) fn open_dir(

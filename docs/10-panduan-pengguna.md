@@ -22,7 +22,7 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `~/.config/shelm/identities.toml` | identitas (user + key) |
 | `~/.config/shelm/forwards.toml` | rule port forwarding |
 | `~/.config/shelm/snippets.toml` | snippet |
-| `~/.config/shelm/settings.toml` | setelan umum (`update_check`, `snippet_parallel`, `[keys]`) |
+| `~/.config/shelm/settings.toml` | setelan umum (`update_check`, `snippet_parallel`, `log_retention_days`, `[keys]`) |
 | `~/.local/state/shelm/update.json` | hasil cek update terakhir |
 | `~/.config/shelm/workspaces.toml` | workspace: susunan tab dan split bernama |
 | `~/.config/shelm/keys.toml` | keychain: nama, fingerprint, public key (tanpa private key) |
@@ -31,10 +31,10 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `~/.local/state/shelm/specs.json` | cache specs VPS per host |
 | `~/.local/state/shelm/recent.json` | waktu terakhir connect per host |
 | `~/.local/state/shelm/snippet-vars.json` | nilai variabel snippet terakhir |
-| `~/.local/state/shelm/snippet-runs/*.txt` | hasil snippet multi-host yang disimpan dengan `s`, permission 0600 |
-| `~/.local/state/shelm/logs/<host>/*.log` | session log teks bersih (`^a g` atau `log = true`), permission 0600 |
+| `~/.local/state/shelm/snippet-runs/*.txt` | hasil snippet multi-host yang disimpan dengan `s`, permission 0600. Dihapus otomatis setelah `log_retention_days` hari |
+| `~/.local/state/shelm/logs/<host>/*.log` | session log teks bersih (`^a g` atau `log = true`), permission 0600. Dihapus otomatis setelah `log_retention_days` hari |
 | `~/.local/state/shelm/session.json` | snapshot sesi terakhir (layout, isi layar, folder). **Tidak dienkripsi**, permission 0600 |
-| `~/.local/state/shelm/shelm.log` | log debug. Atur levelnya dengan `SHELM_LOG=debug shelm` |
+| `~/.local/state/shelm/shelm.log` | log debug. Atur levelnya dengan `SHELM_LOG=debug shelm`. Di atas 5 MB dipindah ke `shelm.log.old` saat start |
 
 - Semua file TOML boleh diedit manual. Komentarmu tetap utuh walau ada perubahan dari aplikasi.
 - **Terisolasi dari SSH lokal:**
@@ -118,6 +118,7 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 - `^a g` merekam output pane aktif ke `~/.local/state/shelm/logs/<host>/`. Tekan lagi untuk berhenti. Selama merekam, status bar menampilkan ` REC ` dan tab ditandai `◉`.
 - Isinya teks bersih tanpa kode warna. Progress bar hanya tersimpan keadaan akhirnya, dan isi aplikasi layar penuh (vim, htop) diganti satu baris `── full-screen app ──`.
 - Agar host selalu direkam sejak connect, isi field **Log** dengan `y` di form host atau grup, atau tulis `log = true` di `hosts.toml`. Rekaman berlanjut di file yang sama saat koneksi disambung ulang.
+- Saat shelm dibuka, session log dan hasil snippet yang lebih tua dari 90 hari dihapus. Ubah dengan `log_retention_days = 30` di `settings.toml`, atau `0` agar disimpan selamanya.
 
 ### Warna host
 - Field **Color** di form host atau grup (atau `color = "red"` di `hosts.toml`) memberi warna aksen: border kartu di daftar host, strip `▌` di depan nomor tab, dan garis pemisah pane yang aktif. Gunanya agar server production tidak tertukar dengan staging.
@@ -168,7 +169,9 @@ Bila **koneksi SSH putus**, pane tidak langsung berakhir. Muncul hitungan mundur
 - **Jump host:** isi field "Jump host" di host atau grup, atau pakai `ProxyJump` di ssh config.
 
 ## SFTP
-`Tab` pindah panel · `Enter`/`⌫` masuk atau naik · `Space` tandai · `c` salin ke panel seberang · `r` rename · `m` mkdir · `D` hapus · `v` lihat isi file · `e` edit di `$EDITOR` · `p` chmod · `/` filter · `.` file tersembunyi · `C` batalkan transfer.
+`Tab` pindah panel · `Enter`/`⌫` masuk atau naik · `Space` tandai · `c` salin ke panel seberang · `r` rename · `m` mkdir · `D` hapus · `v` lihat isi file · `e` edit di `$EDITOR` · `p` chmod · `o` chown · `/` filter · `.` file tersembunyi · `C` batalkan transfer.
+
+`p` menerima `644`, `-R 755` (masuk ke seluruh isi folder), atau `-R 755/644` (direktori 755, file 644). `o` mengganti pemilik: `www-data`, `www-data:www-data`, `:docker`, atau id numerik, dengan `-R` untuk seluruh isi folder. Mode rekursif melewati symlink.
 
 Transfer menyalin hingga 4 file bersamaan. Bila nama file sudah ada di tujuan, pilih `o` (*overwrite*) untuk menimpa atau `r` (*resume*) untuk melanjutkan transfer yang sempat terputus atau dibatalkan.
 
