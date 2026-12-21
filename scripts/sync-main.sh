@@ -64,10 +64,7 @@ if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
   exit 1
 fi
 
-if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
-  git commit -q --no-edit
-else
-  git commit -q -m "chore: sinkron dari $SRC" || true
-fi
+# Pesan eksplisit: `--no-edit` ikut menyalin daftar "Conflicts" ke pesan.
+git commit -q -m "chore: sinkron dari $SRC" || true
 echo "main siap: $(git log --oneline -1)"
 echo "Periksa lalu: git push origin $DST"
