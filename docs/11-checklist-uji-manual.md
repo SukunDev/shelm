@@ -101,10 +101,15 @@
 - [ ] Host dengan password yang tidak disimpan: setelah putus, rule menjadi "perlu login manual", dan `Enter` meminta password
 - [ ] Unduh file besar lewat forward: kolom STATUS menampilkan `↓…M/s` selama unduhan, lalu kembali ke total byte setelah selesai (M15)
 
+## Warna host (M25)
+- [ ] Grup `color = "red"`: kartu, strip tab, dan pemisah split merah. Di terminal 16 warna (mis. `TERM=xterm` tanpa true color) warnanya tetap terbaca
+- [ ] `#rrggbb` di terminal true color tampil sesuai; edit warna lewat `e` langsung terlihat di tab yang sudah terbuka
+
 ## Snippets (M5)
 - [ ] Buat snippet, lalu jalankan di pane, tempel, dan jalankan di semua pane
 - [ ] Jalankan di banyak VPS sekaligus. Hasil per host dan exit code benar
 - [ ] Host bertag prod meminta konfirmasi
+- [ ] Host dengan `color = "red"` (tanpa tag prod) juga mendapat badge PROD dan konfirmasi (M25)
 - [ ] Jalankan snippet di beberapa VPS, lalu `s` di tab hasil: file di `~/.local/state/shelm/snippet-runs/` berisi output semua host dan exit code-nya (M19)
 - [ ] Snippet dengan `{{dir:/var/log}}`: form isian muncul, nilai diingat saat dijalankan lagi, dan `docker ps --format '{{.Names}}'` jalan tanpa form (M16)
 - [ ] `snippet_parallel = 2` di `~/.config/shelm/settings.toml`, lalu snippet `sleep 5; hostname` ke 4 host: host selesai dua-dua (M24)

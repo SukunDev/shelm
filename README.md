@@ -8,7 +8,7 @@ shelm adalah aplikasi TUI berbasis Rust untuk mengelola VPS. Host manager, termi
 
 ## Fitur
 
-- **Host manager**: kartu per grup, filter grup/tag, urut terakhir dipakai, dan specs VPS (OS, CPU, RAM, disk).
+- **Host manager**: kartu per grup, filter grup/tag, urut terakhir dipakai, warna aksen per host (merah untuk production), dan specs VPS (OS, CPU, RAM, disk).
 - **Terminal multi-tab dan split pane**: true color dan mouse, nyaman untuk vim, htop, dan tmux.
 - **Session log**: rekam output terminal ke file teks bersih, manual (`^a g`) atau otomatis per host.
 - **Sesi dipulihkan**: tab, split, isi layar, dan folder terakhir kembali saat shelm dibuka lagi.

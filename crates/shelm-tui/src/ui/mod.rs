@@ -27,6 +27,17 @@ use crate::tabs::TabStatus;
 use crate::textinput::LineInput;
 
 impl App {
+    /// Warna aksen host sebuah pane (M25). Dibaca dari daftar host terkini
+    /// agar edit warna langsung terlihat di tab yang sudah terbuka; host yang
+    /// sudah dihapus memakai warna saat pane dibuka.
+    pub(crate) fn pane_color(&self, p: &crate::tabs::Pane) -> Option<shelm_core::HostColor> {
+        self.list
+            .entries
+            .iter()
+            .find(|e| e.source == p.source)
+            .map_or(p.target.color, |e| e.target.color)
+    }
+
     pub(crate) fn draw(&self, f: &mut Frame) {
         let area = f.area();
         let [top, body, bottom] = Layout::vertical([
@@ -77,7 +88,14 @@ impl App {
                 Style::new()
             };
             spans.push(Span::raw(" "));
-            spans.push(Span::styled(format!(" {}:{} ", i + 1, t.name()), base));
+            // Warna host (M25): strip di depan nomor tab, lebar tetap sama.
+            match t.focused().and_then(|p| self.pane_color(p)) {
+                Some(c) => {
+                    spans.push(Span::styled("▌", base.fg(theme::host_accent(c))));
+                    spans.push(Span::styled(format!("{}:{} ", i + 1, t.name()), base));
+                }
+                None => spans.push(Span::styled(format!(" {}:{} ", i + 1, t.name()), base)),
+            }
             spans.push(Span::styled(sym, base.fg(color)));
             if t.panes.iter().any(|p| is_logging(&p.log)) {
                 spans.push(Span::styled("◉", base.fg(Color::Red)));

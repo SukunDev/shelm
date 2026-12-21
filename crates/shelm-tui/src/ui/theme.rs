@@ -41,11 +41,37 @@ pub fn chip(active: bool) -> Style {
     }
 }
 
-/// Border kartu host.
-pub fn card_border(selected: bool) -> Style {
-    if selected {
-        Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)
-    } else {
-        Style::new().fg(Color::Indexed(240))
+/// Border kartu host; `accent` = warna host (M25).
+pub fn card_border(selected: bool, accent: Option<Color>) -> Style {
+    match (selected, accent) {
+        (true, a) => Style::new()
+            .fg(a.unwrap_or(ACCENT))
+            .add_modifier(Modifier::BOLD),
+        (false, Some(a)) => Style::new().fg(a),
+        (false, None) => Style::new().fg(Color::Indexed(240)),
+    }
+}
+
+/// Warna ratatui untuk warna aksen host.
+pub fn host_accent(c: shelm_core::HostColor) -> Color {
+    use shelm_core::{HostColor, NamedColor as N};
+    match c {
+        HostColor::Rgb(r, g, b) => Color::Rgb(r, g, b),
+        HostColor::Named(n) => match n {
+            N::Red => Color::Red,
+            N::Green => Color::Green,
+            N::Yellow => Color::Yellow,
+            N::Blue => Color::Blue,
+            N::Magenta => Color::Magenta,
+            N::Cyan => Color::Cyan,
+            N::White => Color::White,
+            N::Gray => Color::Gray,
+            N::LightRed => Color::LightRed,
+            N::LightGreen => Color::LightGreen,
+            N::LightYellow => Color::LightYellow,
+            N::LightBlue => Color::LightBlue,
+            N::LightMagenta => Color::LightMagenta,
+            N::LightCyan => Color::LightCyan,
+        },
     }
 }

@@ -202,13 +202,15 @@ pub struct SnipEvent {
     pub ctx: Option<PaneId>,
 }
 
-/// Host yang dianggap produksi: tag atau grup mengandung "prod".
-fn is_prod(e: &Entry) -> bool {
+/// Host yang dianggap produksi: tag atau grup mengandung "prod", atau warna
+/// host merah (M25).
+pub(crate) fn is_prod(e: &Entry) -> bool {
     e.host
         .tags
         .iter()
         .any(|t| t.to_lowercase().contains("prod"))
         || e.group_label.to_lowercase().contains("prod")
+        || e.target.color.is_some_and(|c| c.is_red())
 }
 
 fn key_of(src: &Source) -> String {

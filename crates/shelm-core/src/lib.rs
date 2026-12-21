@@ -2,6 +2,7 @@
 //! setting dari group, identitas, keychain, vault, forward, snippet, dan
 //! parser `~/.ssh/config` untuk impor eksplisit.
 
+pub mod color;
 pub mod forwards;
 pub mod hosts;
 pub mod identities;
@@ -17,6 +18,7 @@ pub mod update;
 pub mod vault;
 pub mod workspaces;
 
+pub use color::{HostColor, NamedColor};
 pub use forwards::{Forward, ForwardKind, ForwardsFile};
 pub use hosts::{Defaults, Group, Host, HostsFile};
 pub use identities::{IdentitiesFile, Identity};
@@ -48,6 +50,8 @@ pub struct HostTarget {
     pub jumps: Vec<HostTarget>,
     /// Sesi terminal otomatis direkam ke file log sejak connect.
     pub log: bool,
+    /// Warna aksen host (M25); `None` = tanpa warna.
+    pub color: Option<HostColor>,
 }
 
 impl HostTarget {

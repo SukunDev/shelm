@@ -316,12 +316,7 @@ impl App {
             .map(|e| {
                 let crate::hostlist::Source::Shelm(key) = &e.source;
                 let on = pk.checked.contains(key);
-                let prod = e
-                    .host
-                    .tags
-                    .iter()
-                    .any(|t| t.to_lowercase().contains("prod"))
-                    || e.group_label.to_lowercase().contains("prod");
+                let prod = crate::snip_ui::is_prod(e);
                 let mut spans = vec![
                     Span::styled(
                         if on { "[x] " } else { "[ ] " },

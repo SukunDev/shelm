@@ -69,10 +69,23 @@ pub enum Field {
     Jump,
     Startup,
     Log,
+    Color,
 }
 
 /// Pilihan rekam sesi di langkah Lanjutan (urutan = `log_sel`).
 pub const LOG_CHOICES: [&str; 3] = ["Inherit from group", "Record to a log file", "Don't record"];
+
+/// Pilihan warna aksen di langkah Lanjutan (urutan = `color_sel`):
+/// (label, nilai di `hosts.toml`; `None` = ikut grup / defaults).
+pub const COLOR_CHOICES: [(&str, Option<&str>); 7] = [
+    ("Inherit from group", None),
+    ("Red (production)", Some("red")),
+    ("Yellow", Some("yellow")),
+    ("Green", Some("green")),
+    ("Blue", Some("blue")),
+    ("Magenta", Some("magenta")),
+    ("Cyan", Some("cyan")),
+];
 
 /// Hasil penanganan tombol oleh wizard yang perlu ditindaklanjuti App.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +121,8 @@ pub struct HostWizard {
     pub startup: LineInput,
     /// Rekam sesi: 0 = ikut grup / defaults, 1 = ya, 2 = tidak.
     pub log_sel: usize,
+    /// Indeks di [`COLOR_CHOICES`].
+    pub color_sel: usize,
     pub error: Option<String>,
     /// Key yang dibuat wizard ini (id keychain).
     pub generated: Option<String>,
@@ -176,6 +191,7 @@ impl Default for HostWizard {
             jump_sel: 0,
             startup: LineInput::default(),
             log_sel: 0,
+            color_sel: 0,
             error: None,
             generated: None,
         }
@@ -233,7 +249,7 @@ impl HostWizard {
                 f.push(Field::Tags);
                 f
             }
-            3 => vec![Field::Jump, Field::Startup, Field::Log],
+            3 => vec![Field::Jump, Field::Startup, Field::Log, Field::Color],
             _ => Vec::new(),
         }
     }
@@ -330,6 +346,7 @@ impl HostWizard {
                     Field::Group => shift(&mut self.group_sel, c.groups.len() + 2, down),
                     Field::Jump => shift(&mut self.jump_sel, c.hosts.len() + 1, down),
                     Field::Log => shift(&mut self.log_sel, LOG_CHOICES.len(), down),
+                    Field::Color => shift(&mut self.color_sel, COLOR_CHOICES.len(), down),
                     _ => false,
                 };
                 if moved {
@@ -461,6 +478,9 @@ impl HostWizard {
                 2 => Some(false),
                 _ => None,
             },
+            color: COLOR_CHOICES
+                .get(self.color_sel)
+                .and_then(|(_, v)| v.map(str::to_string)),
         })
     }
 }
@@ -819,6 +839,13 @@ mod tests {
         assert_eq!(h.group.as_deref(), Some("staging"));
         assert_eq!(h.jump.as_deref(), Some("bastion"));
         assert_eq!(h.tags, ["web", "api"]);
+        assert_eq!(h.color, None, "bawaan: ikut grup");
+        w.color_sel = 1;
+        assert_eq!(
+            w.build(&mut file, &c).unwrap().color.as_deref(),
+            Some("red")
+        );
+        w.color_sel = 0;
         w.method = 0;
         w.port = LineInput::new("22");
         w.group_sel = 1;

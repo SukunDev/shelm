@@ -113,6 +113,12 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 - Isinya teks bersih tanpa kode warna. Progress bar hanya tersimpan keadaan akhirnya, dan isi aplikasi layar penuh (vim, htop) diganti satu baris `── full-screen app ──`.
 - Agar host selalu direkam sejak connect, isi field **Log** dengan `y` di form host atau grup, atau tulis `log = true` di `hosts.toml`. Rekaman berlanjut di file yang sama saat koneksi disambung ulang.
 
+### Warna host
+- Field **Color** di form host atau grup (atau `color = "red"` di `hosts.toml`) memberi warna aksen: border kartu di daftar host, strip `▌` di depan nomor tab, dan garis pemisah pane yang aktif. Gunanya agar server production tidak tertukar dengan staging.
+- Nilainya nama (`red`, `yellow`, `green`, `blue`, `magenta`, `cyan`, `white`, `gray`, `light-red`, …) atau `#rrggbb`. Kosong = ikut grup / `[defaults]`, `-` = tanpa warna walau grup berwarna.
+- Host berwarna **merah** dianggap production: snippet multi-host menampilkan badge PROD dan meminta konfirmasi, sama seperti host bertag `prod`.
+- Wizard host baru punya pilihan warna di langkah 4. Lihat [`32-m25-warna-host.md`](32-m25-warna-host.md).
+
 ### Copy teks
 - **Drag mouse** untuk memilih teks. Teks langsung disalin saat tombol dilepas.
 - **Klik 2×** memilih satu kata (path, IP, dan `user@host` utuh). **Klik 3×** memilih satu baris.
@@ -184,6 +190,7 @@ identity = "personal"
 [groups.production]
 name = "Production"
 jump = "bastion"
+color = "red"         # aksen merah di kartu, tab, dan pane; dianggap production
 tags = ["prod"]
 
 [hosts.bastion]

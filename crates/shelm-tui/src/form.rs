@@ -58,6 +58,7 @@ const HOST_LABELS: &[&str] = &[
     "Tags",
     "Startup",
     "Log",
+    "Color",
 ];
 const HOST_HINTS: &[&str] = &[
     "",
@@ -71,6 +72,7 @@ const HOST_HINTS: &[&str] = &[
     "comma-separated",
     "command to run after login",
     "y / n · record sessions to a log file (empty = inherit)",
+    COLOR_HINT,
 ];
 const GROUP_LABELS: &[&str] = &[
     "Name",
@@ -81,6 +83,7 @@ const GROUP_LABELS: &[&str] = &[
     "Identity",
     "Jump host",
     "Log",
+    "Color",
 ];
 const GROUP_HINTS: &[&str] = &[
     "",
@@ -91,7 +94,10 @@ const GROUP_HINTS: &[&str] = &[
     "identity name (optional)",
     "jump host for all hosts in the group",
     "y / n · record all hosts in the group (empty = inherit)",
+    COLOR_HINT,
 ];
+/// Placeholder field warna aksen (host dan grup).
+const COLOR_HINT: &str = "red = production · blue, #rrggbb… (- = none)";
 const FORWARD_LABELS: &[&str] = &[
     "Name",
     "Type",
@@ -167,6 +173,15 @@ pub(crate) fn parse_tri(v: &str) -> Option<Option<bool>> {
     }
 }
 
+/// Tampilan field warna: kosong = warisi, `-` = tanpa warna.
+fn color_display(c: &Option<String>) -> String {
+    match c.as_deref() {
+        Some("") => "-".into(),
+        Some(c) => c.to_string(),
+        None => String::new(),
+    }
+}
+
 /// Tampilan field ya/tidak/warisi: `y`, `n`, atau kosong.
 fn tri_display(v: Option<bool>) -> String {
     match v {
@@ -226,6 +241,7 @@ impl Form {
                 h.tags.join(", "),
                 opt(&h.startup),
                 tri_display(h.log),
+                color_display(&h.color),
             ],
         );
         if !h.address.is_empty() {
@@ -257,6 +273,7 @@ impl Form {
                 identity,
                 jump_display(&g.jump, file),
                 tri_display(g.log),
+                color_display(&g.color),
             ],
         )
     }
@@ -555,6 +572,16 @@ impl Form {
         parse_tri(self.fields[i].text()).ok_or_else(|| format!("{label} must be y, n or empty"))
     }
 
+    /// Field warna: kosong = warisi, `-` = tanpa warna (hapus warisan),
+    /// selain itu nama atau `#rrggbb`, disimpan dalam bentuk baku.
+    fn color(&self, i: usize) -> Result<Option<String>, String> {
+        match self.val(i) {
+            None => Ok(None),
+            Some(v) if v == "-" => Ok(Some(String::new())),
+            Some(v) => shelm_core::HostColor::parse(&v).map(|c| Some(c.to_string())),
+        }
+    }
+
     /// Validasi form host. Grup baru dibuat di `file` bila perlu.
     pub fn build_host(&self, file: &mut HostsFile, ids: &IdentitiesFile) -> Result<Host, String> {
         let address = self.val(1).ok_or("Address is required")?;
@@ -582,6 +609,7 @@ impl Form {
             jump,
             startup: self.val(9),
             log: self.tri(10, "Log")?,
+            color: self.color(11)?,
         })
     }
 
@@ -626,6 +654,7 @@ impl Form {
             identity: self.identity_ref(5, ids)?,
             jump: self.jump_ref(6, file, None)?,
             log: self.tri(7, "Log")?,
+            color: self.color(8)?,
         })
     }
 
@@ -686,6 +715,40 @@ mod tests {
         assert_eq!(
             Form::host(&h, &file, &ids(), FormMode::New).fields[10].text(),
             "n"
+        );
+    }
+
+    #[test]
+    fn color_field_inherit_none_and_validation() {
+        let file = HostsFile::default();
+        let mut f = Form::host(&Host::default(), &file, &ids(), FormMode::New);
+        set(&mut f, 1, "10.0.0.1");
+        let build = |f: &Form| f.build_host(&mut file.clone(), &ids());
+        assert_eq!(build(&f).unwrap().color, None);
+        set(&mut f, 11, "Light_Red");
+        assert_eq!(build(&f).unwrap().color.as_deref(), Some("light-red"));
+        set(&mut f, 11, "#FF8800");
+        assert_eq!(build(&f).unwrap().color.as_deref(), Some("#ff8800"));
+        set(&mut f, 11, "-");
+        assert_eq!(build(&f).unwrap().color.as_deref(), Some(""));
+        set(&mut f, 11, "orange");
+        assert!(build(&f).unwrap_err().starts_with("Color must be"));
+        // Form edit: "" tampil sebagai "-".
+        let h = Host {
+            color: Some(String::new()),
+            ..Default::default()
+        };
+        assert_eq!(
+            Form::host(&h, &file, &ids(), FormMode::New).fields[11].text(),
+            "-"
+        );
+        // Grup memakai validator yang sama.
+        let mut g = Form::group(&Group::default(), &file, &ids(), FormMode::New);
+        set(&mut g, 0, "Prod");
+        set(&mut g, 8, "red");
+        assert_eq!(
+            g.build_group(&file, &ids(), None).unwrap().color.as_deref(),
+            Some("red")
         );
     }
 

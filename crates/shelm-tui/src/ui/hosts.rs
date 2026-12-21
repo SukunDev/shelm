@@ -251,7 +251,10 @@ impl App {
     fn render_card(&self, buf: &mut Buffer, r: Rect, e: &Entry, selected: bool) {
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
-            .border_style(theme::card_border(selected))
+            .border_style(theme::card_border(
+                selected,
+                e.target.color.map(theme::host_accent),
+            ))
             .padding(Padding::horizontal(1));
         let inner = block.inner(r);
         block.render(r, buf);
@@ -446,9 +449,15 @@ impl App {
             Span::raw("  "),
             Span::styled(sym, Style::new().fg(color)),
         ];
+        if let Some(c) = t.color {
+            head.push(Span::styled(
+                format!("  ■ {c}"),
+                Style::new().fg(theme::host_accent(c)),
+            ));
+        }
         if open > 0 {
             head.push(Span::styled(
-                format!(" {}", crate::plural(open, "active session", "")),
+                format!("  · {}", crate::plural(open, "active session", "")),
                 Style::new().fg(theme::OK),
             ));
         }

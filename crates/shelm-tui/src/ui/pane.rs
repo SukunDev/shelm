@@ -50,7 +50,15 @@ impl App {
 
         // Sorot pemisah di sekeliling pane aktif.
         if multi && let Some((_, r)) = rects.iter().find(|(id, _)| *id == tab.focus) {
-            let hl = Style::new().fg(if tab.broadcast { Color::Red } else { ACCENT });
+            let accent = tab
+                .pane(tab.focus)
+                .and_then(|p| self.pane_color(p))
+                .map(super::theme::host_accent);
+            let hl = Style::new().fg(if tab.broadcast {
+                Color::Red
+            } else {
+                accent.unwrap_or(ACCENT)
+            });
             let buf = f.buffer_mut();
             let mut paint = |x: u16, y: u16| {
                 if x >= area.x

@@ -6,7 +6,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::{HostTarget, IdentitiesFile, KeyRef, local_user};
+use crate::{HostColor, HostTarget, IdentitiesFile, KeyRef, local_user};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -23,6 +23,9 @@ pub struct Defaults {
     /// Rekam sesi terminal ke file log (`~/.local/state/shelm/logs`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub log: Option<bool>,
+    /// Warna aksen (nama atau `#rrggbb`). String kosong = hapus warisan.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,6 +49,9 @@ pub struct Group {
     /// Rekam sesi terminal ke file log (`~/.local/state/shelm/logs`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub log: Option<bool>,
+    /// Warna aksen (nama atau `#rrggbb`). String kosong = hapus warisan.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,6 +82,9 @@ pub struct Host {
     /// Rekam sesi terminal ke file log (`~/.local/state/shelm/logs`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub log: Option<bool>,
+    /// Warna aksen (nama atau `#rrggbb`). String kosong = hapus warisan.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -187,6 +196,15 @@ impl HostsFile {
             .or_else(|| chain.iter().find_map(|g| g.log))
             .or(self.defaults.log)
             .unwrap_or(false);
+        // Warna: yang paling spesifik menang; "" = tanpa warna, nilai tidak
+        // valid (mis. ditulis tangan) diabaikan.
+        let color = host
+            .color
+            .as_ref()
+            .or_else(|| chain.iter().find_map(|g| g.color.as_ref()))
+            .or(self.defaults.color.as_ref())
+            .filter(|c| !c.trim().is_empty())
+            .and_then(|c| HostColor::parse(c).ok());
         HostTarget {
             host: host.address.clone(),
             port,
@@ -197,6 +215,7 @@ impl HostsFile {
             vault_scope: None,
             jumps: Vec::new(),
             log,
+            color,
         }
     }
 
@@ -409,6 +428,35 @@ port = 2222
         // Tersimpan sebagai `log = true` hanya bila diisi.
         let text = toml::to_string(&f).unwrap();
         assert_eq!(text.matches("log = ").count(), 4, "{text}");
+    }
+
+    #[test]
+    fn color_inherits_and_can_be_cleared() {
+        use crate::{HostColor, NamedColor};
+        let mut f: HostsFile = toml::from_str(SAMPLE).unwrap();
+        let ids = IdentitiesFile::default();
+        let color = |f: &HostsFile, h: &str| f.resolve(&f.hosts[h], &ids).color;
+        assert_eq!(color(&f, "web-prod"), None);
+        // Grup parent memberi warna, host di grup anak ikut.
+        f.groups.get_mut("production").unwrap().color = Some("red".into());
+        assert_eq!(
+            color(&f, "web-prod"),
+            Some(HostColor::Named(NamedColor::Red))
+        );
+        assert_eq!(color(&f, "solo"), None);
+        // Host menimpa dengan hex; "" menghapus warisan.
+        f.hosts.get_mut("web-prod").unwrap().color = Some("#00ff00".into());
+        assert_eq!(color(&f, "web-prod"), Some(HostColor::Rgb(0, 255, 0)));
+        f.hosts.get_mut("web-prod").unwrap().color = Some(String::new());
+        assert_eq!(color(&f, "web-prod"), None);
+        // `[defaults]` berlaku untuk host tanpa grup; nilai tidak valid diabaikan.
+        f.defaults.color = Some("blue".into());
+        assert_eq!(color(&f, "solo"), Some(HostColor::Named(NamedColor::Blue)));
+        f.defaults.color = Some("orange".into());
+        assert_eq!(color(&f, "solo"), None);
+        // Hanya ditulis bila diisi; komentar entri lain tetap ada.
+        let text = toml::to_string(&f).unwrap();
+        assert_eq!(text.matches("color = ").count(), 3, "{text}");
     }
 
     #[test]
