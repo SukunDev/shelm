@@ -150,6 +150,12 @@ pub async fn connect(
 
 /// Tutup koneksi dengan sopan, dari target ke hop pertama (error diabaikan).
 pub async fn disconnect(conn: &Connection) {
+    // Proxy command dihentikan lebih dulu: pemanggil (mis. saat keluar)
+    // membatasi waktu disconnect, jadi langkah di akhir bisa tidak sempat
+    // jalan. Pesan disconnect ke server lewat proxy itu memang ikut hilang.
+    if let Some(p) = &conn.proxy {
+        p.kill();
+    }
     let _ = conn
         .handle
         .disconnect(russh::Disconnect::ByApplication, "", "en")
@@ -158,8 +164,5 @@ pub async fn disconnect(conn: &Connection) {
         let _ = hop
             .disconnect(russh::Disconnect::ByApplication, "", "en")
             .await;
-    }
-    if let Some(p) = &conn.proxy {
-        p.kill();
     }
 }

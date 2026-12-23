@@ -19,10 +19,19 @@ pub(crate) struct ProxyProc {
 }
 
 impl ProxyProc {
+    /// Hentikan proxy beserta proses anaknya (mis. perintah dengan pipe),
+    /// karena proxy berjalan di process group sendiri.
     pub(crate) fn kill(&self) {
         if let Ok(mut g) = self.child.lock()
             && let Some(c) = g.as_mut()
         {
+            if let Some(pid) = c.id() {
+                let _ = std::process::Command::new("kill")
+                    .args(["-KILL", "--", &format!("-{pid}")])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
             let _ = c.start_kill();
         }
     }
@@ -75,6 +84,9 @@ pub(crate) fn spawn(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
+        // Process group sendiri: `kill` bisa menghentikan seluruh pipeline,
+        // dan Ctrl+C di terminal shelm tidak ikut sampai ke proxy.
+        .process_group(0)
         .spawn()
         .context("failed to start proxy command")?;
     let stdin = child.stdin.take().context("proxy command has no stdin")?;
@@ -117,6 +129,35 @@ mod tests {
         s.read_exact(&mut buf).await.unwrap();
         assert_eq!(&buf, b"halo\n");
         p.kill();
+    }
+
+    #[tokio::test]
+    async fn kill_stops_the_whole_pipeline() {
+        let mark = format!("shelm-proxy-test-{}", std::process::id());
+        let (_s, p) = spawn(&format!("sleep 30 | sleep 31 # {mark}")).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let pid = p.child.lock().unwrap().as_ref().unwrap().id().unwrap();
+        let group = || {
+            // Proses zombie (sudah mati, belum di-reap) tidak dihitung.
+            std::process::Command::new("ps")
+                .args(["-e", "-o", "pgid=,stat="])
+                .output()
+                .map(|o| {
+                    String::from_utf8_lossy(&o.stdout)
+                        .lines()
+                        .filter_map(|l| {
+                            let mut it = l.split_whitespace();
+                            Some((it.next()?.parse::<u32>().ok()?, it.next()?.to_string()))
+                        })
+                        .filter(|(g, st)| *g == pid && !st.starts_with('Z'))
+                        .count()
+                })
+                .unwrap_or(0)
+        };
+        assert!(group() >= 2, "pipeline berjalan di group proxy");
+        p.kill();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert_eq!(group(), 0, "semua proses di group berhenti");
     }
 
     #[tokio::test]

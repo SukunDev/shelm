@@ -31,6 +31,9 @@ pub struct SessionLog {
     dirty: bool,
     /// Tulis layar terakhir aplikasi layar penuh saat ditutup (M38).
     last_screen: bool,
+    /// Isi layar aplikasi layar penuh setelah chunk sebelumnya: layar yang
+    /// terakhir dilihat user sebelum aplikasi ditutup.
+    alt_snapshot: Option<String>,
 }
 
 impl SessionLog {
@@ -52,6 +55,7 @@ impl SessionLog {
             path,
             dirty: false,
             last_screen: true,
+            alt_snapshot: None,
         };
         let header = format!(
             "# shelm session log\n# host: {host_name} ({}@{}:{})\n# started: {} UTC\n\n",
@@ -164,12 +168,21 @@ pub fn process_and_record(backend: &dyn TerminalBackend, slot: &LogSlot, data: &
             }
             let Some(i) = split else {
                 backend.process(&data[pos..]);
+                if log.text.in_alt_screen() {
+                    log.alt_snapshot = Some(screen_text(backend));
+                }
                 return Ok(());
             };
-            // Emulator masih di layar alternatif: ambil isinya dulu.
+            // Layar sebelum chunk ini lebih baik daripada layar saat keluar:
+            // aplikasi seperti vim menulis pesan dan newline di baris bawah
+            // tepat sebelum keluar, sehingga layarnya bergulir satu baris.
+            // Bila aplikasi masuk dan keluar dalam satu chunk, ambil layar
+            // saat ini (emulator masih di layar alternatif).
             backend.process(&data[pos..pos + i]);
-            let (cols, rows) = backend.size();
-            let screen = backend.text((0, 0), (rows as i32 - 1, cols.saturating_sub(1)));
+            let screen = log
+                .alt_snapshot
+                .take()
+                .unwrap_or_else(|| screen_text(backend));
             log.screen(&screen)?;
             let out = log.text.feed(&data[pos + i..pos + i + 1]);
             log.file.write_all(&out)?;
@@ -184,6 +197,12 @@ pub fn process_and_record(backend: &dyn TerminalBackend, slot: &LogSlot, data: &
             backend.process(&data[pos..]);
         }
     }
+}
+
+/// Isi layar emulator (layar alternatif bila aktif) sebagai teks.
+fn screen_text(backend: &dyn TerminalBackend) -> String {
+    let (cols, rows) = backend.size();
+    backend.text((0, 0), (rows as i32 - 1, cols.saturating_sub(1)))
 }
 
 #[cfg(test)]
@@ -349,6 +368,25 @@ mod tests {
         assert!(!b.input_mode().alt_screen);
         *slot.lock().unwrap() = None;
         std::fs::read_to_string(path).unwrap()
+    }
+
+    #[test]
+    fn last_screen_survives_scroll_on_exit() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = SessionLog::create(dir.path(), "web", "web", &target(), 1).unwrap();
+        let path = log.path().to_path_buf();
+        let slot: LogSlot = Arc::new(Mutex::new(Some(log)));
+        let (b, _ch) = shelm_term::AlacrittyBackend::new(20, 3);
+        // Layar 3 baris penuh; saat keluar, pesan di baris bawah + newline
+        // menggulung "top" keluar layar (seperti vim saat :wq).
+        process_and_record(&b, &slot, b"\x1b[?1049h\x1b[Htop\r\n~\r\n~");
+        process_and_record(&b, &slot, b"\r\x1b[K\"x\" written\r\n\x1b[?1049l$ ");
+        *slot.lock().unwrap() = None;
+        let text = std::fs::read_to_string(path).unwrap();
+        assert!(
+            text.contains(&format!("{LAST_SCREEN_MARK}\ntop\n~\n~\n{LAST_SCREEN_END}")),
+            "{text}"
+        );
     }
 
     #[test]

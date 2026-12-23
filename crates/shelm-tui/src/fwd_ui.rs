@@ -335,6 +335,13 @@ impl App {
     }
 
     pub(crate) fn on_forward_result(&mut self, fid: String, res: FwdResult) {
+        let result = res.result.as_ref().map(|_| ()).map_err(Clone::clone);
+        self.on_forward_result_inner(&fid, res);
+        self.release_queue(&fid, result);
+    }
+
+    fn on_forward_result_inner(&mut self, fid: &str, res: FwdResult) {
+        let fid = fid.to_string();
         self.silent_ctx.remove(&res.ctx);
         let blocked = self.silent_blocked.remove(&res.ctx);
         // Rule dihentikan/dihapus sementara koneksi berjalan.
@@ -482,14 +489,49 @@ impl App {
         }
     }
 
+    /// Mulai rule auto-start. Per host hanya satu yang langsung mulai; sisanya
+    /// menunggu koneksinya hidup lalu ikut memakai koneksi itu, sehingga
+    /// host key dan password hanya ditanya sekali.
     pub(crate) fn autostart_forwards(&mut self) {
         let ids: Vec<String> = self
             .forward_ids()
             .into_iter()
             .filter(|id| self.forwards.forwards[id].auto_start)
             .collect();
+        let mut first: Vec<String> = Vec::new();
         for id in ids {
+            let host = self.forwards.forwards[&id].host.clone();
+            match self.fwd_queue.get_mut(&host) {
+                Some(q) => q.push(id),
+                None => {
+                    self.fwd_queue.insert(host, Vec::new());
+                    first.push(id);
+                }
+            }
+        }
+        for id in first {
             self.start_forward(&id);
+        }
+    }
+
+    /// Setelah rule `fid` selesai mencoba: bila berhasil, mulai semua rule
+    /// yang menunggu host yang sama (koneksinya dipakai bersama); bila gagal
+    /// (mis. login dibatalkan), rule yang menunggu ikut ditandai gagal agar
+    /// user tidak ditanya berulang kali. Rule itu bisa dimulai manual.
+    fn release_queue(&mut self, fid: &str, result: Result<(), String>) {
+        let Some(host) = self.forwards.forwards.get(fid).map(|f| f.host.clone()) else {
+            return;
+        };
+        let Some(queued) = self.fwd_queue.remove(&host) else {
+            return;
+        };
+        for id in queued {
+            match &result {
+                Ok(()) => self.start_forward(&id),
+                Err(e) => {
+                    self.fwd_rt.insert(id, FwdRuntime::Failed(e.clone()));
+                }
+            }
         }
     }
 

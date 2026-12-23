@@ -25,7 +25,7 @@ group = "cf"
 - Hop pertama: `sh -c "<perintah>"`, dengan stdin dan stdout di-pipe lalu digabung (`tokio::io::join`) menjadi stream untuk `russh::client::connect_stream`. Jalur ini sama dengan hop jump host, yang sudah memakai `connect_stream` di atas channel `direct-tcpip`.
 - Pengecekan host key tetap memakai alamat dan port host (`known_hosts` milik shelm).
 - stderr proses ditampung (maksimal 4 KB). Bila handshake gagal, baris terakhirnya ditempel ke error (`proxy command failed: …`), atau status keluar bila stderr kosong.
-- Proses di-kill saat koneksi ditutup (`disconnect`), saat connect gagal, dan saat timeout (`kill_on_drop`).
+- Proses berjalan di process group sendiri (`process_group(0)`). Saat koneksi ditutup, seluruh group di-kill (`kill -KILL -<pgid>`), sehingga proxy berbentuk pipeline ikut berhenti. Kill dilakukan di awal `disconnect`, karena waktu disconnect saat keluar dibatasi. Saat connect gagal atau timeout, `kill_on_drop` juga berlaku.
 - **Keamanan:** perintah hanya berasal dari `hosts.toml` milik user sendiri (atau impor ssh config yang dipilih user), sama dengan OpenSSH.
 
 ## Impor ssh config

@@ -21,7 +21,7 @@
 - `TextLog::feed_split` (`shelm-term::logtext`) memproses output seperti `feed`, tetapi berhenti tepat sebelum byte terakhir sequence keluar dari layar alternatif (`CSI ? 1049 l`, `1047`, `47`).
 - `session_log::process_and_record` menggantikan pasangan `backend.process` + `record` di task sesi:
   1. bagian sebelum byte itu diproses emulator, yang masih di layar alternatif;
-  2. isi layar diambil lewat `TerminalBackend::text((0,0)..(rows-1, cols-1))` dan ditulis di antara penanda;
+  2. layar yang ditulis adalah layar setelah chunk sebelumnya, yang disimpan setiap chunk selama layar alternatif aktif. Itulah layar terakhir yang dilihat user. vim menulis pesan dan newline di baris bawah tepat sebelum keluar, sehingga layar saat keluar sudah bergulir satu baris dan baris pertamanya hilang (ditemukan saat E2E). Bila aplikasi masuk dan keluar dalam satu chunk, isi layar saat itu yang diambil (`TerminalBackend::text`);
   3. byte terakhir diproses log dan emulator, lalu sisa data dilanjutkan (bisa ada beberapa aplikasi dalam satu chunk).
 - Sequence yang terpotong di antara dua chunk tetap benar, karena state parser `TextLog` dan emulator sama-sama berlanjut.
 - Tanpa rekaman, atau dengan setelan `off`, jalurnya sama dengan sebelumnya (satu `process`).

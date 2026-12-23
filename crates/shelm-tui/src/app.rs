@@ -130,6 +130,9 @@ pub struct App {
     pub(crate) fwd_rt: HashMap<String, FwdRuntime>,
     /// Kecepatan live forward yang berjalan (per id rule).
     pub(crate) fwd_rate: HashMap<String, Rate>,
+    /// Auto-start yang menunggu koneksi pertama ke host yang sama (id host →
+    /// id rule), agar login hanya sekali.
+    pub(crate) fwd_queue: HashMap<String, Vec<String>>,
     pub(crate) list: HostList,
     pub(crate) searching: bool,
     pub(crate) search: LineInput,
@@ -284,6 +287,7 @@ impl App {
             cwd_inflight: Default::default(),
             fwd_rt: HashMap::new(),
             fwd_rate: HashMap::new(),
+            fwd_queue: HashMap::new(),
             list: HostList::default(),
             searching: false,
             search: LineInput::default(),

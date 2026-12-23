@@ -184,7 +184,7 @@ Transfer menyalin hingga 4 file bersamaan. Bila nama file sudah ada di tujuan, p
 `e` membuka file di editor kamu (`$VISUAL`/`$EDITOR`, default `vi`). Setelah editor ditutup, file remote diunggah kembali. Bila file di server berubah sementara kamu mengedit, shelm bertanya dulu, dan salinan lokal tidak pernah dibuang tanpa pemberitahuan.
 
 ## Port forwarding
-Jenis **L** (lokal ke server), **R** (server ke lokal), dan **D** (proxy SOCKS5 dan SOCKS4/4a). `Enter` start/stop, `a` auto-start saat shelm dibuka. Forward aktif ditampilkan sebagai `⇄ N forward` di tab bar.
+Jenis **L** (lokal ke server), **R** (server ke lokal), dan **D** (proxy SOCKS5 dan SOCKS4/4a). `Enter` start/stop, `a` auto-start saat shelm dibuka. Beberapa rule auto-start ke host yang sama memakai satu koneksi, jadi host key dan password cukup ditanya sekali. Bila login itu dibatalkan, rule lain untuk host itu ditandai gagal dan bisa dimulai manual. Forward aktif ditampilkan sebagai `⇄ N forward` di tab bar.
 
 - **Unix socket:** Bind atau Target L/R boleh berupa path socket, misalnya L dengan Bind `/tmp/docker.sock` dan Target `/var/run/docker.sock`, lalu `DOCKER_HOST=unix:///tmp/docker.sock docker ps` di komputer ini. Socket lokal dibuat dengan permission 0600 dan dihapus saat forward berhenti. Server perlu `AllowStreamLocalForwarding yes` (default OpenSSH).
 - **SOCKS dengan login:** isi **User SOCKS** dan **Password SOCKS** di form rule D. Password disimpan di vault. Klien (browser, `curl --socks5 user:pass@…`) wajib login. SOCKS4 tidak punya password, jadi ditolak untuk rule dengan login. Rule D tanpa user yang dibuka di alamat selain `127.0.0.1` memunculkan peringatan.
