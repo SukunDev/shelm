@@ -32,6 +32,7 @@
 
 ## Host manager & keamanan (M1)
 - [ ] Wizard host baru (`n`): penjelasan tiap langkah mudah dipahami, dan "Buat key baru" + `p` + `c` langsung bisa login
+- [ ] Wizard langkah Advanced: field "Proxy command" (mis. `cloudflared access ssh --hostname %h`) langsung bisa connect; terminal ±30 baris masih menampilkan semua field
 - [ ] Setelah connect, panel Detail menampilkan bagian **Server** (OS, CPU, RAM, Disk) yang cocok dengan VPS, dan tetap tampil setelah shelm dibuka ulang
 - [ ] Edit dan hapus host
 - [ ] Grup dan identitas (`m`, `i`): host mewarisi user dan key

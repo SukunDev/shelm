@@ -12,7 +12,7 @@ use crate::app::App;
 use crate::textinput::LineInput;
 
 /// Lebar kolom label field teks wizard; label harus muat di sini.
-const WIZ_LABEL_W: usize = 12;
+const WIZ_LABEL_W: usize = 15;
 
 impl App {
     pub(crate) fn draw_wizard(&self, f: &mut Frame, area: Rect) {
@@ -270,6 +270,13 @@ impl App {
                 lines.push(Line::raw(""));
                 text_field(
                     &mut lines,
+                    Field::Proxy,
+                    "Proxy command",
+                    &w.proxy,
+                    crate::form::PROXY_HINT,
+                );
+                text_field(
+                    &mut lines,
                     Field::Startup,
                     "Startup",
                     &w.startup,
@@ -343,6 +350,12 @@ impl App {
                 lines.push(row("Group", group));
                 lines.push(row("Tags", opt(w.tags.text())));
                 lines.push(row("Jump host", jump));
+                let proxy = match w.proxy_command().as_deref() {
+                    None => "from group".to_string(),
+                    Some("") => "none".to_string(),
+                    Some(p) => p.to_string(),
+                };
+                lines.push(row("Proxy", proxy));
                 lines.push(row("Startup", opt(w.startup.text())));
                 let log = match w.log_sel {
                     1 => "on",
@@ -432,6 +445,6 @@ pub(super) const WIZARD_HELP: [&str; 5] = [
     "Enter the server's IP or domain. Port is usually 22; Name is optional.",
     "User is the account on the server; leave it empty to inherit from the group. Choose a login method below.",
     "Groups keep the list tidy; group settings apply to the hosts inside. Tags help with search (comma-separated).",
-    "A jump host reaches servers that are only accessible through another server. The startup command runs automatically after login. Session log records terminal output to a file (toggle anytime with ^a g). Color marks the host in the list and tab bar; red flags it as a production host.",
+    "A jump host reaches servers that are only accessible through another server; a proxy command connects through a local command instead (not both). The startup command runs after login. Session log records terminal output to a file (toggle with ^a g). Color marks the host in the list and tab bar; red flags it as a production host.",
     "Review before saving. Press 1–4 to go back to a step.",
 ];

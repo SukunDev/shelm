@@ -101,7 +101,7 @@ const GROUP_HINTS: &[&str] = &[
     "proxy command for all hosts in the group",
 ];
 /// Placeholder field proxy command (host dan grup).
-const PROXY_HINT: &str = "local command, e.g. nc %h %p (optional, - = none)";
+pub(crate) const PROXY_HINT: &str = "local command, e.g. nc %h %p (optional, - = none)";
 /// Placeholder field warna aksen (host dan grup).
 const COLOR_HINT: &str = "red = production · blue, #rrggbb… (- = none)";
 const FORWARD_LABELS: &[&str] = &[

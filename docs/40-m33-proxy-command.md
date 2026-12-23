@@ -34,7 +34,7 @@ group = "cf"
 - Dialog impor menampilkan `proxy <perintah>`.
 
 ## Belum
-- Wizard host baru tidak punya langkah proxy command; isi lewat form edit (`e`). Proxy command jarang dipakai dan wizard sengaja pendek.
+- ~~Wizard host baru tidak punya langkah proxy command~~: ditambahkan di M40 ([`49-m40-wizard-proxy-command.md`](49-m40-wizard-proxy-command.md)).
 
 ## Implementasi
 - `shelm-core`:
