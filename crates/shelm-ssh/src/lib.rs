@@ -10,6 +10,7 @@ mod prompt;
 mod proxy;
 pub mod release;
 mod shell;
+pub mod verify;
 
 use std::path::PathBuf;
 use std::sync::Arc;

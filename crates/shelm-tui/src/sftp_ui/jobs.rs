@@ -264,10 +264,23 @@ impl App {
                     dst_dir,
                     progress,
                     mode,
+                    conn,
                 } => {
-                    let result = files::copy(&src, &dst, &items, &dst_dir, &progress, mode)
-                        .await
-                        .map_err(|e| shelm_ssh::files::err_text(&e));
+                    let result =
+                        match files::copy(&src, &dst, &items, &dst_dir, &progress, mode).await {
+                            Err(e) => Err(shelm_ssh::files::err_text(&e)),
+                            Ok(r) if r.to_verify.is_empty() => Ok(None),
+                            // Resume: bandingkan checksum file yang dilanjutkan.
+                            Ok(r) => Ok(Some(
+                                shelm_ssh::verify::verify(
+                                    verify_side(&src, &conn),
+                                    verify_side(&dst, &conn),
+                                    &r.to_verify,
+                                    &progress,
+                                )
+                                .await,
+                            )),
+                        };
                     SftpEvent::TransferDone { id, result }
                 }
             };
@@ -344,13 +357,58 @@ impl App {
                     if let Some(t) = v.transfers.iter_mut().find(|t| t.id == tid) {
                         t.finished = Some(Instant::now());
                         let files = t.progress.done_files.load(Ordering::Relaxed);
+                        let base = crate::plural(files as usize, "file", "");
                         match result {
-                            Ok(()) => {
-                                t.state = TransferState::Done;
+                            Ok(None) => {
+                                t.state = TransferState::Done { verified: 0 };
+                                flash = Some((format!("Transfer complete: {base}"), false));
+                            }
+                            // M44: checksum beda = gagal, dengan opsi salin ulang.
+                            Ok(Some(r)) if !r.mismatched.is_empty() => {
+                                let what = name_and_more(
+                                    r.mismatched.iter().map(|c| c.dst.as_str()).collect(),
+                                );
+                                // File lain yang tidak bisa diperiksa tetap disebut.
+                                let also = match r.unverified.len() {
+                                    0 => String::new(),
+                                    n => format!(" · {n} not verified"),
+                                };
+                                t.state = TransferState::Failed(format!(
+                                    "checksum mismatch: {what}{also}"
+                                ));
+                                t.retry = r.mismatched;
                                 flash = Some((
                                     format!(
-                                        "Transfer complete: {}",
-                                        crate::plural(files as usize, "file", "")
+                                        "Checksum mismatch: {what}{also} · press T to copy again from the start"
+                                    ),
+                                    true,
+                                ));
+                            }
+                            // Tidak bisa diverifikasi: bukan sukses.
+                            Ok(Some(r)) if !r.unverified.is_empty() => {
+                                let reason = r.unverified[0].1.clone();
+                                let n = r.unverified.len();
+                                flash = Some((
+                                    format!(
+                                        "Transfer finished · {} not verified: {reason}",
+                                        crate::plural(n, "resumed file", "")
+                                    ),
+                                    true,
+                                ));
+                                t.state = TransferState::Unverified {
+                                    verified: r.verified,
+                                    count: n,
+                                    reason,
+                                };
+                            }
+                            Ok(Some(r)) => {
+                                t.state = TransferState::Done {
+                                    verified: r.verified,
+                                };
+                                flash = Some((
+                                    format!(
+                                        "Transfer complete: {base} · {} verified",
+                                        crate::plural(r.verified, "resumed file", "")
                                     ),
                                     false,
                                 ));
@@ -453,6 +511,8 @@ pub(crate) enum Job {
         dst_dir: String,
         progress: Arc<Progress>,
         mode: CopyMode,
+        /// Koneksi untuk hash di server saat verifikasi resume (M44).
+        conn: Arc<Connection>,
     },
     FetchEdit {
         side: usize,
@@ -593,6 +653,14 @@ async fn run_view_job(
     }
 }
 
+/// Sisi verifikasi: sisi remote boleh menjalankan perintah hash di server.
+fn verify_side<'a>(fs: &'a Fs, conn: &'a Connection) -> shelm_ssh::verify::Side<'a> {
+    shelm_ssh::verify::Side {
+        conn: matches!(fs, Fs::Remote(_)).then_some(conn),
+        fs,
+    }
+}
+
 pub(crate) enum Op {
     Mkdir(String),
     Rename(String, String),
@@ -681,8 +749,20 @@ pub(super) fn open_dir(
 }
 
 pub(super) fn start_copy(v: &mut SftpView, items: Vec<Item>, mode: CopyMode, jobs: &mut Vec<Job>) {
-    let (a, b) = (v.active, 1 - v.active);
-    let dst_dir = v.panels[b].cwd.clone();
+    let dst_dir = v.panels[1 - v.active].cwd.clone();
+    start_copy_to(v, v.active, items, dst_dir, mode, jobs);
+}
+
+/// Salin `items` dari panel `a` ke folder `dst_dir` di panel seberang.
+pub(super) fn start_copy_to(
+    v: &mut SftpView,
+    a: usize,
+    items: Vec<Item>,
+    dst_dir: String,
+    mode: CopyMode,
+    jobs: &mut Vec<Job>,
+) {
+    let b = 1 - a;
     let progress = Arc::new(Progress::default());
     let id = v.next_tid;
     v.next_tid += 1;
@@ -706,6 +786,7 @@ pub(super) fn start_copy(v: &mut SftpView, items: Vec<Item>, mode: CopyMode, job
         state: TransferState::Running,
         dst_side: b,
         dst_dir: dst_dir.clone(),
+        retry: Vec::new(),
     });
     v.panels[a].marked.clear();
     jobs.push(Job::Copy {
@@ -716,5 +797,32 @@ pub(super) fn start_copy(v: &mut SftpView, items: Vec<Item>, mode: CopyMode, job
         dst_dir,
         progress,
         mode,
+        conn: v.conn.clone(),
     });
+}
+
+/// `a.bin` atau `a.bin +2` dari daftar path (format sama dengan baris
+/// transfer yang berjalan).
+pub(super) fn name_and_more(paths: Vec<&str>) -> String {
+    let first = paths
+        .first()
+        .map(|p| p.rsplit('/').next().unwrap_or(p))
+        .unwrap_or_default();
+    match paths.len() {
+        0 | 1 => first.to_string(),
+        n => format!("{first} +{}", n - 1),
+    }
+}
+
+#[cfg(test)]
+mod m44_tests {
+    #[test]
+    fn name_and_more_format() {
+        assert_eq!(super::name_and_more(vec!["/a/x.bin"]), "x.bin");
+        assert_eq!(
+            super::name_and_more(vec!["/a/x.bin", "/b/y", "/c/z"]),
+            "x.bin +2"
+        );
+        assert_eq!(super::name_and_more(vec![]), "");
+    }
 }

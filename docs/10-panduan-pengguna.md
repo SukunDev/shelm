@@ -193,6 +193,15 @@ Bila **koneksi SSH putus**, pane tidak langsung berakhir. Muncul hitungan mundur
 
 Transfer menyalin hingga 4 file bersamaan. Bila nama file sudah ada di tujuan, pilih `o` (*overwrite*) untuk menimpa atau `r` (*resume*) untuk melanjutkan transfer yang sempat terputus atau dibatalkan.
 
+**Verifikasi setelah resume.** Resume hanya menambahkan bagian yang kurang, jadi bagian yang sudah ada di tujuan tidak pernah diperiksa. Karena itu, setiap file yang dilanjutkan, atau dilewati karena ukurannya sudah sama, dicek dengan SHA-256 di kedua sisi.
+- Di server, hash dihitung dengan `sha256sum` (atau `shasum`, atau `openssl`), jadi isi file tidak perlu diunduh. Akun SFTP-only yang tidak bisa menjalankan perintah membuat shelm membaca ulang file lewat SFTP; ini lebih lambat untuk file besar.
+- Selama verifikasi, baris transfer menampilkan `verifying` dengan persentase. `C` membatalkannya.
+- Hasilnya:
+  - `✔ done · … · N resumed files verified`: semua cocok;
+  - `⚠ N resumed files not verified · <alasan>` (kuning): verifikasi dibatalkan atau file tidak bisa dibaca. **Ini bukan tanda berhasil**; isi file belum dipastikan;
+  - `✖ checksum mismatch: <file>`: isi file tujuan berbeda dari sumber. File itu dibiarkan apa adanya, dan `T` menyalinnya ulang dari awal (timpa penuh, tanpa resume).
+- Transfer biasa (`o` atau file baru) tidak diverifikasi.
+
 `v` membuka viewer read-only. File sampai 10 MB dimuat penuh; file yang lebih besar (sampai 2 GB) dibaca sedikit demi sedikit, dengan jumlah baris bertambah (`+`) selama indeks dibangun dan pencarian berjalan di latar. `w` menyalakan/mematikan word wrap untuk file teks. File biner tampil sebagai hex dump. Di dalam viewer: `hjkl`/panah untuk scroll dan geser, `Space`/`b` per halaman, `g`/`G` awal/akhir, `/` cari lalu `n`/`N`, dan `q` untuk menutup. Kolom waktu memakai zona waktu lokal.
 
 `e` membuka file di editor kamu (`$VISUAL`/`$EDITOR`, default `vi`). Setelah editor ditutup, file remote diunggah kembali. Bila file di server berubah sementara kamu mengedit, shelm bertanya dulu, dan salinan lokal tidak pernah dibuang tanpa pemberitahuan.

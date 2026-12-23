@@ -109,7 +109,17 @@ impl Panel {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TransferState {
     Running,
-    Done,
+    /// Selesai; `verified` = file hasil resume yang checksum-nya cocok (M44).
+    Done {
+        verified: usize,
+    },
+    /// Selesai, tetapi sebagian file hasil resume tidak bisa diverifikasi.
+    /// Bukan sukses.
+    Unverified {
+        verified: usize,
+        count: usize,
+        reason: String,
+    },
     Failed(String),
 }
 
@@ -123,6 +133,9 @@ pub struct Transfer {
     pub state: TransferState,
     dst_side: usize,
     dst_dir: String,
+    /// File yang checksum-nya beda setelah resume; `T` menyalinnya ulang
+    /// dari awal (M44).
+    pub retry: Vec<shelm_ssh::files::CheckPair>,
 }
 
 pub enum SftpInput {
@@ -186,7 +199,7 @@ pub enum SftpEvent {
     },
     TransferDone {
         id: u64,
-        result: Result<(), String>,
+        result: Result<Option<shelm_ssh::verify::VerifyReport>, String>,
     },
     EditReady(Result<Box<EditJob>, String>),
     EditPushed(PushOutcome),

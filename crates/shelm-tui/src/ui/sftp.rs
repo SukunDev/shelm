@@ -48,6 +48,20 @@ impl App {
                 Style::new().fg(ACCENT).bold(),
             )];
             match &t.state {
+                // Verifikasi checksum setelah resume (M44).
+                TransferState::Running if t.progress.verifying.load(Ordering::Relaxed) => {
+                    let total = t.progress.verify_total.load(Ordering::Relaxed);
+                    let vdone = t.progress.verify_done.load(Ordering::Relaxed);
+                    let vpct = (vdone * 100).checked_div(total).unwrap_or(0).min(100);
+                    let w = 20usize;
+                    let fill = (vpct as usize * w / 100).min(w);
+                    spans.push(Span::styled("█".repeat(fill), Style::new().fg(Color::Cyan)));
+                    spans.push(Span::styled("░".repeat(w - fill), DIM));
+                    spans.push(Span::raw(format!(" verifying {vpct:>3}%  ")));
+                    if let Some(cur) = t.progress.active_files().first() {
+                        spans.push(Span::styled(format!("{cur} · "), DIM));
+                    }
+                }
                 TransferState::Running => {
                     let w = 20usize;
                     let fill = (pct as usize * w / 100).min(w);
@@ -71,21 +85,41 @@ impl App {
                         spans.push(Span::styled(format!("{cur} · "), DIM));
                     }
                 }
-                TransferState::Done => {
+                TransferState::Done { verified } => {
                     let files = t.progress.done_files.load(Ordering::Relaxed);
+                    let check = if *verified > 0 {
+                        format!(
+                            " · {} verified",
+                            crate::plural(*verified, "resumed file", "")
+                        )
+                    } else {
+                        String::new()
+                    };
                     spans.push(Span::styled(
                         format!(
-                            "✔ done · {} · {}  ",
+                            "✔ done · {} · {}{check}  ",
                             crate::plural(files as usize, "file", ""),
                             human_size(done)
                         ),
                         Style::new().fg(Color::Green),
                     ));
                 }
-                TransferState::Failed(e) => spans.push(Span::styled(
-                    format!("✖ {e}  "),
-                    Style::new().fg(Color::Red),
+                TransferState::Unverified { count, reason, .. } => spans.push(Span::styled(
+                    format!(
+                        "⚠ {} not verified · {reason}  ",
+                        crate::plural(*count, "resumed file", "")
+                    ),
+                    Style::new().fg(Color::Yellow),
                 )),
+                TransferState::Failed(e) => {
+                    spans.push(Span::styled(
+                        format!("✖ {e}  "),
+                        Style::new().fg(Color::Red),
+                    ));
+                    if !t.retry.is_empty() {
+                        spans.push(Span::styled("T copy again  ", Style::new().fg(ACCENT)));
+                    }
+                }
             }
             spans.push(Span::styled(t.label.clone(), DIM));
             f.render_widget(Paragraph::new(Line::from(spans)), row);

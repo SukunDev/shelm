@@ -41,7 +41,7 @@ Fitur besar baru di luar roadmap ini butuh persetujuan user lebih dulu.
 | 1.3 CertificateFile, HostKeyAlias | Selesai di M42 | M42 ✔ |
 | 1.4 Urutan login | Selesai di M41 | M41 ✔ |
 | 1.5 ProxyCommand di wizard | Selesai di M40 | M40 ✔ |
-| 2.1 Checksum setelah resume | Belum ada | M44 |
+| 2.1 Checksum setelah resume | Selesai di M44 | M44 ✔ |
 | 2.2 Riwayat monitoring di disk | Hanya di memori | M47 |
 | 2.3 Session log persisten | `log = true` per host/grup sudah ada; log manual (`^a g`) tidak dipulihkan | M45 |
 | 2.4 Riwayat koneksi | Hanya waktu connect terakhir (`recent.json`) | M46 |
