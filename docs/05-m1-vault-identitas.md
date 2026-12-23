@@ -78,7 +78,7 @@ key = "~/.ssh/deploy_ed25519"
   - komentar `hosts.toml` tetap ada
 
 ## Penyimpangan dari spec (sengaja)
-- `identities.toml` belum punya field `auth = [...]` untuk mengatur urutan metode. Urutannya tetap: key → agent → password.
+- `identities.toml` belum punya field `auth = [...]` untuk mengatur urutan metode. Urutannya tetap: key → agent → password. *(Diperbarui: sejak M26 urutannya key → password → keyboard-interactive, dan ssh-agent sistem tidak dipakai. Lihat [`33-m26-keyboard-interactive.md`](33-m26-keyboard-interactive.md).)*
 - `key = "vault"` (private key disimpan di dalam vault) belum didukung. Key tetap berupa file di disk.
 - Mengimpor host dari `~/.ssh/config` tidak memindahkan password yang tersimpan di bawah `ssh/<alias>`.
 - Belum ada opsi menyimpan master key di OS keyring (rencana pasca-MVP).

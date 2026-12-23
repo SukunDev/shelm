@@ -63,6 +63,8 @@ Sejak 0.3.0, shelm mengecek versi baru sendiri (sekali sehari). Tekan `U` di daf
 
 Distro lain: ekstrak `shelm-*-x86_64-linux-musl.tar.gz` dan salin `shelm` ke `PATH`. Binary-nya static, jadi bisa dipakai di distro apa pun. Detail ada di [Rilis paket](docs/21-rilis-paket.md).
 
+Windows: pakai shelm lewat WSL (Ubuntu atau Debian di WSL, lalu pasang paket `.deb` di atas). Tidak ada build Windows native.
+
 ### Dari source
 
 Kebutuhan: Rust 1.99+, `cmake`, dan compiler C.

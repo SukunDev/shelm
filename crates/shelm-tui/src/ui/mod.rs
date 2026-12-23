@@ -486,7 +486,7 @@ impl App {
             (Keys(H, &[A::Workspaces]), "workspaces"),
             (Keys(H, &[A::Update]), "update shelm"),
             (Keys(H, &[A::Palette]), "command palette"),
-            (Keys(H, &[A::Quit]), "quit"),
+            (Keys(H, &[A::Quit]), "quit shelm"),
             (Keys(H, &[A::Search]), "search name/address/user/group/tag"),
             (
                 Keys(H, &[A::NewHost, A::EditHost, A::DeleteHost]),

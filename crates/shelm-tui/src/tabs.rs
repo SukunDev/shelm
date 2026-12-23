@@ -1014,7 +1014,10 @@ async fn open_pane(
                     }),
                 )
             }
-            Err(e) => AppEvent::ConnectFailed(id, format!("failed to open SFTP: {e:#}")),
+            Err(e) => AppEvent::ConnectFailed(
+                id,
+                format!("failed to open SFTP: {}", shelm_ssh::files::err_text(&e)),
+            ),
         },
         PaneKind::Snippet => {
             AppEvent::ConnectFailed(id, "snippet output pane does not open a connection".into())

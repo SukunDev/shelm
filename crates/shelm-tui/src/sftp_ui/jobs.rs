@@ -105,12 +105,18 @@ impl App {
                             .await
                             .map_err(|e| format!("Failed to open file: {e}"))
                         }
-                        Err(e) => Err(format!("Failed to open file: {e:#}")),
+                        Err(e) => Err(format!(
+                            "Failed to open file: {}",
+                            shelm_ssh::files::err_text(&e)
+                        )),
                     };
                     SftpEvent::ViewReady(result)
                 }
                 Job::List { side, fs, path } => {
-                    let result = fs.list(&path).await.map_err(|e| format!("{e:#}"));
+                    let result = fs
+                        .list(&path)
+                        .await
+                        .map_err(|e| shelm_ssh::files::err_text(&e));
                     SftpEvent::Listed { side, path, result }
                 }
                 Job::Op {
@@ -127,12 +133,19 @@ impl App {
                             .mkdir(&p)
                             .await
                             .map(|_| "Directory created".to_string())
-                            .map_err(|e| format!("Failed to create directory: {e:#}")),
+                            .map_err(|e| {
+                                format!(
+                                    "Failed to create directory: {}",
+                                    shelm_ssh::files::err_text(&e)
+                                )
+                            }),
                         Op::Rename(a, b) => fs
                             .rename(&a, &b)
                             .await
                             .map(|_| "Renamed".to_string())
-                            .map_err(|e| format!("Failed to rename: {e:#}")),
+                            .map_err(|e| {
+                                format!("Failed to rename: {}", shelm_ssh::files::err_text(&e))
+                            }),
                         Op::Chmod(items, spec) => {
                             let mut r = Ok(0);
                             for it in &items {
@@ -143,7 +156,10 @@ impl App {
                                 {
                                     Ok(n) => r = r.map(|t| t + n),
                                     Err(e) => {
-                                        r = Err(format!("Failed to change permissions: {e:#}"));
+                                        r = Err(format!(
+                                            "Failed to change permissions: {}",
+                                            shelm_ssh::files::err_text(&e)
+                                        ));
                                         break;
                                     }
                                 }
@@ -174,7 +190,10 @@ impl App {
                                 {
                                     Ok(n) => r = r.map(|t| t + n),
                                     Err(e) => {
-                                        r = Err(format!("Failed to change owner: {e:#}"));
+                                        r = Err(format!(
+                                            "Failed to change owner: {}",
+                                            shelm_ssh::files::err_text(&e)
+                                        ));
                                         break;
                                     }
                                 }
@@ -186,8 +205,9 @@ impl App {
                             for it in &items {
                                 if let Err(e) = fs.remove(&it.path, it.is_dir).await {
                                     r = Err(format!(
-                                        "Failed to delete \"{}\": {e:#}",
-                                        name(&it.path)
+                                        "Failed to delete \"{}\": {}",
+                                        name(&it.path),
+                                        shelm_ssh::files::err_text(&e)
                                     ));
                                     break;
                                 }
@@ -212,7 +232,7 @@ impl App {
                 } => {
                     let result = files::copy(&src, &dst, &items, &dst_dir, &progress, mode)
                         .await
-                        .map_err(|e| format!("{e:#}"));
+                        .map_err(|e| shelm_ssh::files::err_text(&e));
                     SftpEvent::TransferDone { id, result }
                 }
             };
@@ -419,7 +439,12 @@ async fn resolve_id(id: &OwnerId, group: bool, conn: Option<&Connection>) -> Res
             match shelm_ssh::exec::exec(c, &cmd, buf.clone()).await {
                 Ok(Some(0)) => String::from_utf8_lossy(&buf.lock().unwrap()).into_owned(),
                 Ok(_) => String::new(),
-                Err(e) => return Err(format!("Failed to look up \"{name}\": {e:#}")),
+                Err(e) => {
+                    return Err(format!(
+                        "Failed to look up \"{name}\": {}",
+                        shelm_ssh::files::err_text(&e)
+                    ));
+                }
             }
         }
         None => {

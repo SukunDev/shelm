@@ -91,7 +91,7 @@ pub(crate) async fn fetch(
     fs: Fs,
     path: String,
 ) -> Result<Box<EditJob>, String> {
-    let err = |e: anyhow::Error| format!("Failed to open file: {e:#}");
+    let err = |e: anyhow::Error| format!("Failed to open file: {}", shelm_ssh::files::err_text(&e));
     let sig = fs.stat_sig(&path).await.map_err(err)?;
     if sig.0 > EDIT_LIMIT {
         return Err("File too large to edit (max 10 MB)".into());
@@ -147,7 +147,7 @@ pub(crate) async fn push(job: Box<EditJob>, force: bool) -> PushOutcome {
         match job.fs.stat_sig(&remote).await {
             Ok(now) if now != job.sig => return PushOutcome::Conflict(job),
             Ok(_) => {}
-            Err(e) => return PushOutcome::Failed(format!("{e:#}"), job),
+            Err(e) => return PushOutcome::Failed(shelm_ssh::files::err_text(&e), job),
         }
     }
     match job.fs.write_all(&remote, &data).await {
@@ -155,7 +155,7 @@ pub(crate) async fn push(job: Box<EditJob>, force: bool) -> PushOutcome {
             side: job.side,
             name: job.name(),
         },
-        Err(e) => PushOutcome::Failed(format!("{e:#}"), job),
+        Err(e) => PushOutcome::Failed(shelm_ssh::files::err_text(&e), job),
     }
 }
 

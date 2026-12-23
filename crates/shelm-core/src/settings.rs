@@ -77,7 +77,7 @@ impl Default for SettingsFile {
 
 const HEADER: &str = "# shelm settings.\n\
 # update_check: check GitHub for a new version while shelm runs, at most\n\
-# once a day (true / false). Toggle with a in the update dialog (U or ^a U).\n\
+# once a day (true / false). Toggle with \"a\" in the update dialog.\n\
 # snippet_parallel: how many hosts run a multi-host snippet at once\n\
 # (1-64, default 8; 0 counts as 1).\n\
 # log_retention_days: when shelm starts, delete session logs and saved\n\

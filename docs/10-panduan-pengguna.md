@@ -58,7 +58,7 @@ Host tampil sebagai **kartu** per grup. Tiap kartu berisi status (`●` tersambu
 | `/` | cari (nama, alamat, user, grup, tag) |
 | `s` | SFTP ke host terpilih |
 | `f` | port forwarding |
-| `x` | snippet |
+| `x` / `X` | snippet |
 | `n` | **host baru lewat wizard 5 langkah** |
 | `e` `d` | edit (form lengkap) / hapus |
 | `I` | impor dari `~/.ssh/config` (host, ProxyJump, key → keychain) |
@@ -88,7 +88,7 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 | `^a [` | copy mode: `hjkl`, `v`/`V` pilih, `y` salin ke clipboard |
 | `^a s` | SFTP di samping pane |
 | `^a f` | port forwarding |
-| `^a e` | snippet |
+| `^a X` / `^a e` | snippet |
 | `^a PgUp` / `^a PgDn` | scroll history |
 | `^a x` / `^a &` | tutup pane / tutup tab |
 | `^a ^a` | kirim `Ctrl+a` ke server |
@@ -110,7 +110,7 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 - `a` di dialog mematikan/menyalakan cek otomatis (`update_check` di `~/.config/shelm/settings.toml`).
 
 ### Workspace
-- `w` di daftar host (atau `^a W` di sesi) membuka panel workspace. `n` menyimpan tab yang sedang terbuka (host tiap pane, split, SFTP, folder) dengan nama; `Enter` membukanya lagi sebagai tab baru. Host yang sudah tersambung tidak login ulang, dan host lain cukup login sekali.
+- `w` atau `W` di daftar host (atau `^a W` di sesi) membuka panel workspace. `n` menyimpan tab yang sedang terbuka (host tiap pane, split, SFTP, folder) dengan nama; `Enter` membukanya lagi sebagai tab baru. Host yang sudah tersambung tidak login ulang, dan host lain cukup login sekali.
 - `s` menimpa workspace terpilih dengan tab sekarang, `e` ganti nama, `d` hapus.
 - Disimpan di `~/.config/shelm/workspaces.toml` dan bisa diedit tangan; layout ditulis ringkas seperti `v(0, h(1, 2))@60`. Pane SFTP ikut menyimpan folder kedua panelnya (`local` / `remote`).
 
