@@ -265,7 +265,7 @@ impl App {
                 );
             }
             3 => {
-                let mut items = vec!["Direct (no jump host)".to_string()];
+                let mut items = vec!["Inherit from group".to_string()];
                 items.extend(c.hosts.iter().map(|(_, n)| n.clone()));
                 radio(&mut lines, Field::Jump, "Jump host", &items, w.jump_sel, 6);
                 lines.push(Line::raw(""));
@@ -331,12 +331,12 @@ impl App {
                     (u, _) => u.to_string(),
                 };
                 let group = match w.group_sel {
-                    0 => "—".to_string(),
+                    0 => "Ungrouped".to_string(),
                     n if n <= c.groups.len() => c.groups[n - 1].1.clone(),
                     _ => format!("{} (new)", w.new_group.text().trim()),
                 };
                 let jump = if w.jump_sel == 0 {
-                    "direct".to_string()
+                    "from group".to_string()
                 } else {
                     c.hosts[w.jump_sel - 1].1.clone()
                 };

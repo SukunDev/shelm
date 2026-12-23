@@ -216,7 +216,7 @@ Bila **koneksi SSH putus**, pane tidak langsung berakhir. Muncul hitungan mundur
   - Selama aktif, siapa pun yang bisa membuka keyring desktopmu (atau program lain milik user yang sama saat keyring terbuka) bisa membuka vault. `L` tetap mengunci vault di memori, tetapi vault terbuka lagi dari keyring saat dibutuhkan.
   - Tanpa sesi D-Bus (mis. shelm dijalankan lewat SSH) atau bila keyring terkunci, shelm kembali meminta master password.
   - Setelah master password diketik atau diganti (`P`), kunci di keyring ikut diperbarui.
-  - Matikan dengan **Forget vault key in system keyring** di palette: kuncinya dihapus dari keyring dan `vault_keyring` di `settings.toml` menjadi `false`.
+  - Matikan dengan **Remove vault key from system keyring** di palette: kuncinya dihapus dari keyring dan `vault_keyring` di `settings.toml` menjadi `false`.
 - **Jump host:** isi field "Jump host" di host atau grup, atau pakai `ProxyJump` di ssh config.
 - **Proxy command:** isi field "Proxy command" di host atau grup dengan perintah lokal yang menyambung ke server, misalnya `cloudflared access ssh --hostname %h` atau `nc -X 5 -x proxy:1080 %h %p`. `%h` = alamat, `%p` = port, `%r` = user. Tidak bisa digabung dengan jump host. Bisa diisi di langkah **Advanced** wizard host baru (`n`) atau lewat form edit (`e`); kosong = ikut grup, `-` = tanpa proxy. `ProxyCommand` di ssh config ikut terbawa saat impor.
 

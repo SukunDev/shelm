@@ -225,7 +225,10 @@ impl App {
         crate::ui::theme::set(theme);
         if self.settings_broken {
             self.flash(
-                "Theme applied, but not saved: settings.toml has errors (see shelm.log)",
+                format!(
+                    "Theme applied, but not saved: {}",
+                    crate::app::SETTINGS_BROKEN
+                ),
                 true,
             );
             return;

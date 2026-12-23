@@ -72,7 +72,7 @@ const HOST_HINTS: &[&str] = &[
     "keychain key name / file path (optional)",
     "identity name (optional)",
     "e.g. Production",
-    "jump host name (optional, - = none)",
+    "jump host name (empty = inherit, - = none)",
     "comma-separated",
     "command to run after login",
     "y / n · save sessions to a log file (empty = inherit)",
@@ -115,7 +115,7 @@ const CERT_HINT: &str = "path to *-cert.pub (empty = inherit, - = none)";
 /// Placeholder field urutan login (host dan grup), M41.
 pub(crate) const AUTH_HINT: &str = "e.g. keyboard-interactive, password (empty = inherit)";
 /// Placeholder field proxy command (host dan grup).
-pub(crate) const PROXY_HINT: &str = "local command, e.g. nc %h %p (optional, - = none)";
+pub(crate) const PROXY_HINT: &str = "e.g. nc %h %p (empty = inherit, - = none)";
 /// Placeholder field warna aksen (host dan grup).
 const COLOR_HINT: &str = "red = production · blue, #rrggbb… (- = none)";
 const FORWARD_LABELS: &[&str] = &[

@@ -139,17 +139,23 @@ impl App {
         } else if self.vault.is_unlocked() {
             Span::styled("[ ] import key files to keychain", dim())
         } else {
-            Span::styled("[ ] import keys (vault locked: press L)", dim())
+            Span::styled("[ ] import keys (unlock the vault first)", dim())
         };
-        let mut l2 = hints(&[
+        // Status keychain di baris sendiri (M52): disatukan dengan petunjuk,
+        // teksnya terpotong di lebar dialog.
+        let l2 = hints(&[
             ("Space", "toggle"),
-            ("a", "all"),
-            ("K", "import key"),
+            ("a", "all/none"),
+            ("K", "import keys"),
             ("Enter", "import"),
             ("Esc", "cancel"),
         ]);
-        l2.push(Span::raw("   "));
-        l2.push(keys_state);
-        f.render_widget(Paragraph::new(vec![Line::raw(""), Line::from(l2)]), foot);
+        f.render_widget(
+            Paragraph::new(vec![
+                Line::from(keys_state),
+                super::fit_hints(Line::from(l2), foot.width),
+            ]),
+            foot,
+        );
     }
 }

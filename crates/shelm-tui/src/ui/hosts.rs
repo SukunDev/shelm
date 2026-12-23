@@ -389,15 +389,27 @@ impl App {
             } else {
                 format!("\"{}\"", self.list.query())
             };
+            // `Esc` hanya menghapus kata pencarian; `[ ]` mengikuti `[keys]`.
+            let mut keys_line = Vec::new();
+            if !self.list.query().is_empty() {
+                keys_line.extend([key("Esc"), Span::raw(" clear search   ")]);
+            }
+            if let Some((k, d)) = self.hint(
+                crate::actions::Scope::Hosts,
+                &[
+                    crate::actions::Action::FilterPrev,
+                    crate::actions::Action::FilterNext,
+                ],
+                "change filter",
+                false,
+            ) {
+                let style = key(&k).style;
+                keys_line.extend([Span::styled(k, style), Span::raw(format!(" {d}"))]);
+            }
             vec![
                 Line::styled(format!("No hosts match {what}"), dim()),
                 Line::raw(""),
-                Line::from(vec![
-                    key("Esc"),
-                    Span::raw(" clear search   "),
-                    key("[ ]"),
-                    Span::raw(" change filter"),
-                ]),
+                Line::from(keys_line),
             ]
         };
         let h = (lines.len() as u16).min(area.height);

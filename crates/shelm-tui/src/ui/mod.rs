@@ -563,7 +563,7 @@ impl App {
             ),
             (
                 Keys(S, &[A::ScrollUp, A::ScrollDown]),
-                "scroll history up / down",
+                "scroll output up / down",
             ),
             (PrefixTwice, ""),
             (Keys(S, &[A::Palette]), "command palette"),

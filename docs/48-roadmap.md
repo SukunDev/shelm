@@ -52,7 +52,7 @@ Fitur besar baru di luar roadmap ini butuh persetujuan user lebih dulu.
 | 4.1–4.2 Theme dan aksen | Selesai di M49 (warna semantik) dan M50 (preset, aksen) | M49 ✔, M50 ✔ |
 | 4.3 Shortcut | Sudah ada (`[keys]`) | — |
 | 4.4 Ringkasan server | Info jaringan selesai di M47 (M51 digabung) | M47 ✔ |
-| 4.5 Konsistensi UX | Berjalan | M52 |
+| 4.5 Konsistensi UX | Satu putaran selesai di M52 | M52 ✔ |
 
 Masalah arsitektur yang ditemukan:
 - 166 pemakaian `Color::` di 15 file UI di luar `ui/theme.rs`. Ini menghalangi preset theme, jadi harus dibereskan di M49 sebelum M50.

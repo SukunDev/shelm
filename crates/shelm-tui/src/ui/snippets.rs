@@ -63,7 +63,7 @@ impl App {
                         ]),
                     ])
                 } else {
-                    Text::from(vec![Line::raw(""), Line::raw("No matches.")])
+                    Text::from(vec![Line::raw(""), Line::raw("No matches")])
                 };
                 f.render_widget(Paragraph::new(msg).centered(), list_area);
             } else {

@@ -132,15 +132,20 @@ impl App {
                 Style::new().fg(theme::danger()),
             ))
         } else if m.kind == ManageKind::Keys {
-            Line::from(hints(&[
-                ("g", "generate"),
-                ("i", "import file"),
-                ("c", "copy public key"),
-                ("e", "rename"),
-                ("d", "delete"),
-                ("Tab", "switch tab"),
-                ("Esc", "close"),
-            ]))
+            // Urutan: yang paling sering dulu; `Tab` paling akhir karena nama
+            // tab sudah ada di judul (dibuang lebih dulu bila sempit).
+            super::fit_hints(
+                Line::from(hints(&[
+                    ("c", "copy public key"),
+                    ("g", "generate"),
+                    ("i", "import"),
+                    ("e", "rename"),
+                    ("d", "delete"),
+                    ("Esc", "close"),
+                    ("Tab", "switch tab"),
+                ])),
+                foot.width,
+            )
         } else {
             Line::from(hints(&[
                 ("n", "new"),

@@ -117,7 +117,9 @@ pub fn load(dir: &Path, host: &str, now: u32) -> Vec<Point> {
     }
     let oldest = now.saturating_sub(SLOTS as u32 - 1);
     let mut out: Vec<Point> = bytes[8..]
-        .chunks_exact(SLOT)
+        .as_chunks::<SLOT>()
+        .0
+        .iter()
         .filter_map(|s| {
             let minute = u32::from_le_bytes(s[..4].try_into().ok()?);
             let cpu = dec(u16::from_le_bytes(s[4..6].try_into().ok()?));

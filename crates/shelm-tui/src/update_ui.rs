@@ -290,7 +290,10 @@ impl App {
 
     fn toggle_auto_check(&mut self) {
         if self.settings_broken {
-            self.flash("Not saved: settings.toml has errors (see shelm.log)", true);
+            self.flash(
+                format!("Auto-check not changed: {}", crate::app::SETTINGS_BROKEN),
+                true,
+            );
             return;
         }
         let mut s = self.settings.clone();

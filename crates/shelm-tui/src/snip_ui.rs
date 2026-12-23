@@ -403,7 +403,7 @@ impl App {
 
     pub(crate) fn open_snippets(&mut self) {
         let in_tab = self.live_session().is_some();
-        self.modal = Some(Modal::Snippets(SnipPanel {
+        self.modal = Some(Modal::Snippets(Box::new(SnipPanel {
             filter: LineInput::default(),
             filtering: false,
             selected: 0,
@@ -413,7 +413,7 @@ impl App {
             picker: None,
             vars: None,
             in_tab,
-        }));
+        })));
     }
 
     fn host_names(&self, keys: &[String]) -> Vec<String> {
@@ -488,11 +488,15 @@ impl App {
         if let Some(sid) = p.confirm_delete.take() {
             if matches!(k.code, KeyCode::Char('y') | KeyCode::Enter) {
                 let mut file = self.snippets.clone();
-                file.snippets.remove(&sid);
+                let name = file
+                    .snippets
+                    .remove(&sid)
+                    .map(|s| s.name)
+                    .unwrap_or_default();
                 match file.save(&self.paths.snippets_file()) {
                     Ok(()) => {
                         self.snippets = file;
-                        self.flash("Snippet deleted", false);
+                        self.flash(format!("Snippet \"{name}\" deleted"), false);
                     }
                     Err(e) => self.flash(format!("Failed to save: {e:#}"), true),
                 }
@@ -1103,7 +1107,8 @@ impl App {
         {
             p.selected = pos;
         }
-        self.flash("Snippet saved", false);
+        let name = self.snippets.snippets[&sid].name.clone();
+        self.flash(format!("Snippet \"{name}\" saved"), false);
     }
 }
 

@@ -58,6 +58,10 @@ pub enum ConfirmAction {
     Quit,
 }
 
+/// Alasan bersama saat `settings.toml` rusak dan setelan tidak bisa
+/// disimpan (M52).
+pub(crate) const SETTINGS_BROKEN: &str = "settings.toml has errors (see shelm.log)";
+
 pub enum Modal {
     Form(Form),
     Manager(Manager),
@@ -69,7 +73,8 @@ pub enum Modal {
     Vault(VaultModal),
     VaultPassword(crate::vault_pw::PasswordModal),
     Forwards(FwdPanel),
-    Snippets(SnipPanel),
+    // Box: panel snippet jauh lebih besar dari variant lain (M52).
+    Snippets(Box<SnipPanel>),
     Import(ImportDialog),
     Workspaces(crate::ws_ui::WsPanel),
     Update(crate::update_ui::UpdatePanel),

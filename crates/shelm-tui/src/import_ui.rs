@@ -106,7 +106,7 @@ impl App {
                     d.import_keys = !d.import_keys;
                 } else {
                     self.flash(
-                        "Unlock the vault first (L in the host list) to import keys",
+                        "Unlock the vault first (L on the host list), then press K again",
                         true,
                     );
                 }
@@ -238,7 +238,7 @@ impl App {
         }
         if report.keys_passphrase > 0 {
             msg.push_str(&format!(
-                ". Not imported: {} (import manually in Keychain)",
+                " · not imported: {} (import in the keychain)",
                 crate::plural(report.keys_passphrase, "passphrase-protected key", "")
             ));
         }

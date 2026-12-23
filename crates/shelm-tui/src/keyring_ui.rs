@@ -69,7 +69,10 @@ impl App {
     pub(crate) fn keyring_remember(&mut self) {
         if self.settings_broken {
             self.flash(
-                "Not turned on: settings.toml has errors (see shelm.log)",
+                format!(
+                    "System keyring not turned on: {}",
+                    crate::app::SETTINGS_BROKEN
+                ),
                 true,
             );
         } else if !self.vault.is_unlocked() {
@@ -99,7 +102,7 @@ impl App {
             return Ok(());
         }
         if self.settings_broken {
-            return Err("settings.toml has errors (see shelm.log)".into());
+            return Err(crate::app::SETTINGS_BROKEN.into());
         }
         let mut s = self.settings.clone();
         s.vault_keyring = on;
@@ -173,7 +176,9 @@ impl App {
                     (Ok(_), Err(e)) => {
                         self.flash(format!("Vault key removed, but not turned off: {e}"), true)
                     }
-                    (Err(_), Err(e)) => self.flash(format!("Not turned off: {e}"), true),
+                    (Err(_), Err(e)) => {
+                        self.flash(format!("System keyring not turned off: {e}"), true)
+                    }
                 }
             }
         }
