@@ -1,13 +1,14 @@
 //! Tampilan riwayat koneksi (M46).
 
+use super::theme;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 use shelm_core::history::{Kind, Status};
 
-use super::{ACCENT, DIM, dialog, fit_hints, hints, input_line};
+use super::{accent, dialog, dim, fit_hints, hints, input_line};
 use crate::app::App;
 use crate::history_ui::{HistoryPanel, human_duration};
 
@@ -16,7 +17,7 @@ impl App {
         let rows = p.visible();
         let w = area.width.saturating_sub(4).min(110);
         let list_h = (rows.len() as u16).clamp(1, area.height.saturating_sub(10).max(3));
-        let (r, block) = dialog(f, area, w, list_h + 6, " Connection history ", ACCENT);
+        let (r, block) = dialog(f, area, w, list_h + 6, " Connection history ", accent());
         let inner = block.inner(r);
         f.render_widget(block, r);
         let [input, list_area, foot] = Layout::vertical([
@@ -38,7 +39,7 @@ impl App {
             } else {
                 "No matches"
             };
-            f.render_widget(Paragraph::new(Span::styled(msg, DIM)), list_area);
+            f.render_widget(Paragraph::new(Span::styled(msg, dim())), list_area);
         } else {
             let lw = list_area.width as usize;
             // Lebar tetap: tanggal 16 (11 di bawah 100 kolom), nama 14,
@@ -48,11 +49,13 @@ impl App {
                 .iter()
                 .map(|r| {
                     let (st_color, st) = match &r.status {
-                        Status::Open if p.live.contains(&r.id) => (Color::Cyan, "open".to_string()),
-                        Status::Open => (Color::DarkGray, "unknown".to_string()),
-                        Status::Closed => (Color::Green, "closed".to_string()),
-                        Status::Disconnected => (Color::Yellow, "disconnected".to_string()),
-                        Status::Failed(why) => (Color::Red, format!("failed: {why}")),
+                        Status::Open if p.live.contains(&r.id) => {
+                            (theme::info(), "open".to_string())
+                        }
+                        Status::Open => (theme::muted(), "unknown".to_string()),
+                        Status::Closed => (theme::ok(), "closed".to_string()),
+                        Status::Disconnected => (theme::warn(), "disconnected".to_string()),
+                        Status::Failed(why) => (theme::danger(), format!("failed: {why}")),
                     };
                     let dur = match (&r.status, r.duration()) {
                         (Status::Failed(_), _) => String::new(),
@@ -82,7 +85,7 @@ impl App {
             let sel = p.selected.min(rows.len().saturating_sub(1));
             let mut state = ListState::default().with_selected(Some(sel));
             f.render_stateful_widget(
-                List::new(items).highlight_style(Style::new().bg(Color::DarkGray)),
+                List::new(items).highlight_style(Style::new().bg(theme::selection())),
                 list_area,
                 &mut state,
             );
@@ -93,10 +96,10 @@ impl App {
                 n => format!("Clear all {n} history entries? "),
             };
             Line::from(vec![
-                Span::styled(what, Style::new().fg(Color::Yellow)),
-                Span::styled("y", Style::new().fg(ACCENT)),
+                Span::styled(what, Style::new().fg(theme::warn())),
+                Span::styled("y", Style::new().fg(accent())),
                 Span::raw(" yes  "),
-                Span::styled("n", Style::new().fg(ACCENT)),
+                Span::styled("n", Style::new().fg(accent())),
                 Span::raw(" cancel"),
             ])
         } else {

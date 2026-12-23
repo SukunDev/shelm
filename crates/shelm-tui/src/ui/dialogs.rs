@@ -1,10 +1,11 @@
 //! Dialog prompt SSH, vault, dan form isian.
 
-use super::{ACCENT, DIM, centered, dialog, hints, input_line, key, tilde};
+use super::theme;
+use super::{accent, centered, dialog, dim, hints, input_line, key, tilde};
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
 use shelm_ssh::Prompt;
@@ -16,7 +17,7 @@ use crate::vault_ui::{PromptStage, VaultModal};
 pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
     let w = 72.min(area.width);
     let field_w = w.saturating_sub(8) as usize;
-    let red = Style::new().fg(Color::Red);
+    let red = Style::new().fg(theme::danger());
     let mut cursor_row = None;
     let (title, mut lines): (&str, Vec<Line>) = match &p.req.prompt {
         Prompt::UnknownHostKey {
@@ -34,12 +35,12 @@ pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
                     )),
                     Line::raw(""),
                     Line::from(vec![
-                        Span::styled("Key type     ", DIM),
+                        Span::styled("Key type     ", dim()),
                         Span::raw(algorithm.clone()),
                     ]),
                     Line::from(vec![
-                        Span::styled("Fingerprint  ", DIM),
-                        Span::styled(fingerprint.clone(), Style::new().fg(Color::Yellow)),
+                        Span::styled("Fingerprint  ", dim()),
+                        Span::styled(fingerprint.clone(), Style::new().fg(theme::warn())),
                     ]),
                 ],
                 // HostKeyAlias (M42): key disimpan dengan nama alias.
@@ -47,7 +48,7 @@ pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
                     .iter()
                     .map(|a| {
                         Line::from(vec![
-                            Span::styled("Key alias    ", DIM),
+                            Span::styled("Key alias    ", dim()),
                             Span::raw(a.clone()),
                         ])
                     })
@@ -108,7 +109,7 @@ pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
             for part in [name, instructions] {
                 for raw in clean_server_text(part).lines() {
                     for w in super::wrap_text(raw, field_w + 4, 0) {
-                        l.push(Line::from(Span::styled(w, DIM)));
+                        l.push(Line::from(Span::styled(w, dim())));
                     }
                 }
             }
@@ -152,7 +153,7 @@ pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
         let hint = if p.busy {
             Line::from(Span::styled(
                 "Unlocking vault…",
-                Style::new().fg(Color::Yellow),
+                Style::new().fg(theme::warn()),
             ))
         } else if p.stage == PromptStage::Unlock {
             Line::from(vec![
@@ -181,9 +182,9 @@ pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
         lines.push(hint);
     }
     let color = if p.stage == PromptStage::Unlock {
-        ACCENT
+        accent()
     } else {
-        Color::Yellow
+        theme::warn()
     };
     let (r, block) = dialog(f, area, w, lines.len() as u16 + 2, title, color);
     let inner = block.inner(r);
@@ -219,7 +220,7 @@ pub(super) fn draw_vault_modal(f: &mut Frame, m: &VaultModal, area: Rect) {
         lines.push(Line::raw("Create a master password for the vault."));
         lines.push(Line::from(Span::styled(
             "It can't be recovered if you forget it.",
-            Style::new().fg(Color::Yellow),
+            Style::new().fg(theme::warn()),
         )));
         lines.push(Line::raw(""));
         for (i, (label, input)) in [("Master password", &m.master), ("Confirm", &m.confirm)]
@@ -227,9 +228,9 @@ pub(super) fn draw_vault_modal(f: &mut Frame, m: &VaultModal, area: Rect) {
             .enumerate()
         {
             let style = if m.focus == i {
-                Style::new().fg(ACCENT).bold()
+                Style::new().fg(accent()).bold()
             } else {
-                DIM
+                dim()
             };
             lines.push(Line::from(Span::styled(label, style)));
             let (line, col) = input_line(input, field_w, m.focus == i);
@@ -249,12 +250,12 @@ pub(super) fn draw_vault_modal(f: &mut Frame, m: &VaultModal, area: Rect) {
     if let Some(e) = &m.error {
         lines.push(Line::from(Span::styled(
             format!("✖ {e}"),
-            Style::new().fg(Color::Red),
+            Style::new().fg(theme::danger()),
         )));
     }
     lines.push(Line::raw(""));
     lines.push(if m.busy {
-        Line::from(Span::styled("Processing…", Style::new().fg(Color::Yellow)))
+        Line::from(Span::styled("Processing…", Style::new().fg(theme::warn())))
     } else {
         let skip = if m.pending.is_empty() {
             " cancel"
@@ -272,7 +273,7 @@ pub(super) fn draw_vault_modal(f: &mut Frame, m: &VaultModal, area: Rect) {
         }
         Line::from(h)
     });
-    let (r, block) = dialog(f, area, w, lines.len() as u16 + 2, title, ACCENT);
+    let (r, block) = dialog(f, area, w, lines.len() as u16 + 2, title, accent());
     let inner = block.inner(r);
     f.render_widget(
         Paragraph::new(lines)
@@ -298,9 +299,9 @@ pub(super) fn draw_password_modal(f: &mut Frame, m: &crate::vault_pw::PasswordMo
         .enumerate()
     {
         let style = if m.focus == i {
-            Style::new().fg(ACCENT).bold()
+            Style::new().fg(accent()).bold()
         } else {
-            DIM
+            dim()
         };
         lines.push(Line::from(Span::styled(label, style)));
         let (line, col) = input_line(&m.fields[i], field_w, m.focus == i);
@@ -312,12 +313,12 @@ pub(super) fn draw_password_modal(f: &mut Frame, m: &crate::vault_pw::PasswordMo
     if let Some(e) = &m.error {
         lines.push(Line::from(Span::styled(
             format!("✖ {e}"),
-            Style::new().fg(Color::Red),
+            Style::new().fg(theme::danger()),
         )));
     }
     lines.push(Line::raw(""));
     lines.push(if m.busy {
-        Line::from(Span::styled("Processing…", Style::new().fg(Color::Yellow)))
+        Line::from(Span::styled("Processing…", Style::new().fg(theme::warn())))
     } else {
         Line::from(vec![
             key("Enter"),
@@ -334,7 +335,7 @@ pub(super) fn draw_password_modal(f: &mut Frame, m: &crate::vault_pw::PasswordMo
         w,
         lines.len() as u16 + 2,
         " Change master password ",
-        ACCENT,
+        accent(),
     );
     let inner = block.inner(r);
     f.render_widget(
@@ -355,7 +356,7 @@ pub(super) fn draw_form(f: &mut Frame, form: &Form, area: Rect, show_cursor: boo
     f.render_widget(Clear, r);
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(ACCENT))
+        .border_style(Style::new().fg(accent()))
         .title(Span::styled(form.title(), Style::new().bold()));
     let inner = block.inner(r);
     f.render_widget(block, r);
@@ -376,13 +377,13 @@ pub(super) fn draw_form(f: &mut Frame, form: &Form, area: Rect, show_cursor: boo
         let focused = i == form.focus;
         let (text, cur) = input.view(value_w);
         let lstyle = if focused {
-            Style::new().fg(ACCENT).bold()
+            Style::new().fg(accent()).bold()
         } else {
-            DIM
+            dim()
         };
         let hint = form.hints.get(i).copied().unwrap_or("");
         let value = if text.is_empty() && !focused && !hint.is_empty() {
-            Span::styled(hint, DIM.add_modifier(Modifier::ITALIC))
+            Span::styled(hint, dim().add_modifier(Modifier::ITALIC))
         } else {
             Span::raw(text)
         };
@@ -401,7 +402,7 @@ pub(super) fn draw_form(f: &mut Frame, form: &Form, area: Rect, show_cursor: boo
     if let Some(err) = &form.error {
         lines.push(Line::from(Span::styled(
             format!(" ✖ {err}"),
-            Style::new().fg(Color::Red),
+            Style::new().fg(theme::danger()),
         )));
     } else {
         lines.push(Line::from(hints(&[

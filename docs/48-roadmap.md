@@ -49,7 +49,7 @@ Fitur besar baru di luar roadmap ini butuh persetujuan user lebih dulu.
 | 3.2 Snippet | Konfirmasi perintah berisiko selesai di M48 | M48 ✔ |
 | 3.3 Grup dan tag | Sudah ada | — |
 | 3.4 Multi sesi dan split | Sudah ada | — |
-| 4.1–4.2 Theme dan aksen | Satu palet; warna per host sudah ada | M49, M50 |
+| 4.1–4.2 Theme dan aksen | Warna semantik selesai di M49; preset dan aksen di M50 | M49 ✔, M50 |
 | 4.3 Shortcut | Sudah ada (`[keys]`) | — |
 | 4.4 Ringkasan server | Info jaringan selesai di M47 (M51 digabung) | M47 ✔ |
 | 4.5 Konsistensi UX | Berjalan | M52 |

@@ -1,10 +1,11 @@
 //! Wizard host baru.
 
-use super::{ACCENT, DIM, centered, hints, wrap_text};
+use super::theme;
+use super::{accent, centered, dim, hints, wrap_text};
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
@@ -26,21 +27,21 @@ impl App {
         let mut spans = Vec::new();
         for (i, name) in STEPS.iter().enumerate() {
             if i > 0 {
-                spans.push(Span::styled(" ─ ", DIM));
+                spans.push(Span::styled(" ─ ", dim()));
             }
             let (mark, style) = if i < w.step {
-                ("✔", Style::new().fg(Color::Green))
+                ("✔", Style::new().fg(theme::ok()))
             } else if i == w.step {
-                ("●", Style::new().fg(ACCENT).bold())
+                ("●", Style::new().fg(accent()).bold())
             } else {
-                ("○", DIM)
+                ("○", dim())
             };
             spans.push(Span::styled(format!("{mark} {}. {name}", i + 1), style));
         }
         let progress_line = Line::from(spans);
         let help_lines: Vec<Line> = wrap_text(WIZARD_HELP[w.step], inner_w, 0)
             .into_iter()
-            .map(|l| Line::from(Span::styled(l, Style::new().fg(Color::Gray))))
+            .map(|l| Line::from(Span::styled(l, Style::new().fg(theme::subtle()))))
             .collect();
         let body_w = inner_w;
         let focused = w.focused(&c);
@@ -56,19 +57,19 @@ impl App {
                 let on = focused == Some(field);
                 let (text, cur) = input.view(value_w);
                 let lstyle = if on {
-                    Style::new().fg(ACCENT).bold()
+                    Style::new().fg(accent()).bold()
                 } else {
                     Style::new()
                 };
                 let value = if text.is_empty() {
-                    Span::styled(hint.to_string(), DIM.add_modifier(Modifier::ITALIC))
+                    Span::styled(hint.to_string(), dim().add_modifier(Modifier::ITALIC))
                 } else {
                     Span::raw(text)
                 };
                 lines.push(Line::from(vec![
-                    Span::styled(if on { "› " } else { "  " }, Style::new().fg(ACCENT)),
+                    Span::styled(if on { "› " } else { "  " }, Style::new().fg(accent())),
                     Span::styled(format!("{label:<WIZ_LABEL_W$}"), lstyle),
-                    Span::styled("│ ", DIM),
+                    Span::styled("│ ", dim()),
                     value,
                 ]));
                 if on {
@@ -84,14 +85,14 @@ impl App {
                      max: usize| {
             let on = focused == Some(field);
             let lstyle = if on {
-                Style::new().fg(ACCENT).bold()
+                Style::new().fg(accent()).bold()
             } else {
                 Style::new()
             };
             lines.push(Line::from(vec![
-                Span::styled(if on { "› " } else { "  " }, Style::new().fg(ACCENT)),
+                Span::styled(if on { "› " } else { "  " }, Style::new().fg(accent())),
                 Span::styled(label.to_string(), lstyle),
-                Span::styled(if on { "  (↑↓ to select)" } else { "" }, DIM),
+                Span::styled(if on { "  (↑↓ to select)" } else { "" }, dim()),
             ]));
             let start = sel
                 .saturating_sub(max.saturating_sub(1))
@@ -99,8 +100,8 @@ impl App {
             for (i, it) in items.iter().enumerate().skip(start).take(max) {
                 let picked = i == sel;
                 let style = match (picked, on) {
-                    (true, true) => Style::new().fg(Color::Black).bg(ACCENT),
-                    (true, false) => Style::new().fg(ACCENT),
+                    (true, true) => Style::new().fg(theme::on_accent()).bg(accent()),
+                    (true, false) => Style::new().fg(accent()),
                     _ => Style::new(),
                 };
                 lines.push(Line::from(vec![
@@ -112,7 +113,7 @@ impl App {
             if items.len() > max {
                 lines.push(Line::from(Span::styled(
                     format!("    … {} options", items.len()),
-                    DIM,
+                    dim(),
                 )));
             }
         };
@@ -159,14 +160,14 @@ impl App {
                     let lead = if i == 0 { "    ℹ " } else { "      " };
                     lines.push(Line::from(Span::styled(
                         format!("{lead}{l}"),
-                        Style::new().fg(Color::Yellow),
+                        Style::new().fg(theme::warn()),
                     )));
                 }
                 lines.push(Line::raw(""));
                 match w.auth() {
                     Auth::Keychain if c.keys.is_empty() => lines.push(Line::from(Span::styled(
                         "    Keychain is empty. Choose \"Generate new key\" or import one with m.",
-                        Style::new().fg(Color::Red),
+                        Style::new().fg(theme::danger()),
                     ))),
                     Auth::Keychain => {
                         let items: Vec<String> = c.keys.iter().map(|(_, n)| n.clone()).collect();
@@ -187,11 +188,11 @@ impl App {
                                     "    ✔ Key \"{}\" stored in keychain.",
                                     k.map(|k| k.name.as_str()).unwrap_or(id)
                                 ),
-                                Style::new().fg(Color::Green),
+                                Style::new().fg(theme::ok()),
                             )));
                             if let Some(k) = k {
                                 let p: String = k.public.chars().take(value_w + 8).collect();
-                                lines.push(Line::from(Span::styled(format!("    {p}"), DIM)));
+                                lines.push(Line::from(Span::styled(format!("    {p}"), dim())));
                             }
                         }
                         None => text_field(
@@ -212,7 +213,7 @@ impl App {
                     Auth::Identity if c.identities.is_empty() => {
                         lines.push(Line::from(Span::styled(
                             "    No identities yet. Create one with i or choose another method.",
-                            Style::new().fg(Color::Red),
+                            Style::new().fg(theme::danger()),
                         )))
                     }
                     Auth::Identity => {
@@ -291,7 +292,10 @@ impl App {
             }
             _ => {
                 let row = |k: &str, v: String| {
-                    Line::from(vec![Span::styled(format!("  {k:<11}"), DIM), Span::raw(v)])
+                    Line::from(vec![
+                        Span::styled(format!("  {k:<11}"), dim()),
+                        Span::raw(v),
+                    ])
                 };
                 let addr = w.address.text().trim().to_string();
                 let name = Some(w.name.text().trim())
@@ -379,7 +383,7 @@ impl App {
                         let lead = if i == 0 { "  ⚠ " } else { "    " };
                         lines.push(Line::from(Span::styled(
                             format!("{lead}{l}"),
-                            Style::new().fg(Color::Yellow),
+                            Style::new().fg(theme::warn()),
                         )));
                     }
                 }
@@ -392,7 +396,7 @@ impl App {
         f.render_widget(Clear, r);
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
-            .border_style(Style::new().fg(ACCENT))
+            .border_style(Style::new().fg(accent()))
             .title(Span::styled(" New host ", Style::new().bold()))
             .padding(Padding::horizontal(1));
         let inner = block.inner(r);
@@ -409,7 +413,10 @@ impl App {
         f.render_widget(Paragraph::new(lines), body);
 
         let foot_line = if let Some(e) = &w.error {
-            Line::from(Span::styled(format!("✖ {e}"), Style::new().fg(Color::Red)))
+            Line::from(Span::styled(
+                format!("✖ {e}"),
+                Style::new().fg(theme::danger()),
+            ))
         } else if w.step == STEPS.len() - 1 {
             let mut h = vec![("Enter", "save"), ("c", "save & connect")];
             if w.auth() == Auth::NewKey {

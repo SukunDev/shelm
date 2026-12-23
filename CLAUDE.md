@@ -19,5 +19,8 @@ Setiap kali **menambah atau mengubah teks yang tampil ke user** (lihat daftar di
 
 Bila agent `copywriter` belum terdaftar di sesi ini (agent project dimuat saat sesi dimulai), spawn agent `general-purpose` dengan isi `.claude/agents/copywriter.md` sebagai instruksinya.
 
+## Warna
+Jangan menulis `Color::…` langsung di kode tampilan. Pakai fungsi peran di `crates/shelm-tui/src/ui/theme.rs` (`accent()`, `warn()`, `danger()`, `dim()`, `selection()`, …), dan tambahkan peran baru di sana bila belum ada (keputusan #94). Pengecualian: warna aksen per host dan palet emulator terminal.
+
 ## Dokumen
 Dokumen project ditaruh di `docs/`, satu file per milestone, dan setiap keputusan dicatat di `docs/00-keputusan.md`.

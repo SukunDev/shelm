@@ -1,13 +1,14 @@
 //! Dialog update shelm (M22).
 
+use super::theme;
 use std::sync::atomic::Ordering;
 
 use super::hosts::ellipsize;
-use super::{ACCENT, DIM, centered, fit_hints, hints};
+use super::{accent, centered, dim, fit_hints, hints};
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph, Wrap};
 use shelm_core::update::{InstallKind, Version};
@@ -55,7 +56,7 @@ impl App {
         f.render_widget(Clear, r);
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
-            .border_style(Style::new().fg(ACCENT))
+            .border_style(Style::new().fg(accent()))
             .title(Span::styled(" Update shelm ", Style::new().bold()))
             .padding(Padding::horizontal(1));
         let inner = block.inner(r);
@@ -66,22 +67,22 @@ impl App {
         let current = Version::current();
         let latest = self.newer_release();
         let mut lines = vec![Line::from(vec![
-            Span::styled("Installed  ", DIM),
+            Span::styled("Installed  ", dim()),
             Span::raw(current.to_string()),
         ])];
         if let Some(r) = latest {
             lines.push(Line::from(vec![
-                Span::styled("Latest     ", DIM),
-                Span::styled(r.version.to_string(), Style::new().fg(ACCENT).bold()),
+                Span::styled("Latest     ", dim()),
+                Span::styled(r.version.to_string(), Style::new().fg(accent()).bold()),
             ]));
         }
         lines.push(Line::raw(""));
-        let warn = Style::new().fg(Color::Yellow);
+        let warn = Style::new().fg(theme::warn());
         match &p.state {
             UpdState::Checking => lines.push(Line::raw("Checking for updates…")),
             UpdState::UpToDate => lines.push(Line::styled(
                 "You have the latest version",
-                Style::new().fg(Color::Green),
+                Style::new().fg(theme::ok()),
             )),
             UpdState::Available => {
                 if let Some(r) = latest {
@@ -90,12 +91,12 @@ impl App {
                     let w = (inner.width as usize).saturating_sub(2);
                     let notes: Vec<String> = r.notes.lines().filter_map(note_line).collect();
                     for l in notes.iter().take(NOTES) {
-                        lines.push(Line::styled(format!("  {}", ellipsize(l, w)), DIM));
+                        lines.push(Line::styled(format!("  {}", ellipsize(l, w)), dim()));
                     }
                     if notes.len() > NOTES {
                         lines.push(Line::styled(
                             ellipsize(&format!("  Full notes: {}", r.page), w + 2),
-                            DIM,
+                            dim(),
                         ));
                     }
                     lines.push(Line::raw(""));
@@ -109,7 +110,7 @@ impl App {
                     } else {
                         format!("Download it from {}", r.page)
                     };
-                    lines.push(Line::styled(text, DIM));
+                    lines.push(Line::styled(text, dim()));
                 }
             }
             UpdState::Downloading { progress, total } => {
@@ -121,8 +122,8 @@ impl App {
                     let (fill, empty, pct) = crate::specs_ui::bar(done, *total, 24);
                     lines.push(Line::from(vec![
                         Span::raw("Downloading  "),
-                        Span::styled(fill, Style::new().fg(ACCENT)),
-                        Span::styled(empty, DIM),
+                        Span::styled(fill, Style::new().fg(accent())),
+                        Span::styled(empty, dim()),
                         Span::raw(format!(
                             " {pct}%  {} of {}",
                             human_size(done),
@@ -135,13 +136,15 @@ impl App {
             UpdState::Done { version, .. } => {
                 lines.push(Line::styled(
                     format!("Updated to {version}"),
-                    Style::new().fg(Color::Green).bold(),
+                    Style::new().fg(theme::ok()).bold(),
                 ));
                 lines.push(Line::raw(
                     "Restart shelm to use it. Your tabs and splits reopen after the restart.",
                 ));
             }
-            UpdState::Failed(e) => lines.push(Line::styled(e.clone(), Style::new().fg(Color::Red))),
+            UpdState::Failed(e) => {
+                lines.push(Line::styled(e.clone(), Style::new().fg(theme::danger())))
+            }
         }
         lines.push(Line::raw(""));
         lines.push(Line::styled(
@@ -150,7 +153,7 @@ impl App {
             } else {
                 "Auto-check: off"
             },
-            DIM,
+            dim(),
         ));
         f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), body);
 
@@ -162,7 +165,7 @@ impl App {
         let can_update = crate::update_ui::can_update(p, latest.is_some());
         let foot_line = match &p.state {
             UpdState::Downloading { .. } | UpdState::Installing => {
-                Line::styled(" Can't close while updating", DIM)
+                Line::styled(" Can't close while updating", dim())
             }
             UpdState::Done { .. } => {
                 Line::from(hints(&[("Enter", "restart now"), ("Esc", "later")]))

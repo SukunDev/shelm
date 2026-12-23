@@ -1,12 +1,13 @@
 //! Tampilan command palette (M28).
 
+use super::theme;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 
-use super::{ACCENT, DIM, dialog, fit_hints, hints, input_line};
+use super::{accent, dialog, dim, fit_hints, hints, input_line};
 use crate::app::App;
 use crate::palette::PalettePanel;
 
@@ -14,7 +15,7 @@ impl App {
     pub(super) fn draw_palette(&self, f: &mut Frame, p: &PalettePanel, area: Rect) {
         let rows = self.palette_matches(p.input.text());
         let list_h = (rows.len() as u16).clamp(1, 14);
-        let (r, block) = dialog(f, area, 72, list_h + 5, " Commands ", ACCENT);
+        let (r, block) = dialog(f, area, 72, list_h + 5, " Commands ", accent());
         let inner = block.inner(r);
         f.render_widget(block, r);
         let [input, list_area, foot] = Layout::vertical([
@@ -29,7 +30,7 @@ impl App {
         f.set_cursor_position((input.x + col, input.y));
 
         if rows.is_empty() {
-            f.render_widget(Paragraph::new(Span::styled("No matches", DIM)), list_area);
+            f.render_widget(Paragraph::new(Span::styled("No matches", dim())), list_area);
         } else {
             let w = list_area.width as usize;
             let items: Vec<ListItem> = rows
@@ -42,13 +43,13 @@ impl App {
                     ListItem::new(Line::from(vec![
                         Span::raw(label),
                         Span::raw(" ".repeat(pad)),
-                        Span::styled(key, Style::new().fg(ACCENT)),
+                        Span::styled(key, Style::new().fg(accent())),
                     ]))
                 })
                 .collect();
             let mut state = ListState::default().with_selected(Some(p.selected));
             f.render_stateful_widget(
-                List::new(items).highlight_style(Style::new().bg(Color::DarkGray)),
+                List::new(items).highlight_style(Style::new().bg(theme::selection())),
                 list_area,
                 &mut state,
             );

@@ -1,11 +1,12 @@
 //! Dialog impor dari `~/.ssh/config`.
 
+use super::theme;
 use super::wizard::expand_key;
-use super::{ACCENT, DIM, centered, hints, tilde};
+use super::{accent, centered, dim, hints, tilde};
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Padding, Paragraph};
 
@@ -24,7 +25,7 @@ impl App {
         f.render_widget(Clear, r);
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
-            .border_style(Style::new().fg(ACCENT))
+            .border_style(Style::new().fg(accent()))
             .title(Span::styled(
                 " Import from ~/.ssh/config ",
                 Style::new().bold(),
@@ -50,14 +51,14 @@ impl App {
                     " · {} hidden",
                     crate::plural(d.hidden_git, "Git remote", "")
                 ),
-                DIM,
+                dim(),
             ));
         }
         let mut head_lines = vec![
             Line::from(info),
             Line::from(Span::styled(
                 "Hosts are copied to hosts.toml; ~/.ssh/config is no longer used.",
-                DIM,
+                dim(),
             )),
         ];
         if let Some(first) = d.warnings.first() {
@@ -69,7 +70,7 @@ impl App {
             };
             head_lines.push(Line::from(Span::styled(
                 text,
-                Style::new().fg(Color::Yellow),
+                Style::new().fg(theme::warn()),
             )));
         }
         f.render_widget(Paragraph::new(head_lines), head);
@@ -84,21 +85,21 @@ impl App {
                 let mut spans = vec![
                     Span::styled(
                         if on { "[x] " } else { "[ ] " },
-                        Style::new().fg(if on { Color::Green } else { Color::DarkGray }),
+                        Style::new().fg(if on { theme::ok() } else { theme::muted() }),
                     ),
                     Span::raw(format!("{:<22.22} ", h.alias)),
-                    Span::styled(format!("{user}@{}{port}  ", h.host.address), DIM),
+                    Span::styled(format!("{user}@{}{port}  ", h.host.address), dim()),
                 ];
                 if !h.ignored.is_empty() {
                     spans.push(Span::styled(
                         format!("⚠ ignored: {}  ", h.ignored.join(", ")),
-                        Style::new().fg(Color::Yellow),
+                        Style::new().fg(theme::warn()),
                     ));
                 }
                 if let Some(k) = &h.host.key {
                     spans.push(Span::styled(
                         format!("key {}  ", tilde(&expand_key(k))),
-                        DIM,
+                        dim(),
                     ));
                 }
                 if let Some(c) = &h.host.proxy_command {
@@ -108,37 +109,37 @@ impl App {
                     }
                     spans.push(Span::styled(
                         format!("proxy {short}  "),
-                        Style::new().fg(Color::Magenta),
+                        Style::new().fg(theme::tag()),
                     ));
                 }
                 if let Some(j) = &h.proxy_jump {
                     spans.push(Span::styled(
                         format!("via {j}  "),
-                        Style::new().fg(Color::Magenta),
+                        Style::new().fg(theme::tag()),
                     ));
                 }
                 if d.exists[i] {
                     spans.push(Span::styled(
                         "already exists",
-                        Style::new().fg(Color::Yellow),
+                        Style::new().fg(theme::warn()),
                     ));
                 }
                 ListItem::new(Line::from(spans))
             })
             .collect();
-        let list = List::new(items).highlight_style(Style::new().bg(Color::DarkGray));
+        let list = List::new(items).highlight_style(Style::new().bg(theme::selection()));
         let mut state = ListState::default()
             .with_selected(Some(d.selected.min(d.hosts.len().saturating_sub(1))));
         f.render_stateful_widget(list, list_area, &mut state);
         let keys_state = if d.import_keys {
             Span::styled(
                 "[x] import key files to keychain",
-                Style::new().fg(Color::Green),
+                Style::new().fg(theme::ok()),
             )
         } else if self.vault.is_unlocked() {
-            Span::styled("[ ] import key files to keychain", DIM)
+            Span::styled("[ ] import key files to keychain", dim())
         } else {
-            Span::styled("[ ] import keys (vault locked: press L)", DIM)
+            Span::styled("[ ] import keys (vault locked: press L)", dim())
         };
         let mut l2 = hints(&[
             ("Space", "toggle"),

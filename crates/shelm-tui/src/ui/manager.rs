@@ -1,11 +1,12 @@
 //! Manager identitas, key, dan grup.
 
 use super::dialogs::draw_form;
-use super::{ACCENT, DIM, centered, hints, key};
+use super::theme;
+use super::{accent, centered, dim, hints, key};
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Padding, Paragraph};
 
@@ -22,15 +23,15 @@ impl App {
             if m.kind == k {
                 Span::styled(
                     format!(" {label} "),
-                    Style::new().fg(Color::Black).bg(ACCENT).bold(),
+                    Style::new().fg(theme::on_accent()).bg(accent()).bold(),
                 )
             } else {
-                Span::styled(format!(" {label} "), DIM)
+                Span::styled(format!(" {label} "), dim())
             }
         };
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
-            .border_style(Style::new().fg(ACCENT))
+            .border_style(Style::new().fg(accent()))
             .title(Line::from(vec![
                 Span::raw(" "),
                 tab(ManageKind::Groups, "Groups"),
@@ -76,12 +77,12 @@ impl App {
                     let title: String = i.title.chars().take(title_w).collect();
                     ListItem::new(Line::from(vec![
                         Span::styled(format!("{title:<title_w$}  "), Style::new().bold()),
-                        Span::styled(i.detail.clone(), DIM),
+                        Span::styled(i.detail.clone(), dim()),
                     ]))
                 })
                 .collect();
             let list = List::new(list_items)
-                .highlight_style(Style::new().bg(Color::DarkGray))
+                .highlight_style(Style::new().bg(theme::selection()))
                 .highlight_symbol("▌ ");
             let mut state =
                 ListState::default().with_selected(Some(m.selected.min(items.len() - 1)));
@@ -99,13 +100,13 @@ impl App {
                 foot.y + 1,
             ));
             let mut spans = vec![
-                Span::styled(label, Style::new().fg(Color::Yellow).bold()),
+                Span::styled(label, Style::new().fg(theme::warn()).bold()),
                 Span::raw(text),
             ];
             if let Some(e) = &p.error {
                 spans.push(Span::styled(
                     format!("  ✖ {e}"),
-                    Style::new().fg(Color::Red),
+                    Style::new().fg(theme::danger()),
                 ));
             }
             Line::from(spans)
@@ -118,7 +119,7 @@ impl App {
             Line::from(vec![
                 Span::styled(
                     format!("Delete \"{name}\"? "),
-                    Style::new().fg(Color::Yellow),
+                    Style::new().fg(theme::warn()),
                 ),
                 key("y"),
                 Span::raw(" yes  "),
@@ -126,7 +127,10 @@ impl App {
                 Span::raw(" cancel"),
             ])
         } else if let Some(e) = &m.error {
-            Line::from(Span::styled(format!("✖ {e}"), Style::new().fg(Color::Red)))
+            Line::from(Span::styled(
+                format!("✖ {e}"),
+                Style::new().fg(theme::danger()),
+            ))
         } else if m.kind == ManageKind::Keys {
             Line::from(hints(&[
                 ("g", "generate"),
@@ -165,7 +169,7 @@ impl App {
                 } else {
                     public
                 };
-                Line::from(Span::styled(shown, Style::new().fg(Color::Green)))
+                Line::from(Span::styled(shown, Style::new().fg(theme::ok())))
             }
             _ => Line::raw(""),
         };
