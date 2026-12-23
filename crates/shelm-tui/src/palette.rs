@@ -216,23 +216,25 @@ impl App {
         }
     }
 
+    /// Connect host `src` di tab baru (palette, riwayat koneksi).
+    pub(crate) fn connect_source(&mut self, src: Source) {
+        let Some(entry) = self.list.entries.iter().find(|e| e.source == src).cloned() else {
+            return;
+        };
+        if let Some(e) = &entry.error {
+            self.flash(format!("Failed to connect: {e}"), true);
+            return;
+        }
+        if let Some(w) = &entry.warning {
+            self.flash(w.clone(), false);
+        }
+        self.connect_in_new_tab(&entry);
+    }
+
     fn run_palette_item(&mut self, item: Item) {
         match item {
             Item::Action(a) => self.run_action(a),
-            Item::Connect(src) => {
-                let Some(entry) = self.list.entries.iter().find(|e| e.source == src).cloned()
-                else {
-                    return;
-                };
-                if let Some(e) = &entry.error {
-                    self.flash(format!("Failed to connect: {e}"), true);
-                    return;
-                }
-                if let Some(w) = &entry.warning {
-                    self.flash(w.clone(), false);
-                }
-                self.connect_in_new_tab(&entry);
-            }
+            Item::Connect(src) => self.connect_source(src),
             Item::Snippet(id) => {
                 let name = self
                     .snippets

@@ -6,6 +6,7 @@ pub mod auth;
 pub mod cleanup;
 pub mod color;
 pub mod forwards;
+pub mod history;
 pub mod hosts;
 pub mod identities;
 pub mod keys;

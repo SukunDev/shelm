@@ -2,6 +2,7 @@
 
 mod dialogs;
 mod forwards;
+mod history;
 pub(crate) mod hosts;
 mod import;
 mod manager;
@@ -316,6 +317,7 @@ impl App {
             Modal::Snippets(p) => self.draw_snippets(f, p, area),
             Modal::Import(d) => self.draw_import(f, d, area),
             Modal::Palette(p) => self.draw_palette(f, p, area),
+            Modal::History(p) => self.draw_history(f, p, area),
             Modal::Help => {
                 let rows = self.help_rows();
                 let to_line = |(k, d): &(String, String)| -> Line<'static> {
@@ -498,6 +500,7 @@ impl App {
                 "manage identities/groups/keychain",
             ),
             (Keys(H, &[A::ToggleVault]), "lock / unlock vault"),
+            (Keys(H, &[A::History]), "connection history"),
             (Keys(H, &[A::ChangePassword]), "change master password"),
             (
                 Fixed("hjkl / arrows"),

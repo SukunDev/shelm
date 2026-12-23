@@ -33,6 +33,7 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `~/.local/state/shelm/snippet-vars.json` | nilai variabel snippet terakhir |
 | `~/.local/state/shelm/snippet-runs/*.txt` | hasil snippet multi-host yang disimpan dengan `s`, permission 0600. Dihapus otomatis setelah `log_retention_days` hari |
 | `~/.local/state/shelm/logs/<host>/*.log` | session log teks bersih (`^a g` atau `log = true`), permission 0600. Dihapus otomatis setelah `log_retention_days` hari |
+| `~/.local/state/shelm/history.jsonl` | riwayat koneksi (host, waktu, durasi, status), permission 0600. Tanpa password, key, atau isi sesi |
 | `~/.local/state/shelm/session.json` | snapshot sesi terakhir (layout, isi layar, folder). **Tidak dienkripsi**, permission 0600 |
 | `~/.local/state/shelm/shelm.log` | log debug. Atur levelnya dengan `SHELM_LOG=debug shelm`. Di atas 5 MB dipindah ke `shelm.log.old` saat start |
 
@@ -65,6 +66,7 @@ Host tampil sebagai **kartu** per grup. Tiap kartu berisi status (`●` tersambu
 | `I` | impor dari `~/.ssh/config` (host, ProxyJump, key → keychain) |
 | `i` `m` | kelola identitas / grup / **keychain** (`m`, lalu `Tab`) |
 | `L` | kunci / buka / buat vault |
+| `H` | riwayat koneksi |
 | `P` | ganti master password vault (password lama wajib) |
 | `1-9` `Tab` | buka tab sesi |
 | `:` | command palette (aksi, `Connect: <host>`, `Snippet: <nama>`) |
@@ -121,6 +123,18 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 - Agar host selalu direkam sejak connect, isi field **Log** dengan `y` di form host atau grup, atau tulis `log = true` di `hosts.toml`. Rekaman berlanjut di file yang sama saat koneksi disambung ulang.
 - **Setelah shelm ditutup dan dibuka lagi**, pane yang sedang merekam (lewat `^a g` atau `log = true`) merekam lagi begitu tersambung, selalu ke **file baru**. File lama tidak pernah ditimpa atau ditambahi. Header file baru berisi `# continued from: <file lama>`, dan muncul flash `Session log resumed in a new file`. Pane yang rekamannya dimatikan dengan `^a g` tetap mati, walau host-nya `log = true`. Setelan `log` di `hosts.toml` tidak berubah; status rekaman per pane disimpan di `session.json`.
 - Saat shelm dibuka, session log dan hasil snippet yang lebih tua dari 90 hari dihapus. Ubah dengan `log_retention_days = 30` di `settings.toml`, atau `0` agar disimpan selamanya.
+
+### Riwayat koneksi
+- `H` di daftar host (atau palette: **Connection history**) menampilkan koneksi terakhir: waktu mulai, nama host, `user@alamat:port`, jenis (`shell` / `sftp`), durasi, dan status.
+- Status:
+  - `open`: masih tersambung;
+  - `closed`: ditutup, shell selesai, atau shelm ditutup;
+  - `disconnected`: koneksi putus;
+  - `failed: <alasan>`: connect gagal;
+  - `unknown`: shelm berhenti mendadak sebelum sesi selesai.
+- Ketik untuk menyaring (nama, alamat, atau status, mis. `failed`). `Enter` connect lagi ke host itu dengan jenis yang sama. `Ctrl+D` menghapus semua riwayat setelah konfirmasi.
+- Yang disimpan hanya data di atas; password, key, dan isi sesi tidak pernah dicatat. Riwayat dibatasi 1000 entri terbaru, dan entri yang lebih tua dari `log_retention_days` dibuang saat shelm dibuka.
+- Port forwarding dan snippet tidak masuk riwayat; yang dicatat hanya pane terminal dan SFTP.
 
 ### Warna host
 - Field **Color** di form host atau grup (atau `color = "red"` di `hosts.toml`) memberi warna aksen: border kartu di daftar host, strip `▌` di depan nomor tab, dan garis pemisah pane yang aktif. Gunanya agar server production tidak tertukar dengan staging.

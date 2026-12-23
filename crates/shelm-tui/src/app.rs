@@ -74,6 +74,7 @@ pub enum Modal {
     Workspaces(crate::ws_ui::WsPanel),
     Update(crate::update_ui::UpdatePanel),
     Palette(crate::palette::PalettePanel),
+    History(crate::history_ui::HistoryPanel),
 }
 
 /// Cara `App::run` berakhir.
@@ -167,6 +168,8 @@ pub struct App {
     /// Keyring OS (M43): pengambilan kunci sedang berjalan / sudah gagal
     /// sekali (peringatan tidak diulang).
     pub(crate) keyring_busy: bool,
+    /// Record riwayat koneksi yang masih terbuka per pane (M46).
+    pub(crate) history_open: crate::history_ui::OpenHistory,
     pub(crate) keyring_warned: bool,
     /// File siap dibuka di `$EDITOR` pada iterasi event loop berikutnya.
     pub(crate) pending_editor: Option<Box<crate::edit::EditJob>>,
@@ -315,6 +318,7 @@ impl App {
             silent_ctx: Default::default(),
             silent_blocked: Default::default(),
             keyring_busy: false,
+            history_open: Default::default(),
             keyring_warned: false,
             pending_editor: None,
             pending_install: None,
@@ -402,6 +406,8 @@ impl App {
         let mut update_tick = tokio::time::interval_at(Instant::now() + every, every);
         let mut live_tick = tokio::time::interval(crate::specs_ui::LIVE_INTERVAL);
         live_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        // Riwayat koneksi: buang record lama (M46).
+        self.history_compact();
         // Keyring OS (M43) lebih dulu: sesi yang dipulihkan bisa butuh vault.
         self.keyring_fetch();
         self.restore_session();
@@ -741,6 +747,9 @@ impl App {
         } else if let Some(Modal::Palette(p)) = &mut self.modal {
             insert(&mut p.input);
             p.selected = 0;
+        } else if let Some(Modal::History(p)) = &mut self.modal {
+            insert(&mut p.filter);
+            p.selected = 0;
         } else if let Some(Modal::Snippets(p)) = &mut self.modal {
             match (&mut p.form, &mut p.vars) {
                 (Some(f), _) => {
@@ -862,6 +871,7 @@ impl App {
             Some(Modal::Snippets(_)) => self.snippets_key(k),
             Some(Modal::Import(_)) => self.import_key(k),
             Some(Modal::Palette(_)) => self.palette_key(k),
+            Some(Modal::History(_)) => self.history_key(k),
             None => {}
         }
     }
@@ -960,6 +970,7 @@ impl App {
             Action::ToggleVault => self.toggle_vault(),
             Action::KeyringRemember => self.keyring_remember(),
             Action::KeyringForget => self.keyring_forget(),
+            Action::History => self.open_history(),
             Action::ChangePassword => self.open_password_modal(),
             Action::FilterNext => self.list.cycle_filter(1),
             Action::FilterPrev => self.list.cycle_filter(-1),

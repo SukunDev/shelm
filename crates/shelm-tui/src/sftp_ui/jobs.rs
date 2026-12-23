@@ -81,6 +81,7 @@ impl App {
             .collect::<Vec<_>>();
         p.state = PaneState::Sftp(Box::new(view));
         self.save_pending_for(id);
+        self.history_start(id);
         for j in jobs {
             self.run_job(id, j);
         }

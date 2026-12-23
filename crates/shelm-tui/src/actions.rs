@@ -79,6 +79,7 @@ pub enum Action {
     ToggleVault,
     KeyringRemember,
     KeyringForget,
+    History,
     ChangePassword,
     FilterNext,
     FilterPrev,
@@ -292,6 +293,7 @@ pub const ACTIONS: &[ActionDef] = &[
         &["P"],
         "Change master password",
     ),
+    def(H, A::History, "history", &["H"], "Connection history"),
     def(H, A::FilterNext, "next-filter", &["]"], "Next filter"),
     def(H, A::FilterPrev, "prev-filter", &["["], "Previous filter"),
     def(

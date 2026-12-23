@@ -553,6 +553,10 @@ impl App {
         };
         let pane = tab.panes.remove(pi);
         release(pane.state);
+        self.history_end(id, shelm_core::history::EndStatus::Closed);
+        let Some(tab) = self.tabs.get_mut(ti) else {
+            return;
+        };
         match std::mem::replace(&mut tab.layout, Node::Leaf(0)).remove(id) {
             Some(layout) => {
                 tab.layout = layout;
@@ -725,6 +729,7 @@ impl App {
 
     pub(crate) async fn shutdown(&mut self) {
         self.close_logs();
+        self.history_close_all();
         let mut conns: Vec<Arc<Connection>> = Vec::new();
         for c in self.shutdown_forwards() {
             if !conns.iter().any(|x| Arc::ptr_eq(x, &c)) {
@@ -770,6 +775,11 @@ impl App {
             && (lost || p.state.conn().is_some_and(|c| c.is_closed()))
             && matches!(p.state, PaneState::Live { .. });
         if !dropped {
+            self.history_end(id, shelm_core::history::EndStatus::Closed);
+            let Some((ti, pi)) = self.locate(id) else {
+                return;
+            };
+            let p = &mut self.tabs[ti].panes[pi];
             let msg = match status {
                 Some(code) => format!("Session ended (exit {code})"),
                 None => "Server closed the connection".to_string(),
@@ -791,6 +801,7 @@ impl App {
         };
         let resume = Resume::Terminal(Some(session.leftover()));
         self.mark_lost(ti, pi, conn, resume, now);
+        self.history_end(id, shelm_core::history::EndStatus::Disconnected);
     }
 
     /// Pindahkan pane ke state `Lost`. Bila pane lain di grup yang sama
@@ -842,7 +853,9 @@ impl App {
                 t.progress.cancel();
             }
             let paths = [v.panels[0].cwd.clone(), v.panels[1].cwd.clone()];
+            let pid = self.tabs[ti].panes[pi].id;
             self.mark_lost(ti, pi, v.conn.clone(), Resume::Sftp(paths), now);
+            self.history_end(pid, shelm_core::history::EndStatus::Disconnected);
             changed = true;
         }
         // Satu percobaan per grup.
@@ -965,6 +978,7 @@ impl App {
         };
         self.save_pending_for(id);
         self.auto_log(id);
+        self.history_start(id);
     }
 
     pub(crate) fn on_connect_failed(&mut self, id: PaneId, err: String) {
@@ -988,6 +1002,7 @@ impl App {
             }
             return;
         }
+        self.history_fail(id, &err);
         if let Some(p) = self.pane_mut(id) {
             p.state = PaneState::Ended {
                 msg: format!("Failed to connect: {err}"),
