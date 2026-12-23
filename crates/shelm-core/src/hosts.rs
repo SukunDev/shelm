@@ -30,6 +30,10 @@ pub struct Defaults {
     /// metode yang disebut yang dicoba. Tidak diisi = ikut grup / defaults.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auth: Option<Vec<String>>,
+    /// Sertifikat OpenSSH (path `*-cert.pub`), M42. Tidak diisi = ikut grup /
+    /// defaults, lalu `<key>-cert.pub` bila ada. String kosong = tanpa.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,6 +68,10 @@ pub struct Group {
     /// metode yang disebut yang dicoba. Tidak diisi = ikut grup / defaults.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auth: Option<Vec<String>>,
+    /// Sertifikat OpenSSH (path `*-cert.pub`), M42. Tidak diisi = ikut grup /
+    /// defaults, lalu `<key>-cert.pub` bila ada. String kosong = tanpa.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,6 +113,14 @@ pub struct Host {
     /// metode yang disebut yang dicoba. Tidak diisi = ikut grup / defaults.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auth: Option<Vec<String>>,
+    /// Sertifikat OpenSSH (path `*-cert.pub`), M42. Tidak diisi = ikut grup /
+    /// defaults, lalu `<key>-cert.pub` bila ada. String kosong = tanpa.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
+    /// Nama host di known_hosts (`HostKeyAlias` OpenSSH), M42. Dipakai
+    /// bila beberapa alamat menunjuk server yang sama, atau alamatnya berubah.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host_key_alias: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -238,6 +254,13 @@ impl HostsFile {
             color,
             proxy_command: self.proxy_ref(host).map(str::to_string),
             auth: self.auth_order(host).unwrap_or_default(),
+            certificate: self.cert_ref(host),
+            host_key_alias: host
+                .host_key_alias
+                .as_deref()
+                .map(str::trim)
+                .filter(|a| !a.is_empty())
+                .map(str::to_string),
         }
     }
 
@@ -332,6 +355,26 @@ impl HostsFile {
                     .find_map(|g| g.auth.as_ref())
             })
             .or(self.defaults.auth.as_ref())
+    }
+
+    /// Sertifikat yang berlaku: host, lalu grup (terdekat dulu), lalu
+    /// `[defaults]`. String kosong = dimatikan.
+    pub fn cert_ref(&self, host: &Host) -> crate::keys::CertRef {
+        use crate::keys::CertRef;
+        let v = host
+            .certificate
+            .as_ref()
+            .or_else(|| {
+                self.group_chain(host.group.as_deref())
+                    .into_iter()
+                    .find_map(|g| g.certificate.as_ref())
+            })
+            .or(self.defaults.certificate.as_ref());
+        match v.map(|c| c.trim()) {
+            None => CertRef::Auto,
+            Some("") => CertRef::Off,
+            Some(p) => CertRef::File(crate::expand_tilde(p)),
+        }
     }
 
     /// Urutan login host yang sudah divalidasi; bawaan bila tidak diisi.
@@ -684,6 +727,42 @@ jump = ""
             DEFAULT_ORDER
         );
         assert!(!toml::to_string(&plain).unwrap().contains("auth"));
+    }
+
+    #[test]
+    fn certificate_and_host_key_alias() {
+        use crate::keys::CertRef;
+        let f: HostsFile = toml::from_str(
+            "[defaults]\ncertificate = \"/d-cert.pub\"\n\
+             [groups.ca]\nname = \"CA\"\ncertificate = \"/g-cert.pub\"\n\
+             [hosts.a]\nname = \"A\"\naddress = \"a\"\ngroup = \"ca\"\nhost_key_alias = \" web-prod \"\n\
+             [hosts.b]\nname = \"B\"\naddress = \"b\"\ngroup = \"ca\"\ncertificate = \"\"\n\
+             [hosts.c]\nname = \"C\"\naddress = \"c\"\n\
+             [hosts.d]\nname = \"D\"\naddress = \"d\"\ncertificate = \"/h-cert.pub\"\nhost_key_alias = \" \"\n",
+        )
+        .unwrap();
+        let ids = IdentitiesFile::default();
+        let t = |id: &str| f.resolve(&f.hosts[id], &ids);
+        assert_eq!(t("a").certificate, CertRef::File("/g-cert.pub".into()));
+        assert_eq!(t("a").host_key_alias.as_deref(), Some("web-prod"));
+        assert_eq!(
+            t("b").certificate,
+            CertRef::Off,
+            "kosong = tanpa sertifikat"
+        );
+        assert_eq!(t("c").certificate, CertRef::File("/d-cert.pub".into()));
+        assert_eq!(t("d").certificate, CertRef::File("/h-cert.pub".into()));
+        assert_eq!(t("d").host_key_alias, None, "alias kosong diabaikan");
+        let plain: HostsFile =
+            toml::from_str("[hosts.x]\nname = \"X\"\naddress = \"x\"\n").unwrap();
+        assert_eq!(
+            plain.resolve(&plain.hosts["x"], &ids).certificate,
+            CertRef::Auto
+        );
+        assert_eq!(
+            crate::keys::default_cert_path(std::path::Path::new("/k/id_ed25519")),
+            std::path::PathBuf::from("/k/id_ed25519-cert.pub")
+        );
     }
 
     #[test]

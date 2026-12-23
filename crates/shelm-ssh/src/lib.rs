@@ -100,6 +100,7 @@ pub async fn connect(
         let handler = ClientHandler::new(
             t.host.clone(),
             t.port,
+            t.host_key_alias.clone(),
             known_hosts.clone(),
             prompter.clone(),
             registry.clone(),

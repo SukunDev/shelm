@@ -39,7 +39,7 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 - Semua file TOML boleh diedit manual. Komentarmu tetap utuh walau ada perubahan dari aplikasi.
 - **Terisolasi dari SSH lokal:**
   - `~/.ssh/config` tidak dibaca otomatis; host dari sana hanya masuk lewat **impor (`I`)**.
-  - Impor mengikuti `Include` (termasuk wildcard seperti `conf.d/*.conf`) dan `Match` dengan kriteria `all`, `host`, `originalhost`, dan `user`. Blok `Match exec` dan kriteria lain dilewati, dan directive yang belum didukung ditandai ⚠ di dialog impor.
+  - Impor mengikuti `Include` (termasuk wildcard seperti `conf.d/*.conf`) dan `Match` dengan kriteria `all`, `host`, `originalhost`, dan `user`. Blok `Match exec` dan kriteria lain dilewati, dan directive yang belum didukung ditandai ⚠ di dialog impor. `ProxyCommand`, `PreferredAuthentications`, `CertificateFile`, dan `HostKeyAlias` ikut terbawa.
   - `~/.ssh/known_hosts` dan ssh-agent sistem tidak dipakai.
   - Private key disimpan di **keychain** (vault).
 
@@ -166,6 +166,8 @@ Bila **koneksi SSH putus**, pane tidak langsung berakhir. Muncul hitungan mundur
   name = "MFA"
   auth = ["keyboard-interactive", "password"]
   ```
+- **Sertifikat SSH** (field **Certificate** di form host atau grup, atau `certificate = "~/.ssh/id_ed25519-cert.pub"`): login dengan key mencoba sertifikat dulu, lalu key biasa bila sertifikat ditolak. Bila tidak diisi, shelm mencari `<key>-cert.pub` di sebelah key file (seperti OpenSSH). `-` di form (atau `certificate = ""`) mematikannya. Key di keychain bisa membawa sertifikatnya sendiri: saat impor ssh config dengan "import key files to keychain", `CertificateFile` (atau `<key>-cert.pub`) ikut disimpan di `keys.toml`, jadi host tidak bergantung pada file di `~/.ssh`. Detail host menampilkan `· certificate` bila sertifikat akan dipakai.
+- **Host key alias** (form host, atau `host_key_alias = "web-prod"`): nama yang dipakai di `known_hosts` menggantikan alamat dan port, seperti `HostKeyAlias` OpenSSH. Berguna bila beberapa alamat (IP, nama DNS, lewat tunnel) menuju server yang sama, atau alamat server berpindah: host key cukup dipercaya sekali. Dialog **Unknown host** menampilkan baris `Key alias`.
 - **Keychain** (`m` → tab Keychain): `g` buat key ed25519, `i` impor key dari file, `c` salin public key. Di form, field **Key** diisi nama key keychain atau path file.
 - Host baru menampilkan fingerprint lebih dulu: `y` untuk percaya dan menyimpan, `o` hanya untuk sekali ini, `n` untuk menolak. Bila host key **berubah**, koneksi ditolak (peringatan MITM).
 - Password dan passphrase bisa disimpan ke **vault**. Centangnya ada di prompt (`Tab`), dan penyimpanan terjadi setelah login berhasil.

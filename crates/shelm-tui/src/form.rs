@@ -61,6 +61,8 @@ const HOST_LABELS: &[&str] = &[
     "Color",
     "Proxy command",
     "Login order",
+    "Certificate",
+    "Host key alias",
 ];
 const HOST_HINTS: &[&str] = &[
     "",
@@ -77,6 +79,8 @@ const HOST_HINTS: &[&str] = &[
     COLOR_HINT,
     PROXY_HINT,
     AUTH_HINT,
+    CERT_HINT,
+    "name for known_hosts instead of address (optional)",
 ];
 const GROUP_LABELS: &[&str] = &[
     "Name",
@@ -90,6 +94,7 @@ const GROUP_LABELS: &[&str] = &[
     "Color",
     "Proxy command",
     "Login order",
+    "Certificate",
 ];
 const GROUP_HINTS: &[&str] = &[
     "",
@@ -103,7 +108,10 @@ const GROUP_HINTS: &[&str] = &[
     COLOR_HINT,
     "proxy command for all hosts in the group",
     AUTH_HINT,
+    CERT_HINT,
 ];
+/// Placeholder field sertifikat (host dan grup), M42.
+const CERT_HINT: &str = "path to *-cert.pub (empty = inherit, - = none)";
 /// Placeholder field urutan login (host dan grup), M41.
 pub(crate) const AUTH_HINT: &str = "e.g. keyboard-interactive, password (empty = inherit)";
 /// Placeholder field proxy command (host dan grup).
@@ -277,6 +285,8 @@ impl Form {
                 color_display(&h.color),
                 color_display(&h.proxy_command),
                 auth_display(&h.auth),
+                color_display(&h.certificate),
+                opt(&h.host_key_alias),
             ],
         );
         if !h.address.is_empty() {
@@ -311,6 +321,7 @@ impl Form {
                 color_display(&g.color),
                 color_display(&g.proxy_command),
                 auth_display(&g.auth),
+                color_display(&g.certificate),
             ],
         )
     }
@@ -639,6 +650,27 @@ impl Form {
             .map_err(|e| format!("Login order: {e}"))
     }
 
+    /// Field sertifikat: kosong = warisi / `<key>-cert.pub`, `-` = tanpa,
+    /// selain itu path file yang harus ada.
+    fn certificate(&self, i: usize) -> Result<Option<String>, String> {
+        match self.proxy(i) {
+            Some(p) if !p.is_empty() && !shelm_core::expand_tilde(&p).is_file() => {
+                Err(format!("Certificate file not found: {p}"))
+            }
+            v => Ok(v),
+        }
+    }
+
+    /// Field HostKeyAlias: satu nama tanpa spasi atau koma.
+    fn host_key_alias(&self, i: usize) -> Result<Option<String>, String> {
+        match self.val(i) {
+            Some(a) if a.contains(|c: char| c.is_whitespace() || c == ',') => {
+                Err("Host key alias must not contain spaces or commas".into())
+            }
+            v => Ok(v),
+        }
+    }
+
     /// Validasi form host. Grup baru dibuat di `file` bila perlu.
     pub fn build_host(&self, file: &mut HostsFile, ids: &IdentitiesFile) -> Result<Host, String> {
         let address = self.val(1).ok_or("Address is required")?;
@@ -670,6 +702,8 @@ impl Form {
             color: self.color(11)?,
             proxy_command,
             auth: self.auth(13)?,
+            certificate: self.certificate(14)?,
+            host_key_alias: self.host_key_alias(15)?,
         })
     }
 
@@ -717,6 +751,7 @@ impl Form {
             log: self.tri(7, "Log")?,
             color: self.color(8)?,
             auth: self.auth(10)?,
+            certificate: self.certificate(11)?,
         })
     }
 

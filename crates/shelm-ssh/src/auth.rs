@@ -3,11 +3,11 @@ use std::sync::Arc;
 
 use anyhow::{Result, bail};
 use russh::client::{AuthResult, KeyboardInteractiveAuthResponse as KbdResponse};
-use russh::keys::{self, PrivateKey, PrivateKeyWithHashAlg};
+use russh::keys::{self, Certificate, HashAlg, PrivateKey, PrivateKeyWithHashAlg};
 use russh::{MethodKind, MethodSet};
 use shelm_core::auth::{self, AuthMethod, DEFAULT_ORDER};
-use shelm_core::{HostTarget, KeyRef};
-use tracing::{debug, info};
+use shelm_core::{CertRef, HostTarget, KeyRef};
+use tracing::{debug, info, warn};
 
 use crate::Handle;
 use crate::prompt::{Prompt, Prompter};
@@ -240,11 +240,7 @@ pub async fn authenticate(
         None
     };
     let first = match first_key {
-        Some(key) => {
-            handle
-                .authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), rsa_hash))
-                .await?
-        }
+        Some(key) => try_key(handle, target, key, rsa_hash).await?,
         None => handle.authenticate_none(user).await?,
     };
     match first {
@@ -278,13 +274,7 @@ pub async fn authenticate(
                 let Some(key) = load_key(target, prompter).await? else {
                     continue;
                 };
-                match handle
-                    .authenticate_publickey(
-                        user,
-                        PrivateKeyWithHashAlg::new(Arc::new(key), rsa_hash),
-                    )
-                    .await?
-                {
+                match try_key(handle, target, key, rsa_hash).await? {
                     AuthResult::Success => Step::Success,
                     AuthResult::Failure {
                         remaining_methods, ..
@@ -315,6 +305,94 @@ fn kind(m: AuthMethod) -> MethodKind {
         AuthMethod::PublicKey => MethodKind::PublicKey,
         AuthMethod::Password => MethodKind::Password,
         AuthMethod::KeyboardInteractive => MethodKind::KeyboardInteractive,
+    }
+}
+
+/// Login dengan key: sertifikat dulu bila ada (M42), lalu key biasa bila
+/// sertifikat ditolak (seperti OpenSSH, yang mencoba keduanya).
+async fn try_key(
+    handle: &mut Handle,
+    target: &HostTarget,
+    key: PrivateKey,
+    rsa_hash: Option<HashAlg>,
+) -> Result<AuthResult> {
+    let user = target.user.as_str();
+    let key = Arc::new(key);
+    if let Some(cert) = load_cert(target, &key)? {
+        let res = handle
+            .authenticate_openssh_cert(
+                user,
+                PrivateKeyWithHashAlg::new(key.clone(), rsa_hash),
+                cert,
+            )
+            .await?;
+        match res {
+            AuthResult::Success
+            | AuthResult::Failure {
+                partial_success: true,
+                ..
+            } => {
+                info!("sertifikat diterima");
+                return Ok(res);
+            }
+            AuthResult::Failure { .. } => debug!("sertifikat ditolak, coba key biasa"),
+        }
+    }
+    Ok(handle
+        .authenticate_publickey(user, PrivateKeyWithHashAlg::new(key, rsa_hash))
+        .await?)
+}
+
+/// Sertifikat untuk `key`, bila ada. Sertifikat yang diatur user (file /
+/// keychain) wajib valid dan cocok dengan key; yang ditemukan otomatis
+/// (`<key>-cert.pub`) dilewati dengan peringatan di log bila tidak.
+fn load_cert(target: &HostTarget, key: &PrivateKey) -> Result<Option<Certificate>> {
+    let (text, label, explicit) = match &target.certificate {
+        CertRef::Off => return Ok(None),
+        CertRef::Auto => {
+            let Some(KeyRef::File(k)) = &target.key else {
+                return Ok(None);
+            };
+            let p = shelm_core::keys::default_cert_path(k);
+            let Ok(text) = std::fs::read_to_string(&p) else {
+                return Ok(None);
+            };
+            (text, p.display().to_string(), false)
+        }
+        CertRef::File(p) => match std::fs::read_to_string(p) {
+            Ok(text) => (text, tilde(p), true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                bail!("certificate file not found: {}", tilde(p))
+            }
+            Err(e) => bail!("can't read certificate file {}: {e}", tilde(p)),
+        },
+        CertRef::Inline(text) => (text.clone(), "from keychain".to_string(), true),
+    };
+    let cert = match Certificate::from_openssh(text.trim()) {
+        Ok(c) => c,
+        Err(e) if explicit => bail!("invalid certificate ({label}): {e}"),
+        Err(e) => {
+            warn!(error = %e, path = %label, "sertifikat otomatis tidak valid, dilewati");
+            return Ok(None);
+        }
+    };
+    if cert.public_key() != key.public_key().key_data() {
+        if explicit {
+            bail!("certificate ({label}) does not match the key");
+        }
+        warn!(path = %label, "sertifikat otomatis bukan untuk key ini, dilewati");
+        return Ok(None);
+    }
+    debug!(path = %label, "memakai sertifikat");
+    Ok(Some(cert))
+}
+
+/// Path dengan folder home disingkat `~` untuk pesan error.
+fn tilde(p: &Path) -> String {
+    let s = p.display().to_string();
+    match std::env::var("HOME") {
+        Ok(h) if !h.is_empty() && s.starts_with(&format!("{h}/")) => format!("~{}", &s[h.len()..]),
+        _ => s,
     }
 }
 

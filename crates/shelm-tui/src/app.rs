@@ -348,6 +348,10 @@ impl App {
         let mut entries = build_entries(&self.file, &self.ids);
         for e in &mut entries {
             e.last_used = self.recent.hosts.get(e.source.id()).copied();
+            crate::hostlist::attach_key_cert(&mut e.target, &self.keys);
+            for j in &mut e.target.jumps {
+                crate::hostlist::attach_key_cert(j, &self.keys);
+            }
         }
         self.list.set_entries(entries, keep);
     }

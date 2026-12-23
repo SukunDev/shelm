@@ -13,6 +13,8 @@ use crate::prompt::{Prompt, PromptReply, Prompter};
 pub struct ClientHandler {
     host: String,
     port: u16,
+    /// `HostKeyAlias` (M42): nama di known_hosts menggantikan host:port.
+    alias: Option<String>,
     known_hosts: PathBuf,
     prompter: Prompter,
     remote_forwards: RemoteRegistry,
@@ -22,6 +24,7 @@ impl ClientHandler {
     pub fn new(
         host: String,
         port: u16,
+        alias: Option<String>,
         known_hosts: PathBuf,
         prompter: Prompter,
         remote_forwards: RemoteRegistry,
@@ -29,6 +32,7 @@ impl ClientHandler {
         Self {
             host,
             port,
+            alias,
             known_hosts,
             prompter,
             remote_forwards,
@@ -100,10 +104,15 @@ impl client::Handler for ClientHandler {
         };
         let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
 
+        // Dengan alias: baris known_hosts `alias` (tanpa port), seperti OpenSSH.
+        let (kh_host, kh_port) = match &self.alias {
+            Some(a) => (a.clone(), 22),
+            None => (self.host.clone(), self.port),
+        };
         let mut unknown = true;
         // Hanya known_hosts milik shelm: terisolasi dari ~/.ssh/known_hosts.
         for (label, path) in [("shelm", Some(self.known_hosts.clone()))] {
-            match check(&self.host, self.port, &key, path) {
+            match check(&kh_host, kh_port, &key, path) {
                 Check::Match => {
                     info!(host = %self.host, source = label, "host key cocok");
                     unknown = false;
@@ -111,9 +120,8 @@ impl client::Handler for ClientHandler {
                 }
                 Check::Changed(line) => {
                     anyhow::bail!(
-                        "HOST KEY CHANGED for {} (known_hosts {label} line {line}). \
-                         Connection refused, possible MITM attack. New fingerprint: {fingerprint}",
-                        self.host
+                        "HOST KEY CHANGED for {kh_host} (known_hosts {label} line {line}). \
+                         Connection refused, possible MITM attack. New fingerprint: {fingerprint}"
                     );
                 }
                 Check::Unknown => {}
@@ -128,6 +136,7 @@ impl client::Handler for ClientHandler {
             .ask(Prompt::UnknownHostKey {
                 host: self.host.clone(),
                 port: self.port,
+                alias: self.alias.clone(),
                 algorithm: key.algorithm().to_string(),
                 fingerprint,
             })
@@ -136,8 +145,8 @@ impl client::Handler for ClientHandler {
             PromptReply::Accept { save } => {
                 if save
                     && let Err(e) = keys::known_hosts::learn_known_hosts_path(
-                        &self.host,
-                        self.port,
+                        &kh_host,
+                        kh_port,
                         &key,
                         &self.known_hosts,
                     )

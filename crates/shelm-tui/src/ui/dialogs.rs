@@ -22,33 +22,49 @@ pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
         Prompt::UnknownHostKey {
             host,
             port,
+            alias,
             algorithm,
             fingerprint,
         } => (
             " Unknown host ",
-            vec![
-                Line::raw(format!(
-                    "The authenticity of {host}:{port} can't be verified."
-                )),
-                Line::raw(""),
-                Line::from(vec![
-                    Span::styled("Key type     ", DIM),
-                    Span::raw(algorithm.clone()),
-                ]),
-                Line::from(vec![
-                    Span::styled("Fingerprint  ", DIM),
-                    Span::styled(fingerprint.clone(), Style::new().fg(Color::Yellow)),
-                ]),
-                Line::raw(""),
-                Line::from(vec![
-                    key("y"),
-                    Span::raw(" trust & save   "),
-                    key("o"),
-                    Span::raw(" allow once   "),
-                    key("n"),
-                    Span::raw(" reject"),
-                ]),
-            ],
+            [
+                vec![
+                    Line::raw(format!(
+                        "The authenticity of {host}:{port} can't be verified."
+                    )),
+                    Line::raw(""),
+                    Line::from(vec![
+                        Span::styled("Key type     ", DIM),
+                        Span::raw(algorithm.clone()),
+                    ]),
+                    Line::from(vec![
+                        Span::styled("Fingerprint  ", DIM),
+                        Span::styled(fingerprint.clone(), Style::new().fg(Color::Yellow)),
+                    ]),
+                ],
+                // HostKeyAlias (M42): key disimpan dengan nama alias.
+                alias
+                    .iter()
+                    .map(|a| {
+                        Line::from(vec![
+                            Span::styled("Key alias    ", DIM),
+                            Span::raw(a.clone()),
+                        ])
+                    })
+                    .collect(),
+                vec![
+                    Line::raw(""),
+                    Line::from(vec![
+                        key("y"),
+                        Span::raw(" trust & save   "),
+                        key("o"),
+                        Span::raw(" allow once   "),
+                        key("n"),
+                        Span::raw(" reject"),
+                    ]),
+                ],
+            ]
+            .concat(),
         ),
         prompt if p.stage == PromptStage::Unlock => {
             let what = match prompt {
@@ -335,7 +351,7 @@ pub(super) fn draw_password_modal(f: &mut Frame, m: &crate::vault_pw::PasswordMo
 /// Form generik: label │ nilai, dengan placeholder dan kursor.
 pub(super) fn draw_form(f: &mut Frame, form: &Form, area: Rect, show_cursor: bool) {
     let h = form.labels.len() as u16 + 6;
-    let r = centered(area, 72, h);
+    let r = centered(area, 74, h);
     f.render_widget(Clear, r);
     let block = Block::bordered()
         .border_type(BorderType::Rounded)

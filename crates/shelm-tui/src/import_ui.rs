@@ -28,6 +28,8 @@ pub struct ImportDialog {
 #[derive(Default)]
 struct Report {
     hosts: usize,
+    /// Sertifikat yang disimpan bersama key di keychain (M42).
+    certs: usize,
     keys: usize,
     keys_passphrase: usize,
     jumps_created: usize,
@@ -168,6 +170,7 @@ impl App {
                 }
                 prev.unwrap_or_default()
             });
+            let certificate = self.import_cert(h, key.as_deref(), &mut report);
             let host = Host {
                 name: h.alias.clone(),
                 address: h.host.address.clone(),
@@ -177,6 +180,8 @@ impl App {
                 jump: jump.filter(|j| !j.is_empty()),
                 proxy_command: h.host.proxy_command.clone(),
                 auth: h.host.auth.clone(),
+                certificate,
+                host_key_alias: h.host.host_key_alias.clone(),
                 ..Default::default()
             };
             file.hosts.insert(id, host);
@@ -222,11 +227,14 @@ impl App {
                 crate::plural(report.jumps_created, "jump host", "")
             ));
         }
-        if report.keys > 0 {
-            msg.push_str(&format!(
-                ", {} to keychain",
-                crate::plural(report.keys, "key", "")
-            ));
+        // "2 keys and 1 certificate to keychain" (M42).
+        let to_keychain: Vec<String> = [(report.keys, "key"), (report.certs, "certificate")]
+            .into_iter()
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, w)| crate::plural(n, w, ""))
+            .collect();
+        if !to_keychain.is_empty() {
+            msg.push_str(&format!(", {} to keychain", to_keychain.join(" and ")));
         }
         if report.keys_passphrase > 0 {
             msg.push_str(&format!(
@@ -235,6 +243,48 @@ impl App {
             ));
         }
         self.flash(msg, false);
+    }
+
+    /// Sertifikat host hasil impor (M42). Bila key-nya masuk keychain, isi
+    /// sertifikat (`CertificateFile`, atau `<key>-cert.pub` bila ada) disimpan
+    /// bersama key itu di `keys.toml`, sehingga host tidak bergantung pada file
+    /// di `~/.ssh`. Selain itu path dari ssh config dipakai apa adanya.
+    fn import_cert(
+        &mut self,
+        h: &SshConfigHost,
+        key: Option<&str>,
+        report: &mut Report,
+    ) -> Option<String> {
+        let explicit = h.host.certificate.clone();
+        let Some(id) = key.and_then(|k| k.strip_prefix(VAULT_PREFIX)) else {
+            return explicit;
+        };
+        let path = match (&explicit, &h.host.key) {
+            (Some(p), _) => expand_tilde(p),
+            (None, Some(k)) => shelm_core::keys::default_cert_path(&expand_tilde(k)),
+            (None, None) => return None,
+        };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return explicit;
+        };
+        let mut keys = self.keys.clone();
+        let meta = keys.keys.get_mut(id)?;
+        match keys::check_certificate(&text, &meta.public) {
+            Ok(cert) => {
+                if meta.certificate.as_deref() != Some(cert.as_str()) {
+                    meta.certificate = Some(cert);
+                    if keys.save(&self.paths.keys_file()).is_ok() {
+                        self.keys = keys;
+                        report.certs += 1;
+                    }
+                }
+                None
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, path = %path.display(), "sertifikat tidak diimpor");
+                explicit
+            }
+        }
     }
 
     /// Impor satu key file ke keychain; `None` bila gagal / berpassphrase.
@@ -286,6 +336,8 @@ fn resolve_hop(
             port: h.host.port,
             user: h.host.user.clone(),
             key: h.host.key.clone(),
+            certificate: h.host.certificate.clone(),
+            host_key_alias: h.host.host_key_alias.clone(),
             ..Default::default()
         }
     } else {

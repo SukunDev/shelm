@@ -38,7 +38,7 @@ Fitur besar baru di luar roadmap ini butuh persetujuan user lebih dulu.
 |---|---|---|
 | 1.1 OS keyring | Belum ada | M43 |
 | 1.2 Password saat impor | Tidak diperlukan; lihat M40 | (ditutup) |
-| 1.3 CertificateFile, HostKeyAlias | Hanya ditandai `⚠ ignored` saat impor | M42 |
+| 1.3 CertificateFile, HostKeyAlias | Selesai di M42 | M42 ✔ |
 | 1.4 Urutan login | Selesai di M41 | M41 ✔ |
 | 1.5 ProxyCommand di wizard | Selesai di M40 | M40 ✔ |
 | 2.1 Checksum setelah resume | Belum ada | M44 |
@@ -120,7 +120,7 @@ Masalah arsitektur yang ditemukan:
 - **M49:** semua warna yang ditulis langsung dipindah ke peran warna semantik di `ui/theme.rs`, **tanpa perubahan tampilan**.
 - **M50:** preset theme dan warna aksen global. Butuh M49. Tetap aman untuk terminal 16 dan 256 warna.
 - **M51:** info jaringan di ringkasan server (interface, laju rx/tx dari `/proc/net/dev`), bila tidak sudah digabung ke M47.
-- **M52:** satu putaran review konsistensi navigasi dan teks. Termasuk temuan M40: label wizard "Direct (no jump host)" sebenarnya ikut jump host grup.
+- **M52:** satu putaran review konsistensi navigasi dan teks. Termasuk temuan M40: label wizard "Direct (no jump host)" sebenarnya ikut jump host grup. Temuan M42: `(import manually in Keychain)` memakai huruf K besar.
 
 ## Ketergantungan
 - M41 harus selesai sebelum M42.

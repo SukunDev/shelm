@@ -40,6 +40,7 @@
 - [ ] Login dengan password, lalu simpan ke vault, lalu connect ulang tanpa ditanya password
 - [ ] Server 2FA (Google Authenticator / Duo lewat PAM): dialog **Server login** menanyakan kode, kode tidak ditawarkan untuk disimpan, dan login berhasil (M26)
 - [ ] Login order (M41): server sungguhan dengan `auth = ["keyboard-interactive", "password"]` dan 2FA tetap bisa masuk; host ber-key dengan `auth = ["password"]` tidak memakai key
+- [ ] Sertifikat SSH (M42) dari CA sungguhan (mis. Vault/step-ca/Teleport) dengan key file dan dengan key keychain; `HostKeyAlias` untuk server yang dicapai lewat beberapa alamat
 - [ ] Server dengan `PasswordAuthentication no` (hanya PAM): login lewat dialog **Server login**, simpan ke vault, connect ulang tanpa ditanya (M26)
 - [ ] Vault: `L` mengunci, connect ulang meminta master password
 - [ ] Vault: `P` ganti master password. Password lama yang salah ditolak; setelah berhasil, password lama tidak bisa membuka vault dan host tetap connect tanpa prompt

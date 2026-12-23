@@ -24,7 +24,7 @@ pub use color::{HostColor, NamedColor};
 pub use forwards::{Forward, ForwardKind, ForwardsFile};
 pub use hosts::{Defaults, Group, Host, HostsFile};
 pub use identities::{IdentitiesFile, Identity};
-pub use keys::{KeyMeta, KeyRef, KeysFile};
+pub use keys::{CertRef, KeyMeta, KeyRef, KeysFile};
 pub use paths::Paths;
 pub use recent::RecentFile;
 pub use settings::{KeySpec, KeysConfig, LogFullscreen, SettingsFile};
@@ -58,6 +58,10 @@ pub struct HostTarget {
     pub proxy_command: Option<String>,
     /// Urutan metode login (M41); kosong = [`auth::DEFAULT_ORDER`].
     pub auth: Vec<auth::AuthMethod>,
+    /// Sertifikat OpenSSH untuk login dengan key (M42).
+    pub certificate: keys::CertRef,
+    /// Nama host di known_hosts menggantikan alamat (`HostKeyAlias`), M42.
+    pub host_key_alias: Option<String>,
 }
 
 impl HostTarget {

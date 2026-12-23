@@ -23,7 +23,7 @@ Parser tetap hanya dipakai saat impor (`I`); shelm tidak membaca `~/.ssh/config`
 - Pola negasi di `Host * !db` benar-benar mengecualikan `db` (dulu diabaikan, sehingga `db` ikut).
 
 ## Peringatan di dialog impor
-- **Per host:** directive yang memengaruhi koneksi tetapi belum didukung (`ProxyCommand`, `CertificateFile`, `HostKeyAlias`) ditandai `⚠ ignored: …` di baris host, sebelum path key agar tidak terpotong, dan juga dicatat di `shelm.log`. Directive lain (mis. `ServerAliveInterval`) diabaikan tanpa peringatan karena tidak mengubah ke mana shelm connect.
+- **Per host:** directive yang memengaruhi koneksi tetapi belum didukung (saat M32: `ProxyCommand`, `CertificateFile`, `HostKeyAlias`; ketiganya didukung sejak M33 dan M42) ditandai `⚠ ignored: …` di baris host, sebelum path key agar tidak terpotong, dan juga dicatat di `shelm.log`. Directive lain (mis. `ServerAliveInterval`) diabaikan tanpa peringatan karena tidak mengubah ke mana shelm connect.
 - **Global** (Match / Include): satu baris ⚠ di bawah judul. Sisanya ditulis di `shelm.log`.
 
 ## Implementasi

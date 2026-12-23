@@ -112,6 +112,19 @@ fn shelm_target(file: &HostsFile, ids: &IdentitiesFile, id: &str, h: &Host) -> H
     }
 }
 
+/// Sertifikat key keychain (M42): bila sertifikat tidak diatur dan key-nya
+/// dari keychain, pakai sertifikat yang tersimpan bersama key itu.
+pub fn attach_key_cert(t: &mut HostTarget, keys: &shelm_core::KeysFile) {
+    if t.certificate != shelm_core::CertRef::Auto {
+        return;
+    }
+    if let Some(shelm_core::KeyRef::Vault(id)) = &t.key
+        && let Some(cert) = keys.keys.get(id).and_then(|k| k.certificate.clone())
+    {
+        t.certificate = shelm_core::CertRef::Inline(cert);
+    }
+}
+
 /// Target host shelm lengkap dengan rantai jump host.
 fn shelm_entry_target(
     file: &HostsFile,

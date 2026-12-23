@@ -9,6 +9,8 @@ pub enum Prompt {
     UnknownHostKey {
         host: String,
         port: u16,
+        /// `HostKeyAlias`: key disimpan dengan nama ini (M42).
+        alias: Option<String>,
         algorithm: String,
         fingerprint: String,
     },

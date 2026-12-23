@@ -481,11 +481,27 @@ impl App {
         } else {
             format!(":{}", t.port)
         };
-        lines.push(Line::from(vec![
+        let mut addr_line = vec![
             label("Address"),
             Span::raw(format!("{}@{}{port}", t.user, t.host)),
-        ]));
+        ];
+        if let Some(a) = &t.host_key_alias {
+            addr_line.push(Span::styled(format!("  · host key alias {a}"), DIM));
+        }
+        lines.push(Line::from(addr_line));
         let mut key_line = vec![label("Key"), self.key_label(e)];
+        // Sertifikat yang akan dipakai (M42).
+        let has_cert = match &t.certificate {
+            shelm_core::CertRef::File(_) | shelm_core::CertRef::Inline(_) => true,
+            shelm_core::CertRef::Auto => matches!(
+                &t.key,
+                Some(shelm_core::KeyRef::File(k)) if shelm_core::keys::default_cert_path(k).is_file()
+            ),
+            shelm_core::CertRef::Off => false,
+        };
+        if has_cert {
+            key_line.push(Span::styled("  · certificate", DIM));
+        }
         if let Some(k) = t.password_key()
             && self.vault.contains(&k)
         {
