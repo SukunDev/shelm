@@ -16,7 +16,7 @@ pub enum ForwardKind {
     Local,
     /// `-R`: port di server → target (dilihat dari komputer ini).
     Remote,
-    /// `-D`: proxy SOCKS5 lokal.
+    /// `-D`: proxy SOCKS lokal (SOCKS5, SOCKS4/4a).
     Dynamic,
 }
 
@@ -46,9 +46,10 @@ pub struct Forward {
     pub kind: ForwardKind,
     /// Host SSH yang dipakai (id host shelm).
     pub host: String,
-    /// `alamat:port` yang dibuka (lokal untuk L/D, di server untuk R).
+    /// `alamat:port` atau path Unix socket (`/…`) yang dibuka: lokal untuk
+    /// L/D, di server untuk R.
     pub bind: String,
-    /// `alamat:port` tujuan (tidak dipakai untuk D).
+    /// `alamat:port` atau path Unix socket tujuan (tidak dipakai untuk D).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -66,8 +67,49 @@ pub struct ForwardsFile {
     pub forwards: BTreeMap<String, Forward>,
 }
 
-const HEADER: &str =
-    "# shelm port forwarding rules.\n# kind: local (-L) | remote (-R) | dynamic (-D, SOCKS5)\n\n";
+const HEADER: &str = "# shelm port forwarding rules.\n\
+# kind: local (-L) | remote (-R) | dynamic (-D, SOCKS4/5)\n\
+# bind / target: host:port, a port, or a Unix socket path such as\n\
+# /var/run/docker.sock (not for dynamic forwards).\n\n";
+
+/// Ujung forward: alamat TCP atau path Unix socket.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Endpoint {
+    Tcp(String, u16),
+    Unix(String),
+}
+
+impl Endpoint {
+    pub fn port(&self) -> Option<u16> {
+        match self {
+            Endpoint::Tcp(_, p) => Some(*p),
+            Endpoint::Unix(_) => None,
+        }
+    }
+}
+
+impl std::fmt::Display for Endpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Endpoint::Tcp(h, p) if h.contains(':') => write!(f, "[{h}]:{p}"),
+            Endpoint::Tcp(h, p) => write!(f, "{h}:{p}"),
+            Endpoint::Unix(path) => f.write_str(path),
+        }
+    }
+}
+
+/// Seperti [`parse_addr`], tetapi nilai yang diawali `/` adalah path Unix
+/// socket.
+pub fn parse_endpoint(s: &str) -> Result<Endpoint, String> {
+    let s = s.trim();
+    if s.starts_with('/') {
+        if s.len() > 104 {
+            return Err("socket path is too long (max 104 bytes)".into());
+        }
+        return Ok(Endpoint::Unix(s.to_string()));
+    }
+    parse_addr(s).map(|(h, p)| Endpoint::Tcp(h, p))
+}
 
 /// Parse `alamat:port` atau `port` saja (alamat default `127.0.0.1`).
 /// IPv6 ditulis dalam kurung: `[::1]:8080`.
@@ -153,8 +195,11 @@ impl Forward {
         if self.host.trim().is_empty() {
             return Err("Host is required".into());
         }
-        let (_, port) = parse_addr(&self.bind).map_err(|e| format!("Bind: {e}"))?;
-        if port == 0 && self.kind != ForwardKind::Remote {
+        let bind = parse_endpoint(&self.bind).map_err(|e| format!("Bind: {e}"))?;
+        if self.kind == ForwardKind::Dynamic && bind.port().is_none() {
+            return Err("Bind: a SOCKS proxy needs a port, not a socket path".into());
+        }
+        if bind.port() == Some(0) && self.kind != ForwardKind::Remote {
             return Err("Bind: port 0 is only for R forwards".into());
         }
         if let Some(u) = self.socks_user()
@@ -165,8 +210,8 @@ impl Forward {
         match (self.kind, &self.target) {
             (ForwardKind::Dynamic, _) => Ok(()),
             (_, Some(t)) => {
-                let (_, p) = parse_addr(t).map_err(|e| format!("Target: {e}"))?;
-                if p == 0 {
+                let t = parse_endpoint(t).map_err(|e| format!("Target: {e}"))?;
+                if t.port() == Some(0) {
                     Err("Target: port must not be 0".into())
                 } else {
                     Ok(())
@@ -226,6 +271,38 @@ bind = "1080"
         assert!(bad.validate().is_ok());
         assert_eq!(ForwardKind::parse("D"), Some(ForwardKind::Dynamic));
         assert_eq!(f.new_id("Postgres prod"), "postgres-prod");
+    }
+
+    #[test]
+    fn unix_socket_endpoints() {
+        assert_eq!(
+            parse_endpoint("/var/run/docker.sock").unwrap(),
+            Endpoint::Unix("/var/run/docker.sock".into())
+        );
+        assert_eq!(
+            parse_endpoint("8080").unwrap(),
+            Endpoint::Tcp("127.0.0.1".into(), 8080)
+        );
+        assert!(parse_endpoint(&format!("/{}", "a".repeat(110))).is_err());
+        assert_eq!(Endpoint::Tcp("::1".into(), 22).to_string(), "[::1]:22");
+        let mut f = Forward {
+            name: "Docker".into(),
+            kind: ForwardKind::Local,
+            host: "web".into(),
+            bind: "/tmp/docker.sock".into(),
+            target: Some("/var/run/docker.sock".into()),
+            ..Default::default()
+        };
+        assert!(f.validate().is_ok());
+        f.kind = ForwardKind::Remote;
+        assert!(f.validate().is_ok());
+        f.kind = ForwardKind::Dynamic;
+        assert!(
+            f.validate()
+                .unwrap_err()
+                .contains("SOCKS proxy needs a port")
+        );
+        assert!(!f.open_without_auth());
     }
 
     #[test]

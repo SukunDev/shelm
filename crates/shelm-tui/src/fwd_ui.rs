@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent};
-use shelm_core::forwards::parse_addr;
+use shelm_core::forwards::{parse_addr, parse_endpoint};
 use shelm_core::{Forward, ForwardKind};
 use shelm_ssh::forward::{self, Running, SocksAuth, Spec};
 use shelm_ssh::{Connection, Prompt};
@@ -126,18 +126,20 @@ pub struct FwdResult {
 
 /// Spec forward. Untuk D, autentikasi diisi belakangan (password dari vault).
 fn spec_of(f: &Forward) -> Result<Spec, String> {
-    let bind = parse_addr(&f.bind)?;
-    let target = || parse_addr(f.target.as_deref().unwrap_or(""));
+    let target = || parse_endpoint(f.target.as_deref().unwrap_or(""));
     Ok(match f.kind {
         ForwardKind::Local => Spec::Local {
-            bind,
+            bind: parse_endpoint(&f.bind)?,
             target: target()?,
         },
         ForwardKind::Remote => Spec::Remote {
-            bind,
+            bind: parse_endpoint(&f.bind)?,
             target: target()?,
         },
-        ForwardKind::Dynamic => Spec::Dynamic { bind, auth: None },
+        ForwardKind::Dynamic => Spec::Dynamic {
+            bind: parse_addr(&f.bind)?,
+            auth: None,
+        },
     })
 }
 
@@ -353,7 +355,12 @@ impl App {
             Ok(run) => {
                 let msg = match retry {
                     Some(_) => format!("Forward \"{name}\" reconnected"),
-                    None => format!("Forward \"{name}\" running on port {}", run.bound_port),
+                    None => match &run.bound {
+                        shelm_ssh::forward::Endpoint::Unix(path) => {
+                            format!("Forward \"{name}\" running on {path}")
+                        }
+                        _ => format!("Forward \"{name}\" running on port {}", run.bound_port),
+                    },
                 };
                 self.flash(msg, false);
                 self.fwd_rt

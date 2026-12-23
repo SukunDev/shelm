@@ -71,7 +71,20 @@ impl client::Handler for ClientHandler {
         reply: client::ChannelOpenHandle,
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
-        crate::forward::accept_remote(&self.remote_forwards, channel, connected_port, reply).await;
+        let key = crate::forward::RemoteKey::Port(connected_port);
+        crate::forward::accept_remote(&self.remote_forwards, channel, key, reply).await;
+        Ok(())
+    }
+
+    async fn server_channel_open_forwarded_streamlocal(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        socket_path: &str,
+        reply: client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        let key = crate::forward::RemoteKey::Path(socket_path.to_string());
+        crate::forward::accept_remote(&self.remote_forwards, channel, key, reply).await;
         Ok(())
     }
 

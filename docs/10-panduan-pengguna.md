@@ -184,9 +184,10 @@ Transfer menyalin hingga 4 file bersamaan. Bila nama file sudah ada di tujuan, p
 `e` membuka file di editor kamu (`$VISUAL`/`$EDITOR`, default `vi`). Setelah editor ditutup, file remote diunggah kembali. Bila file di server berubah sementara kamu mengedit, shelm bertanya dulu, dan salinan lokal tidak pernah dibuang tanpa pemberitahuan.
 
 ## Port forwarding
-Jenis **L** (lokal ke server), **R** (server ke lokal), dan **D** (SOCKS5). `Enter` start/stop, `a` auto-start saat shelm dibuka. Forward aktif ditampilkan sebagai `⇄ N forward` di tab bar.
+Jenis **L** (lokal ke server), **R** (server ke lokal), dan **D** (proxy SOCKS5 dan SOCKS4/4a). `Enter` start/stop, `a` auto-start saat shelm dibuka. Forward aktif ditampilkan sebagai `⇄ N forward` di tab bar.
 
-- **SOCKS dengan login:** isi **User SOCKS** dan **Password SOCKS** di form rule D. Password disimpan di vault. Klien (browser, `curl --socks5 user:pass@…`) wajib login. Rule D tanpa user yang dibuka di alamat selain `127.0.0.1` memunculkan peringatan.
+- **Unix socket:** Bind atau Target L/R boleh berupa path socket, misalnya L dengan Bind `/tmp/docker.sock` dan Target `/var/run/docker.sock`, lalu `DOCKER_HOST=unix:///tmp/docker.sock docker ps` di komputer ini. Socket lokal dibuat dengan permission 0600 dan dihapus saat forward berhenti. Server perlu `AllowStreamLocalForwarding yes` (default OpenSSH).
+- **SOCKS dengan login:** isi **User SOCKS** dan **Password SOCKS** di form rule D. Password disimpan di vault. Klien (browser, `curl --socks5 user:pass@…`) wajib login. SOCKS4 tidak punya password, jadi ditolak untuk rule dengan login. Rule D tanpa user yang dibuka di alamat selain `127.0.0.1` memunculkan peringatan.
 - **Kecepatan:** selama ada trafik, kolom STATUS menampilkan kecepatan live (`1 conn ↓1.8M/s ↑40K/s`). Baris detail rule terpilih menampilkan total byte dan kecepatan saat ini (`Transferred ↓ 8.1 MB ↑ 0 B · now ↓ 1.8 MB/s ↑ 0 B/s`).
 - **Koneksi putus:** forward disambung ulang otomatis di background (`↻ ulang Ns`), dengan satu login per host. Bila butuh input (password tidak tersimpan, passphrase, atau vault terkunci), rule berhenti dengan status "perlu login manual". Tekan `Enter` untuk start lagi. `Enter` pada rule yang sedang menunggu akan menghentikannya.
 
