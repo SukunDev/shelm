@@ -7,6 +7,7 @@ pub mod forward;
 mod handler;
 pub mod keys;
 mod prompt;
+mod proxy;
 pub mod release;
 mod shell;
 
@@ -33,6 +34,8 @@ pub struct Connection {
     hops: Vec<Handle>,
     /// Remote forward (-R) yang aktif di koneksi ini.
     pub(crate) remote_forwards: forward::RemoteRegistry,
+    /// Proses proxy command hop pertama, bila dipakai.
+    proxy: Option<proxy::ProxyProc>,
 }
 
 impl std::ops::Deref for Connection {
@@ -79,7 +82,15 @@ pub async fn connect(
     let mut hops: Vec<Handle> = Vec::new();
     let mut last_registry = forward::RemoteRegistry::default();
     let mut prev: Option<Handle> = None;
+    let mut proxy_proc: Option<proxy::ProxyProc> = None;
     for (i, t) in chain.iter().enumerate() {
+        if i > 0 && t.proxy_command.is_some() {
+            anyhow::bail!(
+                "proxy command on {}:{} can't be used behind a jump host",
+                t.host,
+                t.port
+            );
+        }
         let label = if i + 1 < chain.len() {
             "jump host "
         } else {
@@ -95,6 +106,14 @@ pub async fn connect(
         );
         let step = async {
             match &prev {
+                None if t.proxy_command.is_some() => {
+                    let cmd = t.proxy_command_expanded().unwrap_or_default();
+                    let (stream, p) = proxy::spawn(&cmd)?;
+                    let res = client::connect_stream(client_config(), stream, handler).await;
+                    let res = res.map_err(|e| p.explain(e));
+                    proxy_proc = Some(p);
+                    res
+                }
                 None => client::connect(client_config(), (t.host.as_str(), t.port), handler).await,
                 Some(via) => {
                     let ch = via
@@ -125,6 +144,7 @@ pub async fn connect(
         handle,
         hops,
         remote_forwards: last_registry,
+        proxy: proxy_proc,
     })
 }
 
@@ -138,5 +158,8 @@ pub async fn disconnect(conn: &Connection) {
         let _ = hop
             .disconnect(russh::Disconnect::ByApplication, "", "en")
             .await;
+    }
+    if let Some(p) = &conn.proxy {
+        p.kill();
     }
 }

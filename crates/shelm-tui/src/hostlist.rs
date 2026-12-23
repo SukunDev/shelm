@@ -121,6 +121,9 @@ fn shelm_entry_target(
 ) -> (HostTarget, Option<String>) {
     let mut t = shelm_target(file, ids, id, h);
     match file.jump_chain(Some(id), h) {
+        Ok(chain) if t.proxy_command.is_some() && !chain.is_empty() => {
+            (t, Some(crate::form::PROXY_AND_JUMP.to_string()))
+        }
         Ok(chain) => {
             t.jumps = chain
                 .into_iter()

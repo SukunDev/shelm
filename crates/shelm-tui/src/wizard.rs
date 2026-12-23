@@ -457,6 +457,7 @@ impl HostWizard {
             .then(|| c.hosts.get(self.jump_sel - 1).map(|(id, _)| id.clone()))
             .flatten();
         Ok(Host {
+            proxy_command: None,
             name: val(&self.name).unwrap_or_else(|| address.clone()),
             address,
             port: (port != 22).then_some(port),

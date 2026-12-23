@@ -514,6 +514,12 @@ impl App {
                 Span::styled(via, Style::new().fg(TAG)),
             ]));
         }
+        if let Some(c) = &t.proxy_command {
+            lines.push(Line::from(vec![
+                label("Proxy"),
+                Span::styled(c.clone(), Style::new().fg(TAG)),
+            ]));
+        }
         if let Some(s) = &t.startup {
             lines.push(Line::from(vec![label("Startup"), Span::raw(s.clone())]));
         }
@@ -583,6 +589,12 @@ impl App {
             spans.extend([
                 sep(),
                 Span::styled(format!("via {}", j.host), Style::new().fg(TAG)),
+            ]);
+        }
+        if e.target.proxy_command.is_some() {
+            spans.extend([
+                sep(),
+                Span::styled("via proxy command", Style::new().fg(TAG)),
             ]);
         }
         f.render_widget(Paragraph::new(Line::from(spans)), inner);

@@ -168,6 +168,7 @@ Bila **koneksi SSH putus**, pane tidak langsung berakhir. Muncul hitungan mundur
   - **Master password tidak bisa dipulihkan bila lupa.**
   - Ganti master password dengan `P` di daftar host. Password lama selalu diminta, dan backup vault lama ikut dihapus.
 - **Jump host:** isi field "Jump host" di host atau grup, atau pakai `ProxyJump` di ssh config.
+- **Proxy command:** isi field "Proxy command" di host atau grup dengan perintah lokal yang menyambung ke server, misalnya `cloudflared access ssh --hostname %h` atau `nc -X 5 -x proxy:1080 %h %p`. `%h` = alamat, `%p` = port, `%r` = user. Tidak bisa digabung dengan jump host. Wizard host baru tidak menanyakannya; isi lewat form edit (`e`). `ProxyCommand` di ssh config ikut terbawa saat impor.
 
 ## SFTP
 `Tab` pindah panel · `Enter`/`⌫` masuk atau naik · `Space` tandai · `c` salin ke panel seberang · `r` rename · `m` mkdir · `D` hapus · `v` lihat isi file · `e` edit di `$EDITOR` · `p` chmod · `o` chown · `/` filter · `.` file tersembunyi · `C` batalkan transfer.

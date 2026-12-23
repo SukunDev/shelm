@@ -101,6 +101,16 @@ impl App {
                         DIM,
                     ));
                 }
+                if let Some(c) = &h.host.proxy_command {
+                    let mut short: String = c.chars().take(30).collect();
+                    if c.chars().count() > 30 {
+                        short.push('…');
+                    }
+                    spans.push(Span::styled(
+                        format!("proxy {short}  "),
+                        Style::new().fg(Color::Magenta),
+                    ));
+                }
                 if let Some(j) = &h.proxy_jump {
                     spans.push(Span::styled(
                         format!("via {j}  "),

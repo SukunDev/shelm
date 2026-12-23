@@ -1,7 +1,7 @@
 //! Pembaca `~/.ssh/config` sederhana, hanya dipakai saat impor (`I`); shelm
 //! tidak membacanya otomatis. Didukung: Host, Match (all / host /
 //! originalhost / user), Include, HostName, User, Port, IdentityFile,
-//! ProxyJump. Directive sebelum `Host` pertama berlaku untuk semua host.
+//! ProxyJump, ProxyCommand. Directive sebelum `Host` pertama berlaku untuk semua host.
 //! Hal yang tidak bisa diterapkan dilaporkan sebagai peringatan.
 
 use std::path::{Path, PathBuf};
@@ -32,7 +32,6 @@ pub struct SshConfigHost {
 /// peringatan per host. Directive lain (mis. `ServerAliveInterval`)
 /// diabaikan tanpa peringatan karena tidak mengubah ke mana shelm connect.
 const UNSUPPORTED: &[(&str, &str)] = &[
-    ("proxycommand", "ProxyCommand"),
     ("certificatefile", "CertificateFile"),
     ("hostkeyalias", "HostKeyAlias"),
 ];
@@ -66,6 +65,7 @@ struct Block {
     port: Option<u16>,
     identity: Option<String>,
     proxy_jump: Option<String>,
+    proxy_command: Option<String>,
     unsupported: Vec<&'static str>,
 }
 
@@ -78,6 +78,7 @@ impl Block {
             port: None,
             identity: None,
             proxy_jump: None,
+            proxy_command: None,
             unsupported: Vec::new(),
         }
     }
@@ -302,6 +303,9 @@ fn build(lines: &[String], mut warnings: Vec<String>) -> SshConfig {
                     "proxyjump" => {
                         b.proxy_jump.get_or_insert_with(|| value.to_string());
                     }
+                    "proxycommand" => {
+                        b.proxy_command.get_or_insert_with(|| value.to_string());
+                    }
                     "port" => {
                         if b.port.is_none() {
                             b.port = value.parse().ok();
@@ -371,11 +375,18 @@ fn resolve(blocks: &[Block], alias: &str) -> SshConfigHost {
         m.port = m.port.or(b.port);
         m.identity = m.identity.or_else(|| b.identity.clone());
         m.proxy_jump = m.proxy_jump.or_else(|| b.proxy_jump.clone());
+        m.proxy_command = m.proxy_command.or_else(|| b.proxy_command.clone());
         for u in &b.unsupported {
             if !m.unsupported.contains(u) {
                 m.unsupported.push(u);
             }
         }
+    }
+    let proxy_jump = m.proxy_jump.filter(|p| p != "none");
+    let mut proxy_command = m.proxy_command.filter(|p| p != "none");
+    // shelm tidak menggabungkan keduanya; ProxyJump didahulukan.
+    if proxy_jump.is_some() && proxy_command.take().is_some() {
+        m.unsupported.push("ProxyCommand");
     }
     let address = m
         .hostname
@@ -389,9 +400,10 @@ fn resolve(blocks: &[Block], alias: &str) -> SshConfigHost {
             port: m.port,
             user: m.user,
             key: m.identity,
+            proxy_command,
             ..Default::default()
         },
-        proxy_jump: m.proxy_jump.filter(|p| p != "none"),
+        proxy_jump,
         ignored: m.unsupported.iter().map(|d| d.to_string()).collect(),
     }
 }
@@ -472,13 +484,21 @@ Host *
     }
 
     #[test]
-    fn unsupported_directives_warn_per_host() {
-        let cfg = "Host a\n  ProxyCommand nc %h %p\n\
+    fn proxy_command_and_unsupported_directives() {
+        let cfg = "Host a\n  ProxyCommand cloudflared access ssh --hostname %h\n\
                    Host b\n  ProxyCommand none\n\
+                   Host c\n  ProxyJump bastion\n  ProxyCommand nc %h %p\n\
                    Host *\n  CertificateFile ~/.ssh/c\n";
         let h = parse(cfg).hosts;
-        assert_eq!(h[0].ignored, ["ProxyCommand", "CertificateFile"]);
-        assert_eq!(h[1].ignored, ["CertificateFile"]);
+        assert_eq!(
+            h[0].host.proxy_command.as_deref(),
+            Some("cloudflared access ssh --hostname %h")
+        );
+        assert_eq!(h[0].ignored, ["CertificateFile"]);
+        assert_eq!(h[1].host.proxy_command, None);
+        assert_eq!(h[2].host.proxy_command, None, "ProxyJump didahulukan");
+        assert_eq!(h[2].proxy_jump.as_deref(), Some("bastion"));
+        assert_eq!(h[2].ignored, ["CertificateFile", "ProxyCommand"]);
     }
 
     #[test]
