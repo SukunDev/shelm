@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use shelm_core::HostTarget;
-use shelm_term::logtext::TextLog;
+use shelm_term::TerminalBackend;
+use shelm_term::logtext::{LAST_SCREEN_END, LAST_SCREEN_MARK, TextLog};
 use tracing::warn;
 
 use crate::layout::PaneId;
@@ -28,6 +29,8 @@ pub struct SessionLog {
     path: PathBuf,
     /// Ada data yang belum di-flush ke disk.
     dirty: bool,
+    /// Tulis layar terakhir aplikasi layar penuh saat ditutup (M38).
+    last_screen: bool,
 }
 
 impl SessionLog {
@@ -48,6 +51,7 @@ impl SessionLog {
             text: TextLog::new(),
             path,
             dirty: false,
+            last_screen: true,
         };
         let header = format!(
             "# shelm session log\n# host: {host_name} ({}@{}:{})\n# started: {} UTC\n\n",
@@ -72,6 +76,32 @@ impl SessionLog {
             self.file.write_all(&out)?;
             self.dirty = true;
         }
+        Ok(())
+    }
+
+    /// Atur rekaman layar terakhir aplikasi layar penuh.
+    pub fn with_last_screen(mut self, on: bool) -> Self {
+        self.last_screen = on;
+        self
+    }
+
+    /// Tulis isi layar aplikasi layar penuh di antara penanda; baris
+    /// kosong di akhir dan spasi di ujung baris dibuang.
+    fn screen(&mut self, screen: &str) -> std::io::Result<()> {
+        let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
+        let end = lines
+            .iter()
+            .rposition(|l| !l.is_empty())
+            .map_or(0, |i| i + 1);
+        let mut out = format!("{LAST_SCREEN_MARK}\n");
+        for l in &lines[..end] {
+            out.push_str(l);
+            out.push('\n');
+        }
+        out.push_str(LAST_SCREEN_END);
+        out.push('\n');
+        self.file.write_all(out.as_bytes())?;
+        self.dirty = true;
         Ok(())
     }
 
@@ -104,6 +134,59 @@ impl Drop for SessionLog {
     }
 }
 
+/// Proses output remote di emulator sekaligus merekamnya. Saat merekam
+/// dengan layar terakhir aktif, data dipecah tepat sebelum aplikasi layar
+/// penuh keluar, agar isi layarnya masih bisa diambil dari emulator.
+pub fn process_and_record(backend: &dyn TerminalBackend, slot: &LogSlot, data: &[u8]) {
+    let Ok(mut g) = slot.lock() else {
+        backend.process(data);
+        return;
+    };
+    let Some(log) = g.as_mut() else {
+        backend.process(data);
+        return;
+    };
+    if !log.last_screen {
+        backend.process(data);
+        if let Err(e) = log.write(data) {
+            warn!(error = %e, path = %log.path().display(), "session log dihentikan");
+            *g = None;
+        }
+        return;
+    }
+    let mut pos = 0;
+    let res: std::io::Result<()> = (|| {
+        loop {
+            let (out, split) = log.text.feed_split(&data[pos..]);
+            if !out.is_empty() {
+                log.file.write_all(&out)?;
+                log.dirty = true;
+            }
+            let Some(i) = split else {
+                backend.process(&data[pos..]);
+                return Ok(());
+            };
+            // Emulator masih di layar alternatif: ambil isinya dulu.
+            backend.process(&data[pos..pos + i]);
+            let (cols, rows) = backend.size();
+            let screen = backend.text((0, 0), (rows as i32 - 1, cols.saturating_sub(1)));
+            log.screen(&screen)?;
+            let out = log.text.feed(&data[pos + i..pos + i + 1]);
+            log.file.write_all(&out)?;
+            backend.process(&data[pos + i..pos + i + 1]);
+            pos += i + 1;
+        }
+    })();
+    if let Err(e) = res {
+        warn!(error = %e, path = %log.path().display(), "session log dihentikan");
+        *g = None;
+        if pos < data.len() {
+            backend.process(&data[pos..]);
+        }
+    }
+}
+
+#[cfg(test)]
 /// Tulis ke slot bila sedang merekam. Bila gagal (mis. disk penuh), rekaman
 /// dihentikan agar tidak mencoba terus.
 pub fn record(slot: &LogSlot, bytes: &[u8]) {
@@ -132,9 +215,11 @@ impl crate::app::App {
     /// berupa teks huruf kecil untuk `Failed to start session log: …`.
     fn start_log(&mut self, id: PaneId) -> Result<PathBuf, String> {
         let logs = self.paths.session_logs_dir();
+        let last = self.settings.log_fullscreen == shelm_core::LogFullscreen::Last;
         let p = self.pane_mut(id).ok_or("pane is closed")?;
         let log = SessionLog::create(&logs, p.source.id(), &p.name, &p.target, id)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())?
+            .with_last_screen(last);
         let path = log.path().to_path_buf();
         *p.log.lock().map_err(|_| "internal error")? = Some(log);
         Ok(path)
@@ -242,6 +327,45 @@ mod tests {
         *slot.lock().unwrap() = None;
         let done = std::fs::read_to_string(&path).unwrap();
         assert!(done.contains("file.txt\n$\n\n# ended: "), "{done:?}");
+    }
+
+    fn run_fullscreen(last: bool) -> String {
+        let dir = tempfile::tempdir().unwrap();
+        let log = SessionLog::create(dir.path(), "web", "web", &target(), 1)
+            .unwrap()
+            .with_last_screen(last);
+        let path = log.path().to_path_buf();
+        let slot: LogSlot = Arc::new(Mutex::new(Some(log)));
+        let (b, _ch) = shelm_term::AlacrittyBackend::new(20, 5);
+        // Prompt, buka "vim", gambar isi, lalu keluar; dipecah di tengah
+        // sequence keluar agar batas chunk ikut teruji.
+        process_and_record(
+            &b,
+            &slot,
+            b"$ vim\r\n\x1b[?1049h\x1b[2J\x1b[Hline one\r\nline two   ",
+        );
+        process_and_record(&b, &slot, b"\x1b[?10");
+        process_and_record(&b, &slot, b"49l$ ls\r\n");
+        assert!(!b.input_mode().alt_screen);
+        *slot.lock().unwrap() = None;
+        std::fs::read_to_string(path).unwrap()
+    }
+
+    #[test]
+    fn fullscreen_last_screen_is_recorded() {
+        let log = run_fullscreen(true);
+        let body = log.split("\n\n").nth(1).unwrap();
+        assert_eq!(
+            body,
+            format!(
+                "$ vim\n{}\n{LAST_SCREEN_MARK}\nline one\nline two\n{LAST_SCREEN_END}\n$ ls",
+                shelm_term::logtext::FULLSCREEN_MARK
+            )
+        );
+        let off = run_fullscreen(false);
+        assert!(!off.contains(LAST_SCREEN_MARK));
+        assert!(off.contains("full-screen app"));
+        assert!(off.contains("$ ls\n"));
     }
 
     #[cfg(unix)]

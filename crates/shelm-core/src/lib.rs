@@ -26,7 +26,7 @@ pub use identities::{IdentitiesFile, Identity};
 pub use keys::{KeyMeta, KeyRef, KeysFile};
 pub use paths::Paths;
 pub use recent::RecentFile;
-pub use settings::{KeySpec, KeysConfig, SettingsFile};
+pub use settings::{KeySpec, KeysConfig, LogFullscreen, SettingsFile};
 pub use snippets::{Snippet, SnippetVarsFile, SnippetsFile, Var};
 pub use specs::{HostSpecs, SpecsFile};
 pub use vault::Vault;

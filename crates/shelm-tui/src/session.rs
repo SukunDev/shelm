@@ -10,7 +10,7 @@ use tokio::sync::mpsc::{self, UnboundedReceiver};
 
 use tokio::time::{Instant, sleep_until};
 
-use crate::session_log::{LogSlot, flush as flush_log, record};
+use crate::session_log::{LogSlot, flush as flush_log};
 use tracing::{debug, warn};
 
 pub use crate::layout::PaneId;
@@ -191,8 +191,7 @@ pub fn spawn_session(
                 }
                 msg = reader.wait() => match msg {
                     Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
-                        backend.process(&data);
-                        record(&log, &data);
+                        crate::session_log::process_and_record(&*backend, &log, &data);
                         mark_dirty();
                     }
                     Some(ChannelMsg::ExitStatus { exit_status: s }) => exit_status = Some(s),
