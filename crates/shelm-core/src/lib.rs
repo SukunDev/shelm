@@ -2,6 +2,7 @@
 //! setting dari group, identitas, keychain, vault, forward, snippet, dan
 //! parser `~/.ssh/config` untuk impor eksplisit.
 
+pub mod auth;
 pub mod cleanup;
 pub mod color;
 pub mod forwards;
@@ -55,6 +56,8 @@ pub struct HostTarget {
     pub color: Option<HostColor>,
     /// Perintah lokal sebagai transport, belum diekspansi (`%h` dst.).
     pub proxy_command: Option<String>,
+    /// Urutan metode login (M41); kosong = [`auth::DEFAULT_ORDER`].
+    pub auth: Vec<auth::AuthMethod>,
 }
 
 impl HostTarget {
@@ -82,6 +85,15 @@ impl HostTarget {
             }
         }
         Some(out)
+    }
+
+    /// Urutan metode login yang dipakai saat connect.
+    pub fn auth_order(&self) -> &[auth::AuthMethod] {
+        if self.auth.is_empty() {
+            &auth::DEFAULT_ORDER
+        } else {
+            &self.auth
+        }
     }
 
     /// Nama entri vault untuk password login.

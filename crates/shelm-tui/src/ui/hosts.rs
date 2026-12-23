@@ -528,6 +528,13 @@ impl App {
                 Span::styled(c.clone(), Style::new().fg(TAG)),
             ]));
         }
+        // Urutan login hanya ditampilkan bila tidak bawaan (M41).
+        if t.auth_order() != shelm_core::auth::DEFAULT_ORDER {
+            lines.push(Line::from(vec![
+                label("Login"),
+                Span::raw(shelm_core::auth::display(t.auth_order())),
+            ]));
+        }
         if let Some(s) = &t.startup {
             lines.push(Line::from(vec![label("Startup"), Span::raw(s.clone())]));
         }

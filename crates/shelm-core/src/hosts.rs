@@ -26,6 +26,10 @@ pub struct Defaults {
     /// Warna aksen (nama atau `#rrggbb`). String kosong = hapus warisan.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// Urutan metode login (M41), mis. `["publickey", "password"]`. Hanya
+    /// metode yang disebut yang dicoba. Tidak diisi = ikut grup / defaults.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,6 +60,10 @@ pub struct Group {
     /// Warna aksen (nama atau `#rrggbb`). String kosong = hapus warisan.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// Urutan metode login (M41), mis. `["publickey", "password"]`. Hanya
+    /// metode yang disebut yang dicoba. Tidak diisi = ikut grup / defaults.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,6 +101,10 @@ pub struct Host {
     /// Warna aksen (nama atau `#rrggbb`). String kosong = hapus warisan.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// Urutan metode login (M41), mis. `["publickey", "password"]`. Hanya
+    /// metode yang disebut yang dicoba. Tidak diisi = ikut grup / defaults.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -225,6 +237,7 @@ impl HostsFile {
             log,
             color,
             proxy_command: self.proxy_ref(host).map(str::to_string),
+            auth: self.auth_order(host).unwrap_or_default(),
         }
     }
 
@@ -306,6 +319,27 @@ impl HostsFile {
             })
             .map(str::trim)
             .filter(|c| !c.is_empty())
+    }
+
+    /// Daftar `auth` yang berlaku untuk host: host, lalu grup (terdekat
+    /// dulu), lalu `[defaults]`.
+    pub fn auth_ref<'a>(&'a self, host: &'a Host) -> Option<&'a Vec<String>> {
+        host.auth
+            .as_ref()
+            .or_else(|| {
+                self.group_chain(host.group.as_deref())
+                    .into_iter()
+                    .find_map(|g| g.auth.as_ref())
+            })
+            .or(self.defaults.auth.as_ref())
+    }
+
+    /// Urutan login host yang sudah divalidasi; bawaan bila tidak diisi.
+    pub fn auth_order(&self, host: &Host) -> Result<Vec<crate::auth::AuthMethod>, String> {
+        match self.auth_ref(host) {
+            None => Ok(crate::auth::DEFAULT_ORDER.to_vec()),
+            Some(names) => crate::auth::parse_order(names),
+        }
     }
 
     /// Rantai jump host (id, host) dari hop pertama. Error bila host tidak
@@ -618,6 +652,38 @@ jump = ""
         );
         assert_eq!(t("b"), None);
         assert_eq!(t("c"), None);
+    }
+
+    #[test]
+    fn auth_order_inherits_and_validates() {
+        use crate::auth::{AuthMethod::*, DEFAULT_ORDER};
+        let f: HostsFile = toml::from_str(
+            "[defaults]\nauth = [\"password\"]\n\
+             [groups.mfa]\nname = \"MFA\"\nauth = [\"kbd\", \"password\"]\n\
+             [groups.sub]\nname = \"Sub\"\nparent = \"mfa\"\n\
+             [hosts.a]\nname = \"A\"\naddress = \"a\"\ngroup = \"sub\"\n\
+             [hosts.b]\nname = \"B\"\naddress = \"b\"\ngroup = \"mfa\"\nauth = [\"publickey\"]\n\
+             [hosts.c]\nname = \"C\"\naddress = \"c\"\n\
+             [hosts.d]\nname = \"D\"\naddress = \"d\"\nauth = [\"pasword\"]\n",
+        )
+        .unwrap();
+        let ids = IdentitiesFile::default();
+        let t = |id: &str| f.resolve(&f.hosts[id], &ids);
+        // Grup induk diwariskan lewat subgrup.
+        assert_eq!(t("a").auth_order(), [KeyboardInteractive, Password]);
+        assert_eq!(t("b").auth_order(), [PublicKey]);
+        assert_eq!(t("c").auth_order(), [Password], "dari [defaults]");
+        // Nama salah: error untuk kartu host; target memakai urutan bawaan.
+        assert!(f.auth_order(&f.hosts["d"]).unwrap_err().contains("pasword"));
+        assert_eq!(t("d").auth_order(), DEFAULT_ORDER);
+        // Tanpa `auth` di mana pun: bawaan, dan TOML tidak berubah.
+        let plain: HostsFile =
+            toml::from_str("[hosts.x]\nname = \"X\"\naddress = \"x\"\n").unwrap();
+        assert_eq!(
+            plain.resolve(&plain.hosts["x"], &ids).auth_order(),
+            DEFAULT_ORDER
+        );
+        assert!(!toml::to_string(&plain).unwrap().contains("auth"));
     }
 
     #[test]

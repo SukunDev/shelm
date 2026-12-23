@@ -60,6 +60,7 @@ const HOST_LABELS: &[&str] = &[
     "Log",
     "Color",
     "Proxy command",
+    "Login order",
 ];
 const HOST_HINTS: &[&str] = &[
     "",
@@ -75,6 +76,7 @@ const HOST_HINTS: &[&str] = &[
     "y / n · save sessions to a log file (empty = inherit)",
     COLOR_HINT,
     PROXY_HINT,
+    AUTH_HINT,
 ];
 const GROUP_LABELS: &[&str] = &[
     "Name",
@@ -87,6 +89,7 @@ const GROUP_LABELS: &[&str] = &[
     "Log",
     "Color",
     "Proxy command",
+    "Login order",
 ];
 const GROUP_HINTS: &[&str] = &[
     "",
@@ -99,7 +102,10 @@ const GROUP_HINTS: &[&str] = &[
     "y / n · log all hosts in the group (empty = inherit)",
     COLOR_HINT,
     "proxy command for all hosts in the group",
+    AUTH_HINT,
 ];
+/// Placeholder field urutan login (host dan grup), M41.
+pub(crate) const AUTH_HINT: &str = "e.g. keyboard-interactive, password (empty = inherit)";
 /// Placeholder field proxy command (host dan grup).
 pub(crate) const PROXY_HINT: &str = "local command, e.g. nc %h %p (optional, - = none)";
 /// Placeholder field warna aksen (host dan grup).
@@ -195,6 +201,11 @@ fn both_proxy_and_jump(
 /// Pesan bila proxy command dan jump host dipakai bersamaan.
 pub(crate) const PROXY_AND_JUMP: &str = "Proxy command can't be used with a jump host";
 
+/// Tampilan field urutan login: nama dipisah koma, kosong = warisi.
+fn auth_display(a: &Option<Vec<String>>) -> String {
+    a.as_ref().map(|v| v.join(", ")).unwrap_or_default()
+}
+
 /// Tampilan field warna: kosong = warisi, `-` = tanpa warna.
 fn color_display(c: &Option<String>) -> String {
     match c.as_deref() {
@@ -265,6 +276,7 @@ impl Form {
                 tri_display(h.log),
                 color_display(&h.color),
                 color_display(&h.proxy_command),
+                auth_display(&h.auth),
             ],
         );
         if !h.address.is_empty() {
@@ -298,6 +310,7 @@ impl Form {
                 tri_display(g.log),
                 color_display(&g.color),
                 color_display(&g.proxy_command),
+                auth_display(&g.auth),
             ],
         )
     }
@@ -620,6 +633,12 @@ impl Form {
         }
     }
 
+    /// Field urutan login: kosong = warisi; nama dipisah koma / spasi.
+    fn auth(&self, i: usize) -> Result<Option<Vec<String>>, String> {
+        shelm_core::auth::parse_field(self.fields[i].text())
+            .map_err(|e| format!("Login order: {e}"))
+    }
+
     /// Validasi form host. Grup baru dibuat di `file` bila perlu.
     pub fn build_host(&self, file: &mut HostsFile, ids: &IdentitiesFile) -> Result<Host, String> {
         let address = self.val(1).ok_or("Address is required")?;
@@ -650,6 +669,7 @@ impl Form {
             log: self.tri(10, "Log")?,
             color: self.color(11)?,
             proxy_command,
+            auth: self.auth(13)?,
         })
     }
 
@@ -696,6 +716,7 @@ impl Form {
             jump: self.jump_ref(6, file, None)?,
             log: self.tri(7, "Log")?,
             color: self.color(8)?,
+            auth: self.auth(10)?,
         })
     }
 
@@ -843,6 +864,39 @@ mod tests {
         );
         set(&mut f, 5, "");
         assert_eq!(f.build_host(&mut file, &ids()).unwrap().name, "host");
+    }
+
+    #[test]
+    fn login_order_field() {
+        let mut file = HostsFile::default();
+        let mut f = Form::host(&Host::default(), &file, &ids(), FormMode::New);
+        set(&mut f, 1, "10.0.0.1");
+        assert_eq!(f.build_host(&mut file, &ids()).unwrap().auth, None);
+        set(&mut f, 13, "kbd, Password");
+        let h = f.build_host(&mut file, &ids()).unwrap();
+        assert_eq!(
+            h.auth.as_deref(),
+            Some(&["keyboard-interactive".to_string(), "password".to_string()][..])
+        );
+        // Ditampilkan kembali dengan nama baku.
+        assert_eq!(
+            Form::host(&h, &file, &ids(), FormMode::New).fields[13].text(),
+            "keyboard-interactive, password"
+        );
+        set(&mut f, 13, "pasword");
+        assert!(
+            f.build_host(&mut file, &ids())
+                .unwrap_err()
+                .contains("\"pasword\"")
+        );
+        // Grup: field terakhir.
+        let mut g = Form::group(&Group::default(), &file, &ids(), FormMode::New);
+        set(&mut g, 0, "MFA");
+        set(&mut g, 10, "keyboard-interactive");
+        assert_eq!(
+            g.build_group(&file, &ids(), None).unwrap().auth.as_deref(),
+            Some(&["keyboard-interactive".to_string()][..])
+        );
     }
 
     #[test]

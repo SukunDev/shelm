@@ -120,11 +120,24 @@ fn shelm_entry_target(
     h: &Host,
 ) -> (HostTarget, Option<String>) {
     let mut t = shelm_target(file, ids, id, h);
+    // Urutan login yang tidak valid (M41): jangan connect dengan urutan lain.
+    if let Err(e) = file.auth_order(h) {
+        return (t, Some(format!("Login order: {e}")));
+    }
     match file.jump_chain(Some(id), h) {
         Ok(chain) if t.proxy_command.is_some() && !chain.is_empty() => {
             (t, Some(crate::form::PROXY_AND_JUMP.to_string()))
         }
         Ok(chain) => {
+            if let Some((jh, e)) = chain
+                .iter()
+                .find_map(|(_, jh)| file.auth_order(jh).err().map(|e| (jh, e)))
+            {
+                return (
+                    t,
+                    Some(format!("Jump host \"{}\": login order: {e}", jh.name)),
+                );
+            }
             t.jumps = chain
                 .into_iter()
                 .map(|(jid, jh)| shelm_target(file, ids, jid, jh))

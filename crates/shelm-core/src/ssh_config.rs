@@ -66,6 +66,8 @@ struct Block {
     identity: Option<String>,
     proxy_jump: Option<String>,
     proxy_command: Option<String>,
+    /// `PreferredAuthentications` mentah (dipisah koma).
+    auth: Option<String>,
     unsupported: Vec<&'static str>,
 }
 
@@ -79,6 +81,7 @@ impl Block {
             identity: None,
             proxy_jump: None,
             proxy_command: None,
+            auth: None,
             unsupported: Vec::new(),
         }
     }
@@ -306,6 +309,9 @@ fn build(lines: &[String], mut warnings: Vec<String>) -> SshConfig {
                     "proxycommand" => {
                         b.proxy_command.get_or_insert_with(|| value.to_string());
                     }
+                    "preferredauthentications" => {
+                        b.auth.get_or_insert_with(|| value.to_string());
+                    }
                     "port" => {
                         if b.port.is_none() {
                             b.port = value.parse().ok();
@@ -376,6 +382,7 @@ fn resolve(blocks: &[Block], alias: &str) -> SshConfigHost {
         m.identity = m.identity.or_else(|| b.identity.clone());
         m.proxy_jump = m.proxy_jump.or_else(|| b.proxy_jump.clone());
         m.proxy_command = m.proxy_command.or_else(|| b.proxy_command.clone());
+        m.auth = m.auth.or_else(|| b.auth.clone());
         for u in &b.unsupported {
             if !m.unsupported.contains(u) {
                 m.unsupported.push(u);
@@ -388,6 +395,29 @@ fn resolve(blocks: &[Block], alias: &str) -> SshConfigHost {
     if proxy_jump.is_some() && proxy_command.take().is_some() {
         m.unsupported.push("ProxyCommand");
     }
+    // PreferredAuthentications: metode yang dikenal shelm dibawa (M41);
+    // metode lain (gssapi-with-mic, hostbased) dibuang dengan peringatan.
+    let auth = m.auth.as_deref().and_then(|v| {
+        let names: Vec<&str> = v
+            .split(',')
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .collect();
+        // Hanya nama OpenSSH (singkatan shelm seperti `kbd` tidak berlaku).
+        let canonical = |n: &&str| {
+            crate::auth::AuthMethod::parse(n).filter(|a| a.name().eq_ignore_ascii_case(n))
+        };
+        let mut known: Vec<String> = Vec::new();
+        for a in names.iter().filter_map(&canonical) {
+            if !known.iter().any(|k| k == a.name()) {
+                known.push(a.name().to_string());
+            }
+        }
+        if names.iter().any(|n| canonical(n).is_none()) {
+            m.unsupported.push("PreferredAuthentications");
+        }
+        (!known.is_empty()).then_some(known)
+    });
     let address = m
         .hostname
         .map(|h| h.replace("%h", alias))
@@ -401,6 +431,7 @@ fn resolve(blocks: &[Block], alias: &str) -> SshConfigHost {
             user: m.user,
             key: m.identity,
             proxy_command,
+            auth,
             ..Default::default()
         },
         proxy_jump,
@@ -568,5 +599,47 @@ Host *
         assert!(!glob_match("web?", "web12"));
         assert!(pattern_list("a,b", "b"));
         assert!(!pattern_list("*,!b", "b"));
+    }
+
+    #[test]
+    fn preferred_authentications() {
+        let c = parse(
+            "Host a\n  PreferredAuthentications keyboard-interactive,password\n\
+             Host b\n  PreferredAuthentications gssapi-with-mic,publickey,publickey\n\
+             Host e\n  PreferredAuthentications publickey,publickey,kbd\n\
+             Host c\n  PreferredAuthentications hostbased\n\
+             Host d\n  HostName d.example\n\
+             Host f\n  PreferredAuthentications password,password\n",
+        );
+        let h = &c.hosts;
+        assert_eq!(
+            h[0].host.auth.as_deref(),
+            Some(&["keyboard-interactive".to_string(), "password".to_string()][..])
+        );
+        assert!(h[0].ignored.is_empty());
+        assert_eq!(
+            h[1].host.auth.as_deref(),
+            Some(&["publickey".to_string()][..])
+        );
+        assert_eq!(h[1].ignored, ["PreferredAuthentications"]);
+        assert_eq!(h[2].alias, "e");
+        assert_eq!(
+            h[2].host.auth.as_deref(),
+            Some(&["publickey".to_string()][..])
+        );
+        assert_eq!(
+            h[2].ignored,
+            ["PreferredAuthentications"],
+            "kbd bukan nama OpenSSH"
+        );
+        assert_eq!(h[3].host.auth, None, "tidak ada yang didukung = bawaan");
+        assert_eq!(h[3].ignored, ["PreferredAuthentications"]);
+        assert_eq!(h[4].host.auth, None);
+        // Duplikat saja bukan alasan peringatan.
+        assert_eq!(
+            h[5].host.auth.as_deref(),
+            Some(&["password".to_string()][..])
+        );
+        assert!(h[5].ignored.is_empty());
     }
 }

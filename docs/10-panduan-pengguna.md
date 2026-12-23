@@ -160,6 +160,12 @@ Bila **koneksi SSH putus**, pane tidak langsung berakhir. Muncul hitungan mundur
 
 ## Login & keamanan
 - Urutan login: **private key (keychain atau file) → password → keyboard-interactive**. Keyboard-interactive dipakai untuk server yang menolak password biasa (login lewat PAM) dan untuk 2FA: setiap pertanyaan server, termasuk kode verifikasi, muncul di dialog **Server login**. Hanya password yang bisa disimpan ke vault; kode 2FA selalu diketik. ssh-agent sistem tidak dipakai. Key dan user bisa diwariskan dari identitas, grup, atau `[defaults]`.
+- **Login order** (form host atau grup, atau `auth = [...]` di `hosts.toml`): atur metode yang dicoba dan urutannya, misalnya `keyboard-interactive, password`. Nama yang dikenal: `publickey`, `password`, `keyboard-interactive` (singkatan `key` dan `kbd` juga diterima). Hanya metode yang disebut yang dicoba, jadi key tidak dipakai bila `publickey` tidak ada di daftar. Kosong = ikut grup, lalu `[defaults]`, lalu urutan bawaan di atas. Bila urutannya tidak didukung server, error menyebut metode yang diizinkan server dan urutan yang dipakai. `PreferredAuthentications` di ssh config ikut terbawa saat impor.
+  ```toml
+  [groups.mfa]
+  name = "MFA"
+  auth = ["keyboard-interactive", "password"]
+  ```
 - **Keychain** (`m` → tab Keychain): `g` buat key ed25519, `i` impor key dari file, `c` salin public key. Di form, field **Key** diisi nama key keychain atau path file.
 - Host baru menampilkan fingerprint lebih dulu: `y` untuk percaya dan menyimpan, `o` hanya untuk sekali ini, `n` untuk menolak. Bila host key **berubah**, koneksi ditolak (peringatan MITM).
 - Password dan passphrase bisa disimpan ke **vault**. Centangnya ada di prompt (`Tab`), dan penyimpanan terjadi setelah login berhasil.

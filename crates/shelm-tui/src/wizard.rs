@@ -481,6 +481,7 @@ impl HostWizard {
             .flatten();
         Ok(Host {
             proxy_command: self.proxy_command(),
+            auth: None,
             name: val(&self.name).unwrap_or_else(|| address.clone()),
             address,
             port: (port != 22).then_some(port),

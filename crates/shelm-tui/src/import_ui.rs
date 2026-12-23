@@ -176,6 +176,7 @@ impl App {
                 key,
                 jump: jump.filter(|j| !j.is_empty()),
                 proxy_command: h.host.proxy_command.clone(),
+                auth: h.host.auth.clone(),
                 ..Default::default()
             };
             file.hosts.insert(id, host);
