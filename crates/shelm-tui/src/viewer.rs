@@ -172,6 +172,12 @@ impl Viewer {
         self.line_count().saturating_sub(self.page.get())
     }
 
+    /// Gulir `delta` baris (negatif = ke atas), untuk roda mouse.
+    pub fn scroll_by(&mut self, delta: i32) {
+        let top = (self.top as i64 + delta as i64).max(0) as usize;
+        self.scroll_to(top);
+    }
+
     fn scroll_to(&mut self, top: usize) {
         self.top = top.min(self.max_top());
     }

@@ -315,8 +315,11 @@ impl App {
         };
         let list = List::new(items).highlight_style(hl);
         let mut state = ListState::default()
+            .with_offset(p.offset.get())
             .with_selected((!rows.is_empty()).then_some(p.selected.min(rows.len() - 1)));
         f.render_stateful_widget(list, list_area, &mut state);
+        p.list_rect.set(list_area);
+        p.offset.set(state.offset());
     }
 }
 

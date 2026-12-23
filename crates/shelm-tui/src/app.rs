@@ -651,11 +651,7 @@ impl App {
                         .and_then(|t| t.pane(id))
                         .is_some_and(|p| matches!(p.state, PaneState::Sftp(_)));
                     if is_sftp {
-                        match m.kind {
-                            MouseEventKind::ScrollUp => self.sftp_scroll(id, -3),
-                            MouseEventKind::ScrollDown => self.sftp_scroll(id, 3),
-                            _ => {}
-                        }
+                        self.sftp_mouse(id, &m);
                         self.schedule();
                         return;
                     }

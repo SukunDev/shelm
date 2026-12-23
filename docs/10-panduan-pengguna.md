@@ -175,6 +175,8 @@ Bila **koneksi SSH putus**, pane tidak langsung berakhir. Muncul hitungan mundur
 
 `p` menerima `644`, `-R 755` (masuk ke seluruh isi folder), atau `-R 755/644` (direktori 755, file 644). `o` mengganti pemilik: `www-data`, `www-data:www-data`, `:docker`, atau id numerik, dengan `-R` untuk seluruh isi folder. Mode rekursif melewati symlink.
 
+**Mouse:** klik memilih baris (dan memindah panel aktif), double click membuka folder atau melihat file, roda menggulung panel di bawah kursor (atau viewer yang terbuka), dan drag baris ke panel seberang menyalin item yang ditandai atau baris itu. File atau folder yang di-drop dari file manager ke jendela terminal diunggah ke folder panel remote, dengan konfirmasi timpa seperti `c`. Fitur drop butuh terminal yang menempelkan path saat di-drop (kitty, WezTerm, GNOME Terminal, Konsole).
+
 Transfer menyalin hingga 4 file bersamaan. Bila nama file sudah ada di tujuan, pilih `o` (*overwrite*) untuk menimpa atau `r` (*resume*) untuk melanjutkan transfer yang sempat terputus atau dibatalkan.
 
 `v` membuka viewer read-only (maks 10 MB). File biner tampil sebagai hex dump. Di dalam viewer: `hjkl`/panah untuk scroll dan geser, `Space`/`b` per halaman, `g`/`G` awal/akhir, `/` cari lalu `n`/`N`, dan `q` untuk menutup. Kolom waktu memakai zona waktu lokal.

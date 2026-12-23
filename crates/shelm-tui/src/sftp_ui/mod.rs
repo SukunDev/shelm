@@ -2,6 +2,7 @@
 
 mod jobs;
 mod keys;
+mod mouse;
 
 pub(crate) use jobs::Job;
 
@@ -29,6 +30,10 @@ pub struct Panel {
     pub filter: String,
     /// Pilih entri ini setelah daftar dimuat (mis. dir asal saat naik).
     pub(crate) select_after: Option<String>,
+    /// Area daftar dan offset gulir dari frame terakhir, untuk klik mouse
+    /// dan agar daftar tidak melompat saat dipilih dengan mouse.
+    pub(crate) list_rect: std::cell::Cell<ratatui::layout::Rect>,
+    pub(crate) offset: std::cell::Cell<usize>,
 }
 
 /// Baris yang tampil di panel.
@@ -50,6 +55,8 @@ impl Panel {
             error: None,
             filter: String::new(),
             select_after: None,
+            list_rect: Default::default(),
+            offset: Default::default(),
         }
     }
 
@@ -154,6 +161,10 @@ pub struct SftpView {
     remote_home: String,
     /// Viewer read-only yang sedang terbuka (menutupi kedua panel).
     pub viewer: Option<Box<crate::viewer::Viewer>>,
+    /// Klik kiri terakhir (waktu, panel, baris) untuk double click.
+    pub(crate) last_click: Option<(Instant, usize, usize)>,
+    /// Panel asal drag baris yang sedang berlangsung.
+    pub(crate) drag_from: Option<usize>,
 }
 
 pub struct SftpReady {
@@ -200,6 +211,8 @@ impl SftpView {
             show_hidden: false,
             remote_home: ready.remote_home,
             viewer: None,
+            last_click: None,
+            drag_from: None,
         }
     }
 
