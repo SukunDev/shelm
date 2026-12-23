@@ -43,6 +43,7 @@
 - [ ] Sertifikat SSH (M42) dari CA sungguhan (mis. Vault/step-ca/Teleport) dengan key file dan dengan key keychain; `HostKeyAlias` untuk server yang dicapai lewat beberapa alamat
 - [ ] Server dengan `PasswordAuthentication no` (hanya PAM): login lewat dialog **Server login**, simpan ke vault, connect ulang tanpa ditanya (M26)
 - [ ] Vault: `L` mengunci, connect ulang meminta master password
+- [ ] Keyring sistem (M43): aktifkan di desktop GNOME dan KDE Plasma (KWallet), buka ulang shelm tanpa master password, lalu Forget; item `shelm vault key` terlihat lalu hilang di Seahorse / KWalletManager
 - [ ] Vault: `P` ganti master password. Password lama yang salah ditolak; setelah berhasil, password lama tidak bisa membuka vault dan host tetap connect tanpa prompt
 - [ ] Keychain: buat key ed25519 (`g`), salin public key (`c`), pasang ke `authorized_keys` VPS, lalu login dengan key itu
 - [ ] Keychain: impor key ber-passphrase (`i`), lalu login tanpa ditanya passphrase lagi

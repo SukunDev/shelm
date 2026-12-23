@@ -164,6 +164,10 @@ pub struct App {
     /// `silent_blocked`.
     pub(crate) silent_ctx: std::collections::HashSet<u64>,
     pub(crate) silent_blocked: std::collections::HashSet<u64>,
+    /// Keyring OS (M43): pengambilan kunci sedang berjalan / sudah gagal
+    /// sekali (peringatan tidak diulang).
+    pub(crate) keyring_busy: bool,
+    pub(crate) keyring_warned: bool,
     /// File siap dibuka di `$EDITOR` pada iterasi event loop berikutnya.
     pub(crate) pending_editor: Option<Box<crate::edit::EditJob>>,
     /// Paket update yang menunggu dipasang lewat package manager (M22).
@@ -310,6 +314,8 @@ impl App {
             reconnect_leaders: HashMap::new(),
             silent_ctx: Default::default(),
             silent_blocked: Default::default(),
+            keyring_busy: false,
+            keyring_warned: false,
             pending_editor: None,
             pending_install: None,
             restart_to: None,
@@ -396,6 +402,8 @@ impl App {
         let mut update_tick = tokio::time::interval_at(Instant::now() + every, every);
         let mut live_tick = tokio::time::interval(crate::specs_ui::LIVE_INTERVAL);
         live_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        // Keyring OS (M43) lebih dulu: sesi yang dipulihkan bisa butuh vault.
+        self.keyring_fetch();
         self.restore_session();
         self.autostart_forwards();
         self.start_auto_check();
@@ -594,6 +602,10 @@ impl App {
             }
             AppEvent::VaultKey(purpose, result) => {
                 self.on_vault_key(purpose, result);
+                self.schedule();
+            }
+            AppEvent::Keyring(ev) => {
+                self.on_keyring(ev);
                 self.schedule();
             }
         }
@@ -946,6 +958,8 @@ impl App {
             Action::Groups => self.open_manager(ManageKind::Groups),
             Action::Import => self.open_import(),
             Action::ToggleVault => self.toggle_vault(),
+            Action::KeyringRemember => self.keyring_remember(),
+            Action::KeyringForget => self.keyring_forget(),
             Action::ChangePassword => self.open_password_modal(),
             Action::FilterNext => self.list.cycle_filter(1),
             Action::FilterPrev => self.list.cycle_filter(-1),

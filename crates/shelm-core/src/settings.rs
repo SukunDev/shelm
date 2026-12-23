@@ -18,6 +18,8 @@ pub struct SettingsFile {
     pub log_retention_days: u32,
     /// Isi aplikasi layar penuh di session log (M38).
     pub log_fullscreen: LogFullscreen,
+    /// Simpan kunci vault di keyring OS (Secret Service), M43. Opt-in.
+    pub vault_keyring: bool,
     /// Tombol yang diubah user (M27). Hanya menyimpan teks; diparse di TUI.
     #[serde(skip_serializing_if = "KeysConfig::is_empty")]
     pub keys: KeysConfig,
@@ -84,6 +86,7 @@ impl Default for SettingsFile {
             snippet_parallel: SNIPPET_PARALLEL,
             log_retention_days: LOG_RETENTION_DAYS,
             log_fullscreen: LogFullscreen::default(),
+            vault_keyring: false,
             keys: KeysConfig::default(),
         }
     }
@@ -99,6 +102,9 @@ const HEADER: &str = "# shelm settings.\n\
 # log_fullscreen: \"last\" (default) also saves the last screen of\n\
 # full-screen apps (vim, htop) to the session log when they close; \"off\"\n\
 # writes only the marker line.\n\
+# vault_keyring: true stores the vault key (not the master password) in the\n\
+# system keyring (GNOME Keyring, KWallet) so shelm unlocks the vault without\n\
+# asking. Turn it on or off from the command palette (: then \"keyring\").\n\
 # [keys]: prefix = \"C-b\" (Ctrl or Alt plus a key). [keys.session]: keys\n\
 # after the prefix, e.g. zoom = \"z\". [keys.hosts]: keys on the host list,\n\
 # e.g. new-host = [\"n\", \"N\"]. An empty list [] means no key.\n\

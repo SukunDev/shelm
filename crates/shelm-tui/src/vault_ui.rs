@@ -114,6 +114,7 @@ impl App {
                 return;
             }
             let input = LineInput::masked();
+            self.keyring_fetch();
             self.prompts.push_back(ActivePrompt {
                 req,
                 input,
@@ -136,6 +137,7 @@ impl App {
                 }
             } else {
                 stage = PromptStage::Unlock;
+                self.keyring_fetch();
             }
         }
         let input = match req.prompt {
@@ -250,7 +252,11 @@ impl App {
             }),
         };
         match outcome {
-            Ok(()) => self.after_unlock(),
+            Ok(()) => {
+                self.after_unlock();
+                // Master password baru saja diketik: perbarui keyring OS (M43).
+                self.keyring_refresh();
+            }
             Err(e) => {
                 // Tampilkan error di dialog yang sedang menunggu.
                 if let Some(p) = self.prompts.iter_mut().find(|p| p.busy) {
@@ -264,7 +270,7 @@ impl App {
         }
     }
 
-    fn after_unlock(&mut self) {
+    pub(crate) fn after_unlock(&mut self) {
         // Jawab semua prompt yang menunggu vault.
         let mut i = 0;
         while i < self.prompts.len() {
@@ -424,12 +430,20 @@ impl App {
     pub(crate) fn toggle_vault(&mut self) {
         if self.vault.is_unlocked() {
             self.vault.lock();
-            self.flash("Vault locked", false);
+            if self.keyring_on() {
+                self.flash(
+                    "Vault locked · unlocks again from system keyring when needed",
+                    false,
+                );
+            } else {
+                self.flash("Vault locked", false);
+            }
         } else {
             self.modal = Some(Modal::Vault(VaultModal::new(
                 !self.vault.exists(),
                 Vec::new(),
             )));
+            self.keyring_fetch();
         }
     }
 

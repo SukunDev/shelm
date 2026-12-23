@@ -36,7 +36,7 @@ Fitur besar baru di luar roadmap ini butuh persetujuan user lebih dulu.
 ## Hasil audit (v0.6.0)
 | Butir roadmap user | Kondisi | Milestone |
 |---|---|---|
-| 1.1 OS keyring | Belum ada | M43 |
+| 1.1 OS keyring | Selesai di M43 | M43 ✔ |
 | 1.2 Password saat impor | Tidak diperlukan; lihat M40 | (ditutup) |
 | 1.3 CertificateFile, HostKeyAlias | Selesai di M42 | M42 ✔ |
 | 1.4 Urutan login | Selesai di M41 | M41 ✔ |
