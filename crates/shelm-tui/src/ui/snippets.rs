@@ -144,7 +144,28 @@ impl App {
                 f.render_widget(Paragraph::new(lines), preview);
             }
 
-            let foot_line = if let Some(id) = &p.confirm_delete {
+            let foot_line = if let Some(c) = &p.confirm_run {
+                // M48: perintah berisiko, sama mencoloknya dengan host produksi.
+                Line::from(vec![
+                    Span::styled(
+                        format!(
+                            " {}. {} ",
+                            crate::snip_ui::risky_text(&c.hits),
+                            if c.action == crate::snip_ui::RunAction::RunAll {
+                                "Run in all panes?"
+                            } else {
+                                "Run anyway?"
+                            }
+                        ),
+                        Style::new().fg(Color::White).bg(Color::Red).bold(),
+                    ),
+                    Span::raw(" "),
+                    key("y"),
+                    Span::raw(" yes  "),
+                    key("n"),
+                    Span::raw(" cancel"),
+                ])
+            } else if let Some(id) = &p.confirm_delete {
                 let name = self
                     .snippets
                     .snippets
@@ -371,14 +392,18 @@ impl App {
         );
         f.render_stateful_widget(list, list_area, &mut state);
         let line = if let Some(n) = pk.confirm_prod {
-            Line::from(vec![
-                Span::styled(
-                    format!(
-                        " {} selected. Run anyway? ",
-                        crate::plural(n, "PRODUCTION host", "")
-                    ),
-                    Style::new().fg(Color::White).bg(Color::Red).bold(),
+            let prod = crate::plural(n, "PRODUCTION host", "");
+            let risky = crate::snip_ui::risky_text(&pk.risky);
+            let text = match (n > 0, pk.risky.is_empty()) {
+                (true, true) => format!(" {prod} selected. Run anyway? "),
+                (true, false) => format!(" {risky} · {prod}. Run anyway? "),
+                (false, _) => format!(
+                    " {risky}. Run on {}? ",
+                    crate::plural(pk.checked.len(), "host", "")
                 ),
+            };
+            Line::from(vec![
+                Span::styled(text, Style::new().fg(Color::White).bg(Color::Red).bold()),
                 Span::raw(" "),
                 key("y"),
                 Span::raw(" yes  "),

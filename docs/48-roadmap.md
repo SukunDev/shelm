@@ -45,8 +45,8 @@ Fitur besar baru di luar roadmap ini butuh persetujuan user lebih dulu.
 | 2.2 Riwayat monitoring di disk | Selesai di M47 | M47 ✔ |
 | 2.3 Session log persisten | Selesai di M45 | M45 ✔ |
 | 2.4 Riwayat koneksi | Selesai di M46 | M46 ✔ |
-| 3.1 Port forwarding | Sudah ada (L/R/D, SOCKS4/5, Unix socket, start/stop, laju) | M48 (celah kecil) |
-| 3.2 Snippet | Sudah ada; konfirmasi hanya untuk host produksi | M48 |
+| 3.1 Port forwarding | Sudah ada (L/R/D, SOCKS4/5, Unix socket, start/stop, laju); detail tunnel opsional tidak dikerjakan di M48 | — |
+| 3.2 Snippet | Konfirmasi perintah berisiko selesai di M48 | M48 ✔ |
 | 3.3 Grup dan tag | Sudah ada | — |
 | 3.4 Multi sesi dan split | Sudah ada | — |
 | 4.1–4.2 Theme dan aksen | Satu palet; warna per host sudah ada | M49, M50 |
@@ -120,7 +120,7 @@ Masalah arsitektur yang ditemukan:
 - **M49:** semua warna yang ditulis langsung dipindah ke peran warna semantik di `ui/theme.rs`, **tanpa perubahan tampilan**.
 - **M50:** preset theme dan warna aksen global. Butuh M49. Tetap aman untuk terminal 16 dan 256 warna.
 - **M51:** info jaringan di ringkasan server (interface, laju rx/tx dari `/proc/net/dev`), bila tidak sudah digabung ke M47.
-- **M52:** satu putaran review konsistensi navigasi dan teks. Termasuk temuan M40: label wizard "Direct (no jump host)" sebenarnya ikut jump host grup. Temuan M42: `(import manually in Keychain)` memakai huruf K besar. Temuan M46: label palette `Scroll history up/down` (scrollback) muncul bersama `Connection history` saat mencari "history"; `No matches.` di panel snippet memakai titik.
+- **M52:** satu putaran review konsistensi navigasi dan teks. Termasuk temuan M40: label wizard "Direct (no jump host)" sebenarnya ikut jump host grup. Temuan M42: `(import manually in Keychain)` memakai huruf K besar. Temuan M46: label palette `Scroll history up/down` (scrollback) muncul bersama `Connection history` saat mencari "history"; `No matches.` di panel snippet memakai titik. Temuan M48: konfirmasi hapus snippet menerima Enter sebagai "ya", sedangkan konfirmasi berisiko/PROD hanya `y`.
 
 ## Ketergantungan
 - M41 harus selesai sebelum M42.

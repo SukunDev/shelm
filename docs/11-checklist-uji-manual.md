@@ -48,6 +48,7 @@
 - [ ] Session log (M45): `^a g`, tutup shelm, buka lagi; file log kedua berisi `# continued from:` dan file pertama tidak berubah
 - [ ] Riwayat koneksi (M46): `H` di terminal 80 kolom menampilkan status lengkap; connect ke VPS, putuskan Wi-Fi, lalu status `disconnected`
 - [ ] Riwayat monitoring (M47): biarkan VPS tersambung beberapa jam, tutup shelm, buka lagi tanpa connect; baris `24h` tetap terisi. Baris `Net` saat mengunduh file besar di server
+- [ ] Snippet berisiko (M48): snippet `sudo reboot` di VPS uji meminta konfirmasi; Enter membatalkan dengan flash, `y` menjalankan
 - [ ] Vault: `P` ganti master password. Password lama yang salah ditolak; setelah berhasil, password lama tidak bisa membuka vault dan host tetap connect tanpa prompt
 - [ ] Keychain: buat key ed25519 (`g`), salin public key (`c`), pasang ke `authorized_keys` VPS, lalu login dengan key itu
 - [ ] Keychain: impor key ber-passphrase (`i`), lalu login tanpa ditanya passphrase lagi

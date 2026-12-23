@@ -20,6 +20,10 @@ pub struct SettingsFile {
     pub log_fullscreen: LogFullscreen,
     /// Simpan kunci vault di keyring OS (Secret Service), M43. Opt-in.
     pub vault_keyring: bool,
+    /// Pola perintah berisiko untuk konfirmasi snippet (M48). Tidak diisi =
+    /// daftar bawaan; `[]` = tanpa konfirmasi.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub risky_commands: Option<Vec<String>>,
     /// Tombol yang diubah user (M27). Hanya menyimpan teks; diparse di TUI.
     #[serde(skip_serializing_if = "KeysConfig::is_empty")]
     pub keys: KeysConfig,
@@ -87,6 +91,7 @@ impl Default for SettingsFile {
             log_retention_days: LOG_RETENTION_DAYS,
             log_fullscreen: LogFullscreen::default(),
             vault_keyring: false,
+            risky_commands: None,
             keys: KeysConfig::default(),
         }
     }
@@ -105,6 +110,10 @@ const HEADER: &str = "# shelm settings.\n\
 # vault_keyring: true stores the vault key (not the master password) in the\n\
 # system keyring (GNOME Keyring, KWallet) so shelm unlocks the vault without\n\
 # asking. Turn it on or off from the command palette (: then \"keyring\").\n\
+# risky_commands: shelm asks before running a snippet that contains one of\n\
+# these (whole words, any case). Unset uses the built-in list (rm -rf,\n\
+# reboot, mkfs…); your own list replaces it, e.g. [\"rm -rf\", \"reboot\",\n\
+# \"terraform destroy\"]. [] turns the check off.\n\
 # [keys]: prefix = \"C-b\" (Ctrl or Alt plus a key). [keys.session]: keys\n\
 # after the prefix, e.g. zoom = \"z\". [keys.hosts]: keys on the host list,\n\
 # e.g. new-host = [\"n\", \"N\"]. An empty list [] means no key.\n\
@@ -145,6 +154,17 @@ impl SettingsFile {
     }
 
     /// `snippet_parallel` yang aman dipakai: 0 dianggap 1, maksimal 64.
+    /// Pola perintah berisiko yang berlaku (M48).
+    pub fn risky_patterns(&self) -> Vec<String> {
+        match &self.risky_commands {
+            Some(v) => v.clone(),
+            None => crate::snippets::DEFAULT_RISKY
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+        }
+    }
+
     pub fn snippet_parallel(&self) -> usize {
         self.snippet_parallel.clamp(1, 64)
     }
