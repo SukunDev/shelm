@@ -3,7 +3,8 @@
 #
 # `main` dikonsumsi publik: hanya kode, packaging, README, LICENSE, panduan
 # pengguna, panduan rilis paket, dan screenshot. Dokumen milestone,
-# keputusan, spec, checklist, aturan AI (CLAUDE.md, .claude/), dan skrip ini
+# keputusan, spec, checklist, aturan AI (CLAUDE.md, .claude/), sumber situs
+# (site/, dipublikasikan lewat branch gh-pages), dan skrip ini
 # hanya ada di `development`.
 #
 # Pemakaian (dari checkout mana pun, working tree bersih):
@@ -21,7 +22,7 @@ KEEP_DOCS=(
   docs/screenshots
 )
 # Path internal di luar `docs/`.
-INTERNAL=(CLAUDE.md .claude scripts)
+INTERNAL=(CLAUDE.md .claude scripts site)
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"
