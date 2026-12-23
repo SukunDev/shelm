@@ -15,6 +15,8 @@ use crate::hostlist::Source;
 pub struct ImportDialog {
     pub hosts: Vec<SshConfigHost>,
     pub hidden_git: usize,
+    /// Peringatan dari Match / Include yang tidak bisa diterapkan.
+    pub warnings: Vec<String>,
     /// Host yang sudah ada di hosts.toml (alamat + port + user sama).
     pub exists: Vec<bool>,
     pub checked: BTreeSet<usize>,
@@ -33,8 +35,18 @@ struct Report {
 
 impl App {
     pub(crate) fn open_import(&mut self) {
-        let all = ssh_config::load(&expand_tilde("~/.ssh/config"));
-        let (git, hosts): (Vec<_>, Vec<_>) = all.into_iter().partition(|h| h.is_git_remote());
+        let cfg = ssh_config::load(&expand_tilde("~/.ssh/config"));
+        for w in &cfg.warnings {
+            tracing::warn!("ssh config: {w}");
+        }
+        for h in cfg.hosts.iter().filter(|h| !h.ignored.is_empty()) {
+            tracing::warn!(
+                "ssh config: {}: diabaikan {}",
+                h.alias,
+                h.ignored.join(", ")
+            );
+        }
+        let (git, hosts): (Vec<_>, Vec<_>) = cfg.hosts.into_iter().partition(|h| h.is_git_remote());
         if hosts.is_empty() {
             self.flash("No server hosts in ~/.ssh/config", true);
             return;
@@ -52,6 +64,7 @@ impl App {
         let checked = (0..hosts.len()).filter(|&i| !exists[i]).collect();
         self.modal = Some(Modal::Import(ImportDialog {
             hidden_git: git.len(),
+            warnings: cfg.warnings,
             hosts,
             exists,
             checked,

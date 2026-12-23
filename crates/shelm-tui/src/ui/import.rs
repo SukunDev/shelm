@@ -18,7 +18,8 @@ impl App {
         d: &crate::import_ui::ImportDialog,
         area: Rect,
     ) {
-        let h = (d.hosts.len() as u16 + 8).clamp(12, area.height.saturating_sub(2));
+        let h = (d.hosts.len() as u16 + 8 + d.warnings.len().min(1) as u16)
+            .clamp(12, area.height.saturating_sub(2));
         let r = centered(area, 110, h);
         f.render_widget(Clear, r);
         let block = Block::bordered()
@@ -31,8 +32,9 @@ impl App {
             .padding(Padding::horizontal(1));
         let inner = block.inner(r);
         f.render_widget(block, r);
+        let warn_h = d.warnings.len().min(1) as u16;
         let [head, list_area, foot] = Layout::vertical([
-            Constraint::Length(2),
+            Constraint::Length(2 + warn_h),
             Constraint::Min(1),
             Constraint::Length(2),
         ])
@@ -51,16 +53,26 @@ impl App {
                 DIM,
             ));
         }
-        f.render_widget(
-            Paragraph::new(vec![
-                Line::from(info),
-                Line::from(Span::styled(
-                    "Hosts are copied to hosts.toml; ~/.ssh/config is no longer used.",
-                    DIM,
-                )),
-            ]),
-            head,
-        );
+        let mut head_lines = vec![
+            Line::from(info),
+            Line::from(Span::styled(
+                "Hosts are copied to hosts.toml; ~/.ssh/config is no longer used.",
+                DIM,
+            )),
+        ];
+        if let Some(first) = d.warnings.first() {
+            let more = d.warnings.len() - 1;
+            let text = if more == 0 {
+                format!("⚠ {first}")
+            } else {
+                format!("⚠ {first} (+{more} more in shelm.log)")
+            };
+            head_lines.push(Line::from(Span::styled(
+                text,
+                Style::new().fg(Color::Yellow),
+            )));
+        }
+        f.render_widget(Paragraph::new(head_lines), head);
         let items: Vec<ListItem> = d
             .hosts
             .iter()
@@ -77,6 +89,12 @@ impl App {
                     Span::raw(format!("{:<22.22} ", h.alias)),
                     Span::styled(format!("{user}@{}{port}  ", h.host.address), DIM),
                 ];
+                if !h.ignored.is_empty() {
+                    spans.push(Span::styled(
+                        format!("⚠ ignored: {}  ", h.ignored.join(", ")),
+                        Style::new().fg(Color::Yellow),
+                    ));
+                }
                 if let Some(k) = &h.host.key {
                     spans.push(Span::styled(
                         format!("key {}  ", tilde(&expand_key(k))),

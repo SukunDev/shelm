@@ -39,6 +39,7 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 - Semua file TOML boleh diedit manual. Komentarmu tetap utuh walau ada perubahan dari aplikasi.
 - **Terisolasi dari SSH lokal:**
   - `~/.ssh/config` tidak dibaca otomatis; host dari sana hanya masuk lewat **impor (`I`)**.
+  - Impor mengikuti `Include` (termasuk wildcard seperti `conf.d/*.conf`) dan `Match` dengan kriteria `all`, `host`, `originalhost`, dan `user`. Blok `Match exec` dan kriteria lain dilewati, dan directive yang belum didukung ditandai ⚠ di dialog impor.
   - `~/.ssh/known_hosts` dan ssh-agent sistem tidak dipakai.
   - Private key disimpan di **keychain** (vault).
 
