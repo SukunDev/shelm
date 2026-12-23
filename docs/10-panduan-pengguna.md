@@ -39,13 +39,14 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 - Semua file TOML boleh diedit manual. Komentarmu tetap utuh walau ada perubahan dari aplikasi.
 - **Terisolasi dari SSH lokal:**
   - `~/.ssh/config` tidak dibaca otomatis; host dari sana hanya masuk lewat **impor (`I`)**.
+  - Impor mengikuti `Include` (termasuk wildcard seperti `conf.d/*.conf`) dan `Match` dengan kriteria `all`, `host`, `originalhost`, dan `user`. Blok `Match exec` dan kriteria lain dilewati, dan directive yang belum didukung ditandai ⚠ di dialog impor.
   - `~/.ssh/known_hosts` dan ssh-agent sistem tidak dipakai.
   - Private key disimpan di **keychain** (vault).
 
 ## Daftar host
 Host tampil sebagai **kartu** per grup. Tiap kartu berisi status (`●` tersambung, `◐` menyambung, `○` belum ada sesi), nama, waktu terakhir connect, `user@host`, OS server, dan tag. Detail host terpilih ada di bawah grid.
 
-**Monitoring live:** selama host punya pane yang tersambung dan daftar host tampil, kartu menampilkan `CPU 23% · RAM 55%` dan kolom SERVER di detail bertanda `live`, dengan grafik kecil riwayat CPU. Angka diperbarui tiap 5 detik.
+**Monitoring live:** selama host punya pane yang tersambung, kartu menampilkan `CPU 23% · RAM 55%` dan kolom SERVER di detail bertanda `live`. Kolom itu berisi grafik kecil riwayat CPU dan RAM, beban per core (`Cores`), filesystem lain selain `/`, dan proses teratas menurut CPU (`Top`). Angka diperbarui tiap 5 detik saat daftar host tampil, dan tiap 15 detik saat tab sesi yang tampil, agar riwayatnya tidak terputus. Di layar yang pendek, baris yang kurang penting disembunyikan lebih dulu.
 
 | Tombol | Aksi |
 |---|---|
@@ -58,7 +59,7 @@ Host tampil sebagai **kartu** per grup. Tiap kartu berisi status (`●` tersambu
 | `/` | cari (nama, alamat, user, grup, tag) |
 | `s` | SFTP ke host terpilih |
 | `f` | port forwarding |
-| `x` | snippet |
+| `x` / `X` | snippet |
 | `n` | **host baru lewat wizard 5 langkah** |
 | `e` `d` | edit (form lengkap) / hapus |
 | `I` | impor dari `~/.ssh/config` (host, ProxyJump, key → keychain) |
@@ -88,7 +89,7 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 | `^a [` | copy mode: `hjkl`, `v`/`V` pilih, `y` salin ke clipboard |
 | `^a s` | SFTP di samping pane |
 | `^a f` | port forwarding |
-| `^a e` | snippet |
+| `^a X` / `^a e` | snippet |
 | `^a PgUp` / `^a PgDn` | scroll history |
 | `^a x` / `^a &` | tutup pane / tutup tab |
 | `^a ^a` | kirim `Ctrl+a` ke server |
@@ -110,13 +111,13 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 - `a` di dialog mematikan/menyalakan cek otomatis (`update_check` di `~/.config/shelm/settings.toml`).
 
 ### Workspace
-- `w` di daftar host (atau `^a W` di sesi) membuka panel workspace. `n` menyimpan tab yang sedang terbuka (host tiap pane, split, SFTP, folder) dengan nama; `Enter` membukanya lagi sebagai tab baru. Host yang sudah tersambung tidak login ulang, dan host lain cukup login sekali.
+- `w` atau `W` di daftar host (atau `^a W` di sesi) membuka panel workspace. `n` menyimpan tab yang sedang terbuka (host tiap pane, split, SFTP, folder) dengan nama; `Enter` membukanya lagi sebagai tab baru. Host yang sudah tersambung tidak login ulang, dan host lain cukup login sekali.
 - `s` menimpa workspace terpilih dengan tab sekarang, `e` ganti nama, `d` hapus.
 - Disimpan di `~/.config/shelm/workspaces.toml` dan bisa diedit tangan; layout ditulis ringkas seperti `v(0, h(1, 2))@60`. Pane SFTP ikut menyimpan folder kedua panelnya (`local` / `remote`).
 
 ### Session log
 - `^a g` merekam output pane aktif ke `~/.local/state/shelm/logs/<host>/`. Tekan lagi untuk berhenti. Selama merekam, status bar menampilkan ` REC ` dan tab ditandai `◉`.
-- Isinya teks bersih tanpa kode warna. Progress bar hanya tersimpan keadaan akhirnya, dan isi aplikasi layar penuh (vim, htop) diganti satu baris `── full-screen app ──`.
+- Isinya teks bersih tanpa kode warna. Progress bar hanya tersimpan keadaan akhirnya. Untuk aplikasi layar penuh (vim, htop, less), yang tersimpan adalah layar terakhirnya saat ditutup, di antara dua penanda. Tulis `log_fullscreen = "off"` di `settings.toml` bila cukup satu baris penanda saja.
 - Agar host selalu direkam sejak connect, isi field **Log** dengan `y` di form host atau grup, atau tulis `log = true` di `hosts.toml`. Rekaman berlanjut di file yang sama saat koneksi disambung ulang.
 - Saat shelm dibuka, session log dan hasil snippet yang lebih tua dari 90 hari dihapus. Ubah dengan `log_retention_days = 30` di `settings.toml`, atau `0` agar disimpan selamanya.
 
@@ -167,27 +168,33 @@ Bila **koneksi SSH putus**, pane tidak langsung berakhir. Muncul hitungan mundur
   - **Master password tidak bisa dipulihkan bila lupa.**
   - Ganti master password dengan `P` di daftar host. Password lama selalu diminta, dan backup vault lama ikut dihapus.
 - **Jump host:** isi field "Jump host" di host atau grup, atau pakai `ProxyJump` di ssh config.
+- **Proxy command:** isi field "Proxy command" di host atau grup dengan perintah lokal yang menyambung ke server, misalnya `cloudflared access ssh --hostname %h` atau `nc -X 5 -x proxy:1080 %h %p`. `%h` = alamat, `%p` = port, `%r` = user. Tidak bisa digabung dengan jump host. Wizard host baru tidak menanyakannya; isi lewat form edit (`e`). `ProxyCommand` di ssh config ikut terbawa saat impor.
 
 ## SFTP
 `Tab` pindah panel · `Enter`/`⌫` masuk atau naik · `Space` tandai · `c` salin ke panel seberang · `r` rename · `m` mkdir · `D` hapus · `v` lihat isi file · `e` edit di `$EDITOR` · `p` chmod · `o` chown · `/` filter · `.` file tersembunyi · `C` batalkan transfer.
 
 `p` menerima `644`, `-R 755` (masuk ke seluruh isi folder), atau `-R 755/644` (direktori 755, file 644). `o` mengganti pemilik: `www-data`, `www-data:www-data`, `:docker`, atau id numerik, dengan `-R` untuk seluruh isi folder. Mode rekursif melewati symlink.
 
+**Mouse:** klik memilih baris (dan memindah panel aktif), double click membuka folder atau melihat file, roda menggulung panel di bawah kursor (atau viewer yang terbuka), dan drag baris ke panel seberang menyalin item yang ditandai atau baris itu. File atau folder yang di-drop dari file manager ke jendela terminal diunggah ke folder panel remote, dengan konfirmasi timpa seperti `c`. Fitur drop butuh terminal yang menempelkan path saat di-drop (kitty, WezTerm, GNOME Terminal, Konsole).
+
 Transfer menyalin hingga 4 file bersamaan. Bila nama file sudah ada di tujuan, pilih `o` (*overwrite*) untuk menimpa atau `r` (*resume*) untuk melanjutkan transfer yang sempat terputus atau dibatalkan.
 
-`v` membuka viewer read-only (maks 10 MB). File biner tampil sebagai hex dump. Di dalam viewer: `hjkl`/panah untuk scroll dan geser, `Space`/`b` per halaman, `g`/`G` awal/akhir, `/` cari lalu `n`/`N`, dan `q` untuk menutup. Kolom waktu memakai zona waktu lokal.
+`v` membuka viewer read-only. File sampai 10 MB dimuat penuh; file yang lebih besar (sampai 2 GB) dibaca sedikit demi sedikit, dengan jumlah baris bertambah (`+`) selama indeks dibangun dan pencarian berjalan di latar. `w` menyalakan/mematikan word wrap untuk file teks. File biner tampil sebagai hex dump. Di dalam viewer: `hjkl`/panah untuk scroll dan geser, `Space`/`b` per halaman, `g`/`G` awal/akhir, `/` cari lalu `n`/`N`, dan `q` untuk menutup. Kolom waktu memakai zona waktu lokal.
 
 `e` membuka file di editor kamu (`$VISUAL`/`$EDITOR`, default `vi`). Setelah editor ditutup, file remote diunggah kembali. Bila file di server berubah sementara kamu mengedit, shelm bertanya dulu, dan salinan lokal tidak pernah dibuang tanpa pemberitahuan.
 
 ## Port forwarding
-Jenis **L** (lokal ke server), **R** (server ke lokal), dan **D** (SOCKS5). `Enter` start/stop, `a` auto-start saat shelm dibuka. Forward aktif ditampilkan sebagai `⇄ N forward` di tab bar.
+Jenis **L** (lokal ke server), **R** (server ke lokal), dan **D** (proxy SOCKS5 dan SOCKS4/4a). `Enter` start/stop, `a` auto-start saat shelm dibuka. Beberapa rule auto-start ke host yang sama memakai satu koneksi, jadi host key dan password cukup ditanya sekali. Bila login itu dibatalkan, rule lain untuk host itu ditandai gagal dan bisa dimulai manual. Forward aktif ditampilkan sebagai `⇄ N forward` di tab bar.
 
-- **SOCKS dengan login:** isi **User SOCKS** dan **Password SOCKS** di form rule D. Password disimpan di vault. Klien (browser, `curl --socks5 user:pass@…`) wajib login. Rule D tanpa user yang dibuka di alamat selain `127.0.0.1` memunculkan peringatan.
+- **Unix socket:** Bind atau Target L/R boleh berupa path socket, misalnya L dengan Bind `/tmp/docker.sock` dan Target `/var/run/docker.sock`, lalu `DOCKER_HOST=unix:///tmp/docker.sock docker ps` di komputer ini. Socket lokal dibuat dengan permission 0600 dan dihapus saat forward berhenti. Server perlu `AllowStreamLocalForwarding yes` (default OpenSSH).
+- **SOCKS dengan login:** isi **User SOCKS** dan **Password SOCKS** di form rule D. Password disimpan di vault. Klien (browser, `curl --socks5 user:pass@…`) wajib login. SOCKS4 tidak punya password, jadi ditolak untuk rule dengan login. Rule D tanpa user yang dibuka di alamat selain `127.0.0.1` memunculkan peringatan.
 - **Kecepatan:** selama ada trafik, kolom STATUS menampilkan kecepatan live (`1 conn ↓1.8M/s ↑40K/s`). Baris detail rule terpilih menampilkan total byte dan kecepatan saat ini (`Transferred ↓ 8.1 MB ↑ 0 B · now ↓ 1.8 MB/s ↑ 0 B/s`).
 - **Koneksi putus:** forward disambung ulang otomatis di background (`↻ ulang Ns`), dengan satu login per host. Bila butuh input (password tidak tersimpan, passphrase, atau vault terkunci), rule berhenti dengan status "perlu login manual". Tekan `Enter` untuk start lagi. `Enter` pada rule yang sedang menunggu akan menghentikannya.
 
 ## Snippet
 `Enter` jalankan di pane · `p` tempel · `a` semua pane · `m` banyak host (paralel, maksimal `snippet_parallel` host bersamaan, default 8; host PROD meminta konfirmasi) · `R` di tab hasil untuk menjalankan ulang yang gagal · `s` di tab hasil untuk menyimpan output semua host ke `~/.local/state/shelm/snippet-runs/`.
+
+**Folder:** isi field **Folder** di form snippet (mis. `docker` atau `db/backup`), atau `folder = "docker"` di `snippets.toml`. Panel mengelompokkan snippet per folder; `Enter`/`Space` di header folder melipat atau membukanya (`h`/`l` juga bisa), dan status lipat diingat. Saat mencari, semua folder terbuka dan nama folder ikut dicari.
 
 **Variabel:** tulis `{{nama}}` atau `{{nama:default}}` di script, misalnya `du -sh {{dir:/var/log}}`. Saat dijalankan, shelm meminta nilainya lebih dulu, dengan pratinjau perintah hasilnya. Nilai terakhir diingat per snippet, dan field kosong ditolak. Template seperti `{{.Names}}` (docker) bukan variabel dan dibiarkan apa adanya.
 

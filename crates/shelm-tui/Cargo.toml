@@ -9,6 +9,7 @@ rust-version.workspace = true
 shelm-ssh.workspace = true
 shelm-term.workspace = true
 ratatui.workspace = true
+unicode-width.workspace = true
 crossterm.workspace = true
 tokio.workspace = true
 futures.workspace = true

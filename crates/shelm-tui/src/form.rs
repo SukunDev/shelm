@@ -59,6 +59,7 @@ const HOST_LABELS: &[&str] = &[
     "Startup",
     "Log",
     "Color",
+    "Proxy command",
 ];
 const HOST_HINTS: &[&str] = &[
     "",
@@ -71,8 +72,9 @@ const HOST_HINTS: &[&str] = &[
     "jump host name (optional, - = none)",
     "comma-separated",
     "command to run after login",
-    "y / n · record sessions to a log file (empty = inherit)",
+    "y / n · save sessions to a log file (empty = inherit)",
     COLOR_HINT,
+    PROXY_HINT,
 ];
 const GROUP_LABELS: &[&str] = &[
     "Name",
@@ -84,6 +86,7 @@ const GROUP_LABELS: &[&str] = &[
     "Jump host",
     "Log",
     "Color",
+    "Proxy command",
 ];
 const GROUP_HINTS: &[&str] = &[
     "",
@@ -93,9 +96,12 @@ const GROUP_HINTS: &[&str] = &[
     "keychain key name / file path (optional)",
     "identity name (optional)",
     "jump host for all hosts in the group",
-    "y / n · record all hosts in the group (empty = inherit)",
+    "y / n · log all hosts in the group (empty = inherit)",
     COLOR_HINT,
+    "proxy command for all hosts in the group",
 ];
+/// Placeholder field proxy command (host dan grup).
+const PROXY_HINT: &str = "local command, e.g. nc %h %p (optional, - = none)";
 /// Placeholder field warna aksen (host dan grup).
 const COLOR_HINT: &str = "red = production · blue, #rrggbb… (- = none)";
 const FORWARD_LABELS: &[&str] = &[
@@ -112,20 +118,21 @@ const FORWARD_HINTS: &[&str] = &[
     "e.g. Postgres prod",
     "L = local→server · R = server→local · D = SOCKS",
     "host name from the list",
-    "local port, e.g. 15432 (R: port on the server)",
-    "target host:port, e.g. 10.0.0.5:5432 (empty for D)",
+    "local port or /path.sock (R: on the server)",
+    "e.g. 10.0.0.5:5432 or /path.sock (empty for D)",
     "y / n · start when shelm opens (empty = no)",
     "D only; empty = no authentication",
     "stored in the vault; empty = unchanged",
 ];
 /// Indeks field password SOCKS di form forward.
 const FORWARD_SOCKS_PASS: usize = 7;
-const SNIPPET_LABELS: &[&str] = &["Name", "Tags", "Script", "Target hosts"];
+const SNIPPET_LABELS: &[&str] = &["Name", "Tags", "Script", "Target hosts", "Folder"];
 const SNIPPET_HINTS: &[&str] = &[
     "e.g. Check disk",
     "comma-separated",
     "command; \\n = new line, {{name}} = asked on run",
     "host names, comma-separated",
+    "e.g. docker or db/backup (optional)",
 ];
 const KEYNAME_LABELS: &[&str] = &["Name"];
 const KEYNAME_HINTS: &[&str] = &["e.g. Deploy VPS"];
@@ -172,6 +179,21 @@ pub(crate) fn parse_tri(v: &str) -> Option<Option<bool>> {
         _ => None,
     }
 }
+
+/// Proxy command dan jump host tidak bisa dipakai bersamaan.
+fn both_proxy_and_jump(
+    proxy: Option<String>,
+    jump: &Option<String>,
+) -> Result<Option<String>, String> {
+    let set = |v: &Option<String>| v.as_deref().is_some_and(|s| !s.is_empty());
+    if set(&proxy) && set(jump) {
+        return Err(PROXY_AND_JUMP.into());
+    }
+    Ok(proxy)
+}
+
+/// Pesan bila proxy command dan jump host dipakai bersamaan.
+pub(crate) const PROXY_AND_JUMP: &str = "Proxy command can't be used with a jump host";
 
 /// Tampilan field warna: kosong = warisi, `-` = tanpa warna.
 fn color_display(c: &Option<String>) -> String {
@@ -242,6 +264,7 @@ impl Form {
                 opt(&h.startup),
                 tri_display(h.log),
                 color_display(&h.color),
+                color_display(&h.proxy_command),
             ],
         );
         if !h.address.is_empty() {
@@ -274,6 +297,7 @@ impl Form {
                 jump_display(&g.jump, file),
                 tri_display(g.log),
                 color_display(&g.color),
+                color_display(&g.proxy_command),
             ],
         )
     }
@@ -361,6 +385,7 @@ impl Form {
                 sn.tags.join(", "),
                 script,
                 host_names.join(", "),
+                sn.folder().unwrap_or_default().to_string(),
             ],
         )
     }
@@ -406,11 +431,16 @@ impl Form {
             hosts.push(find_host(&h).ok_or_else(|| format!("Host \"{h}\" not found"))?);
         }
         script.push('\n');
+        let folder = self
+            .val(4)
+            .map(|f| f.trim_matches('/').trim().to_string())
+            .filter(|f| !f.is_empty());
         Ok(Snippet {
             name,
             tags: split(1),
             script,
             hosts,
+            folder,
         })
     }
 
@@ -582,6 +612,14 @@ impl Form {
         }
     }
 
+    /// Field proxy command: kosong = warisi, `-` = tanpa (hapus warisan).
+    fn proxy(&self, i: usize) -> Option<String> {
+        match self.val(i) {
+            Some(v) if v == "-" => Some(String::new()),
+            v => v,
+        }
+    }
+
     /// Validasi form host. Grup baru dibuat di `file` bila perlu.
     pub fn build_host(&self, file: &mut HostsFile, ids: &IdentitiesFile) -> Result<Host, String> {
         let address = self.val(1).ok_or("Address is required")?;
@@ -591,6 +629,7 @@ impl Form {
         let port = self.port(2)?;
         let identity = self.identity_ref(5, ids)?;
         let jump = self.jump_ref(7, file, editing_host_id(&self.mode))?;
+        let proxy_command = both_proxy_and_jump(self.proxy(12), &jump)?;
         let tags = self.fields[8]
             .text()
             .split(',')
@@ -610,6 +649,7 @@ impl Form {
             startup: self.val(9),
             log: self.tri(10, "Log")?,
             color: self.color(11)?,
+            proxy_command,
         })
     }
 
@@ -652,6 +692,7 @@ impl Form {
             port: self.port(3)?,
             key: self.val(4),
             identity: self.identity_ref(5, ids)?,
+            proxy_command: both_proxy_and_jump(self.proxy(9), &self.jump_ref(6, file, None)?)?,
             jump: self.jump_ref(6, file, None)?,
             log: self.tri(7, "Log")?,
             color: self.color(8)?,
@@ -805,6 +846,38 @@ mod tests {
     }
 
     #[test]
+    fn proxy_command_field() {
+        let mut file: HostsFile =
+            toml::from_str("[hosts.bastion]\nname = \"Bastion\"\naddress = \"b\"\n").unwrap();
+        let mut f = Form::host(&Host::default(), &file, &ids(), FormMode::New);
+        set(&mut f, 1, "10.0.0.1");
+        set(&mut f, 12, "cloudflared access ssh --hostname %h");
+        assert_eq!(
+            f.build_host(&mut file, &ids())
+                .unwrap()
+                .proxy_command
+                .as_deref(),
+            Some("cloudflared access ssh --hostname %h")
+        );
+        set(&mut f, 7, "Bastion");
+        assert_eq!(f.build_host(&mut file, &ids()).unwrap_err(), PROXY_AND_JUMP);
+        set(&mut f, 7, "");
+        set(&mut f, 12, "-");
+        assert_eq!(
+            f.build_host(&mut file, &ids())
+                .unwrap()
+                .proxy_command
+                .as_deref(),
+            Some("")
+        );
+        let h = f.build_host(&mut file, &ids()).unwrap();
+        assert_eq!(
+            Form::host(&h, &file, &ids(), FormMode::New).fields[12].text(),
+            "-"
+        );
+    }
+
+    #[test]
     fn host_jump_field() {
         let mut file: HostsFile =
             toml::from_str("[hosts.bastion]\nname = \"Bastion\"\naddress = \"b\"\n").unwrap();
@@ -929,6 +1002,14 @@ mod tests {
                 .unwrap_err()
                 .contains("db")
         );
+        set(&mut f2, 3, "");
+        set(&mut f2, 4, " /docker/ ");
+        assert_eq!(
+            f2.build_snippet(|_| None).unwrap().folder.as_deref(),
+            Some("docker")
+        );
+        set(&mut f2, 4, "");
+        assert_eq!(f2.build_snippet(|_| None).unwrap().folder, None);
     }
 
     #[test]

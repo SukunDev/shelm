@@ -13,6 +13,28 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt
 
 use crate::Connection;
 
+/// Teks error untuk UI, seperti `{e:#}`, tetapi status SFTP yang pesannya
+/// sama dengan nama kodenya ("Permission denied: Permission denied") cukup
+/// ditulis sekali.
+pub fn err_text(e: &anyhow::Error) -> String {
+    use russh_sftp::client::error::Error as SftpError;
+    e.chain()
+        .map(|c| match c.downcast_ref::<SftpError>() {
+            Some(SftpError::Status(st)) => {
+                let code = st.status_code.to_string();
+                let msg = st.error_message.trim();
+                if msg.is_empty() || msg.eq_ignore_ascii_case(&code) {
+                    code
+                } else {
+                    msg.to_string()
+                }
+            }
+            _ => c.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(": ")
+}
+
 /// Buka subsystem SFTP di atas koneksi yang ada.
 pub async fn open_sftp(conn: &Connection) -> Result<Arc<SftpSession>> {
     let ch = conn.channel_open_session().await?;
@@ -40,7 +62,7 @@ pub enum Fs {
     Remote(Arc<SftpSession>),
 }
 
-type Reader = Pin<Box<dyn AsyncRead + Send>>;
+pub type Reader = Pin<Box<dyn AsyncRead + Send>>;
 type Writer = Pin<Box<dyn AsyncWrite + Send>>;
 
 /// Gabung path gaya POSIX (lokal Linux & remote).
@@ -436,6 +458,24 @@ impl Fs {
             bail!("file larger than {}", human(limit));
         }
         Ok(out)
+    }
+
+    /// Baca paling banyak `len` byte mulai dari `offset` (kurang dari `len`
+    /// di akhir file).
+    pub async fn read_range(&self, path: &str, offset: u64, len: u64) -> Result<Vec<u8>> {
+        let mut r = self.open_read_at(path, offset).await?;
+        let mut out = Vec::with_capacity(len.min(16 << 20) as usize);
+        (&mut r)
+            .take(len)
+            .read_to_end(&mut out)
+            .await
+            .with_context(|| format!("failed to read {path}"))?;
+        Ok(out)
+    }
+
+    /// Reader berurutan mulai dari `offset` (untuk scan file besar).
+    pub async fn reader_at(&self, path: &str, offset: u64) -> Result<Reader> {
+        self.open_read_at(path, offset).await
     }
 
     /// Tulis ulang isi file (truncate). File yang sudah ada mempertahankan
@@ -1035,6 +1075,45 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(n, 2);
+    }
+
+    #[test]
+    fn err_text_dedups_sftp_status() {
+        use russh_sftp::protocol::{Status, StatusCode};
+        let st = |msg: &str| {
+            anyhow::Error::new(russh_sftp::client::error::Error::Status(Status {
+                id: 0,
+                status_code: StatusCode::PermissionDenied,
+                error_message: msg.into(),
+                language_tag: String::new(),
+            }))
+            .context("failed to change owner of /x")
+        };
+        let code = StatusCode::PermissionDenied.to_string();
+        assert_eq!(
+            err_text(&st(&code)),
+            format!("failed to change owner of /x: {code}")
+        );
+        assert_eq!(
+            err_text(&st("")),
+            format!("failed to change owner of /x: {code}")
+        );
+        assert_eq!(
+            err_text(&st("quota")),
+            "failed to change owner of /x: quota"
+        );
+        let plain = anyhow::anyhow!("inner").context("outer");
+        assert_eq!(err_text(&plain), format!("{plain:#}"));
+    }
+
+    #[tokio::test]
+    async fn read_range_reads_slice() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = format!("{}/r", dir.path().to_str().unwrap());
+        std::fs::write(&f, b"0123456789").unwrap();
+        assert_eq!(Fs::Local.read_range(&f, 3, 4).await.unwrap(), b"3456");
+        assert_eq!(Fs::Local.read_range(&f, 8, 10).await.unwrap(), b"89");
+        assert!(Fs::Local.read_range(&f, 20, 4).await.unwrap().is_empty());
     }
 
     #[tokio::test]

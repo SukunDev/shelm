@@ -19,6 +19,19 @@ pub struct Snippet {
     /// Target default untuk "jalankan di banyak host" (id host shelm).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hosts: Vec<String>,
+    /// Folder di panel snippet (M37), mis. `docker` atau `db/backup`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+}
+
+impl Snippet {
+    /// Folder yang sudah dirapikan: tanpa `/` di ujung, kosong = `None`.
+    pub fn folder(&self) -> Option<&str> {
+        self.folder
+            .as_deref()
+            .map(|f| f.trim().trim_matches('/'))
+            .filter(|f| !f.is_empty())
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +58,9 @@ pub struct SnippetVarsFile {
     /// Id snippet → (nama variabel → nilai).
     #[serde(default)]
     pub snippets: BTreeMap<String, BTreeMap<String, String>>,
+    /// Folder yang dilipat di panel snippet (M37).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub collapsed: Vec<String>,
 }
 
 impl SnippetVarsFile {

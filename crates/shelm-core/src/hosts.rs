@@ -46,6 +46,10 @@ pub struct Group {
     /// Jump host (id atau nama host shelm). String kosong = hapus warisan.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jump: Option<String>,
+    /// Perintah lokal sebagai transport (`ProxyCommand` OpenSSH), mis.
+    /// `cloudflared access ssh --hostname %h`. String kosong = hapus warisan.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proxy_command: Option<String>,
     /// Rekam sesi terminal ke file log (`~/.local/state/shelm/logs`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub log: Option<bool>,
@@ -72,6 +76,10 @@ pub struct Host {
     /// Jump host (id atau nama host shelm). String kosong = hapus warisan.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jump: Option<String>,
+    /// Perintah lokal sebagai transport (`ProxyCommand` OpenSSH), mis.
+    /// `cloudflared access ssh --hostname %h`. String kosong = hapus warisan.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proxy_command: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -216,6 +224,7 @@ impl HostsFile {
             jumps: Vec::new(),
             log,
             color,
+            proxy_command: self.proxy_ref(host).map(str::to_string),
         }
     }
 
@@ -283,6 +292,20 @@ impl HostsFile {
         own.or_else(inherited)
             .map(str::trim)
             .filter(|j| !j.is_empty())
+    }
+
+    /// Proxy command yang berlaku: host → grup terdekat → … ; string kosong
+    /// menghentikan pewarisan.
+    pub fn proxy_ref<'a>(&'a self, host: &'a Host) -> Option<&'a str> {
+        host.proxy_command
+            .as_deref()
+            .or_else(|| {
+                self.group_chain(host.group.as_deref())
+                    .into_iter()
+                    .find_map(|g| g.proxy_command.as_deref())
+            })
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
     }
 
     /// Rantai jump host (id, host) dari hop pertama. Error bila host tidak
@@ -576,6 +599,25 @@ jump = ""
                 .unwrap_err()
                 .contains("not found")
         );
+    }
+
+    #[test]
+    fn proxy_command_inherits_and_empty_stops() {
+        let f: HostsFile = toml::from_str(
+            "[groups.cf]\nname = \"CF\"\nproxy_command = \"cloudflared access ssh --hostname %h\"\n\
+             [hosts.a]\nname = \"A\"\naddress = \"a\"\ngroup = \"cf\"\n\
+             [hosts.b]\nname = \"B\"\naddress = \"b\"\ngroup = \"cf\"\nproxy_command = \"\"\n\
+             [hosts.c]\nname = \"C\"\naddress = \"c\"\n",
+        )
+        .unwrap();
+        let ids = IdentitiesFile::default();
+        let t = |id: &str| f.resolve(&f.hosts[id], &ids).proxy_command;
+        assert_eq!(
+            t("a").as_deref(),
+            Some("cloudflared access ssh --hostname %h")
+        );
+        assert_eq!(t("b"), None);
+        assert_eq!(t("c"), None);
     }
 
     #[test]

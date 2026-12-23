@@ -16,6 +16,8 @@ pub struct SettingsFile {
     /// Umur maksimum (hari) session log dan hasil snippet sebelum dihapus
     /// otomatis saat shelm dibuka; 0 = simpan selamanya (M29).
     pub log_retention_days: u32,
+    /// Isi aplikasi layar penuh di session log (M38).
+    pub log_fullscreen: LogFullscreen,
     /// Tombol yang diubah user (M27). Hanya menyimpan teks; diparse di TUI.
     #[serde(skip_serializing_if = "KeysConfig::is_empty")]
     pub keys: KeysConfig,
@@ -58,6 +60,17 @@ impl KeySpec {
     }
 }
 
+/// Rekaman aplikasi layar penuh (vim, htop) di session log.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LogFullscreen {
+    /// Tulis layar terakhir aplikasi saat ditutup.
+    #[default]
+    Last,
+    /// Hanya satu baris penanda.
+    Off,
+}
+
 /// Default `log_retention_days`.
 pub const LOG_RETENTION_DAYS: u32 = 90;
 
@@ -70,6 +83,7 @@ impl Default for SettingsFile {
             update_check: true,
             snippet_parallel: SNIPPET_PARALLEL,
             log_retention_days: LOG_RETENTION_DAYS,
+            log_fullscreen: LogFullscreen::default(),
             keys: KeysConfig::default(),
         }
     }
@@ -77,11 +91,14 @@ impl Default for SettingsFile {
 
 const HEADER: &str = "# shelm settings.\n\
 # update_check: check GitHub for a new version while shelm runs, at most\n\
-# once a day (true / false). Toggle with a in the update dialog (U or ^a U).\n\
+# once a day (true / false). Toggle with \"a\" in the update dialog.\n\
 # snippet_parallel: how many hosts run a multi-host snippet at once\n\
 # (1-64, default 8; 0 counts as 1).\n\
 # log_retention_days: when shelm starts, delete session logs and saved\n\
 # snippet results older than this many days (default 90; 0 never deletes).\n\
+# log_fullscreen: \"last\" (default) also saves the last screen of\n\
+# full-screen apps (vim, htop) to the session log when they close; \"off\"\n\
+# writes only the marker line.\n\
 # [keys]: prefix = \"C-b\" (Ctrl or Alt plus a key). [keys.session]: keys\n\
 # after the prefix, e.g. zoom = \"z\". [keys.hosts]: keys on the host list,\n\
 # e.g. new-host = [\"n\", \"N\"]. An empty list [] means no key.\n\
@@ -197,6 +214,28 @@ mod tests {
         assert_eq!(SettingsFile::load(&p).unwrap().snippet_parallel(), 64);
         std::fs::write(&p, "snippet_parallel = 3\n").unwrap();
         assert_eq!(SettingsFile::load(&p).unwrap().snippet_parallel(), 3);
+    }
+
+    #[test]
+    fn log_fullscreen_default_and_parse() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("settings.toml");
+        std::fs::write(&p, "update_check = true\n").unwrap();
+        assert_eq!(
+            SettingsFile::load(&p).unwrap().log_fullscreen,
+            LogFullscreen::Last
+        );
+        std::fs::write(&p, "log_fullscreen = \"off\"\n").unwrap();
+        assert_eq!(
+            SettingsFile::load(&p).unwrap().log_fullscreen,
+            LogFullscreen::Off
+        );
+        assert!(SettingsFile::load(&p).unwrap().save(&p).is_ok());
+        assert!(
+            std::fs::read_to_string(&p)
+                .unwrap()
+                .contains("log_fullscreen = \"off\"")
+        );
     }
 
     #[test]

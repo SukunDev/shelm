@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent};
-use shelm_core::forwards::parse_addr;
+use shelm_core::forwards::{parse_addr, parse_endpoint};
 use shelm_core::{Forward, ForwardKind};
 use shelm_ssh::forward::{self, Running, SocksAuth, Spec};
 use shelm_ssh::{Connection, Prompt};
@@ -126,18 +126,20 @@ pub struct FwdResult {
 
 /// Spec forward. Untuk D, autentikasi diisi belakangan (password dari vault).
 fn spec_of(f: &Forward) -> Result<Spec, String> {
-    let bind = parse_addr(&f.bind)?;
-    let target = || parse_addr(f.target.as_deref().unwrap_or(""));
+    let target = || parse_endpoint(f.target.as_deref().unwrap_or(""));
     Ok(match f.kind {
         ForwardKind::Local => Spec::Local {
-            bind,
+            bind: parse_endpoint(&f.bind)?,
             target: target()?,
         },
         ForwardKind::Remote => Spec::Remote {
-            bind,
+            bind: parse_endpoint(&f.bind)?,
             target: target()?,
         },
-        ForwardKind::Dynamic => Spec::Dynamic { bind, auth: None },
+        ForwardKind::Dynamic => Spec::Dynamic {
+            bind: parse_addr(&f.bind)?,
+            auth: None,
+        },
     })
 }
 
@@ -333,6 +335,13 @@ impl App {
     }
 
     pub(crate) fn on_forward_result(&mut self, fid: String, res: FwdResult) {
+        let result = res.result.as_ref().map(|_| ()).map_err(Clone::clone);
+        self.on_forward_result_inner(&fid, res);
+        self.release_queue(&fid, result);
+    }
+
+    fn on_forward_result_inner(&mut self, fid: &str, res: FwdResult) {
+        let fid = fid.to_string();
         self.silent_ctx.remove(&res.ctx);
         let blocked = self.silent_blocked.remove(&res.ctx);
         // Rule dihentikan/dihapus sementara koneksi berjalan.
@@ -353,7 +362,12 @@ impl App {
             Ok(run) => {
                 let msg = match retry {
                     Some(_) => format!("Forward \"{name}\" reconnected"),
-                    None => format!("Forward \"{name}\" running on port {}", run.bound_port),
+                    None => match &run.bound {
+                        shelm_ssh::forward::Endpoint::Unix(path) => {
+                            format!("Forward \"{name}\" running on {path}")
+                        }
+                        _ => format!("Forward \"{name}\" running on port {}", run.bound_port),
+                    },
                 };
                 self.flash(msg, false);
                 self.fwd_rt
@@ -475,14 +489,49 @@ impl App {
         }
     }
 
+    /// Mulai rule auto-start. Per host hanya satu yang langsung mulai; sisanya
+    /// menunggu koneksinya hidup lalu ikut memakai koneksi itu, sehingga
+    /// host key dan password hanya ditanya sekali.
     pub(crate) fn autostart_forwards(&mut self) {
         let ids: Vec<String> = self
             .forward_ids()
             .into_iter()
             .filter(|id| self.forwards.forwards[id].auto_start)
             .collect();
+        let mut first: Vec<String> = Vec::new();
         for id in ids {
+            let host = self.forwards.forwards[&id].host.clone();
+            match self.fwd_queue.get_mut(&host) {
+                Some(q) => q.push(id),
+                None => {
+                    self.fwd_queue.insert(host, Vec::new());
+                    first.push(id);
+                }
+            }
+        }
+        for id in first {
             self.start_forward(&id);
+        }
+    }
+
+    /// Setelah rule `fid` selesai mencoba: bila berhasil, mulai semua rule
+    /// yang menunggu host yang sama (koneksinya dipakai bersama); bila gagal
+    /// (mis. login dibatalkan), rule yang menunggu ikut ditandai gagal agar
+    /// user tidak ditanya berulang kali. Rule itu bisa dimulai manual.
+    fn release_queue(&mut self, fid: &str, result: Result<(), String>) {
+        let Some(host) = self.forwards.forwards.get(fid).map(|f| f.host.clone()) else {
+            return;
+        };
+        let Some(queued) = self.fwd_queue.remove(&host) else {
+            return;
+        };
+        for id in queued {
+            match &result {
+                Ok(()) => self.start_forward(&id),
+                Err(e) => {
+                    self.fwd_rt.insert(id, FwdRuntime::Failed(e.clone()));
+                }
+            }
         }
     }
 

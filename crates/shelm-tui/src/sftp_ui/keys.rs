@@ -1,6 +1,6 @@
 //! Penanganan tombol pane SFTP: navigasi, input baris, dan konfirmasi.
 
-use super::jobs::{Op, open_dir, start_copy};
+use super::jobs::{Op, open_dir, start_copy, viewer_jobs};
 use super::*;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -22,6 +22,8 @@ impl App {
             if let Some(vw) = &mut v.viewer {
                 if vw.key(&k) == crate::viewer::ViewKey::Close {
                     v.viewer = None;
+                } else {
+                    jobs.extend(viewer_jobs(vw));
                 }
             } else if v.input.is_some() {
                 sftp_input_key(v, k, &mut jobs, &mut flash);
@@ -49,23 +51,19 @@ impl App {
             }
             return;
         }
+        if v.input.is_none() {
+            return self.sftp_drop(id, text);
+        }
         let input = match &mut v.input {
             Some(SftpInput::Mkdir(i))
             | Some(SftpInput::Filter(i))
-            | Some(SftpInput::Rename { input: i, .. }) => i,
+            | Some(SftpInput::Rename { input: i, .. })
+            | Some(SftpInput::Chmod { input: i, .. })
+            | Some(SftpInput::Chown { input: i, .. }) => i,
             _ => return,
         };
         for c in text.lines().next().unwrap_or("").chars() {
             input.handle_key(&KeyEvent::from(KeyCode::Char(c)));
-        }
-    }
-
-    pub(crate) fn sftp_scroll(&mut self, id: PaneId, delta: i32) {
-        if let Some(v) = self.sftp_view_mut(id) {
-            let show = v.show_hidden;
-            let p = &mut v.panels[v.active];
-            let n = p.rows(show).len() as i32;
-            p.selected = (p.selected as i32 + delta).clamp(0, (n - 1).max(0)) as usize;
         }
     }
 }
@@ -188,8 +186,8 @@ pub(super) fn sftp_browse_key(
                 if e.is_dir {
                     return;
                 }
-                if e.size > crate::viewer::VIEW_LIMIT {
-                    *flash = Some(("File too large to view (max 10 MB)".into(), true));
+                if e.size > crate::viewer::PAGED_LIMIT {
+                    *flash = Some(("File too large to view (max 2 GB)".into(), true));
                     return;
                 }
                 *flash = Some((format!("Opening {}…", e.name), false));
@@ -234,26 +232,7 @@ pub(super) fn sftp_browse_key(
         }
         KeyCode::Char('c') | KeyCode::F(5) => {
             let items = p.targets(show);
-            if items.is_empty() {
-                return;
-            }
-            let other = &v.panels[1 - side];
-            if other.loading || other.error.is_some() {
-                *flash = Some(("Destination panel not ready".into(), true));
-                return;
-            }
-            let clash = items
-                .iter()
-                .filter(|it| {
-                    let name = it.path.rsplit('/').next().unwrap_or("");
-                    other.entries.iter().any(|e| e.name == name)
-                })
-                .count();
-            if clash > 0 {
-                v.input = Some(SftpInput::ConfirmOverwrite { items, clash });
-            } else {
-                start_copy(v, items, CopyMode::Overwrite, jobs);
-            }
+            request_copy(v, items, jobs, flash);
         }
         KeyCode::Char('C') => {
             let mut n = 0;
@@ -273,6 +252,36 @@ pub(super) fn sftp_browse_key(
             }
         }
         _ => {}
+    }
+}
+
+/// Salin `items` dari panel aktif ke panel seberang; tanya dulu bila ada
+/// nama yang sudah ada di tujuan. Dipakai `c`, drag antar panel, dan drop.
+pub(super) fn request_copy(
+    v: &mut SftpView,
+    items: Vec<Item>,
+    jobs: &mut Vec<Job>,
+    flash: &mut Option<(String, bool)>,
+) {
+    if items.is_empty() {
+        return;
+    }
+    let other = &v.panels[1 - v.active];
+    if other.loading || other.error.is_some() {
+        *flash = Some(("Destination panel not ready".into(), true));
+        return;
+    }
+    let clash = items
+        .iter()
+        .filter(|it| {
+            let name = it.path.rsplit('/').next().unwrap_or("");
+            other.entries.iter().any(|e| e.name == name)
+        })
+        .count();
+    if clash > 0 {
+        v.input = Some(SftpInput::ConfirmOverwrite { items, clash });
+    } else {
+        start_copy(v, items, CopyMode::Overwrite, jobs);
     }
 }
 

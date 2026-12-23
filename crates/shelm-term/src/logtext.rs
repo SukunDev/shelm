@@ -12,6 +12,10 @@
 
 /// Penanda di log saat aplikasi layar penuh dibuka.
 pub const FULLSCREEN_MARK: &str = "── full-screen app ──";
+/// Penanda sebelum layar terakhir aplikasi layar penuh (M38).
+pub const LAST_SCREEN_MARK: &str = "── last screen ──";
+/// Penanda setelah layar terakhir.
+pub const LAST_SCREEN_END: &str = "── end of last screen ──";
 
 /// Baris yang tidak kunjung diakhiri newline dipotong di panjang ini.
 const MAX_LINE: usize = 64 * 1024;
@@ -59,6 +63,29 @@ impl TextLog {
             self.byte(b, &mut out);
         }
         out
+    }
+
+    /// Seperti [`feed`](Self::feed), tetapi berhenti tepat sebelum byte
+    /// terakhir sequence yang keluar dari layar alternatif. Mengembalikan
+    /// indeks byte itu (belum diproses), agar pemanggil bisa mengambil isi
+    /// layar aplikasi sebelum emulator kembali ke layar utama.
+    pub fn feed_split(&mut self, bytes: &[u8]) -> (Vec<u8>, Option<usize>) {
+        let mut out = Vec::new();
+        for (i, &b) in bytes.iter().enumerate() {
+            if self.alt && self.state == State::Csi && b == b'l' && self.is_alt_mode() {
+                return (out, Some(i));
+            }
+            self.byte(b, &mut out);
+        }
+        (out, None)
+    }
+
+    /// Parameter CSI yang sedang dibaca berisi mode layar alternatif.
+    fn is_alt_mode(&self) -> bool {
+        self.csi.first() == Some(&b'?')
+            && self.csi[1..]
+                .split(|&c| c == b';')
+                .any(|p| matches!(p, b"1049" | b"1047" | b"47"))
     }
 
     /// Sisa baris yang belum diakhiri newline (dipanggil saat log ditutup).
@@ -180,13 +207,7 @@ impl TextLog {
     }
 
     fn csi_final(&mut self, fin: u8, out: &mut Vec<u8>) {
-        if !(fin == b'h' || fin == b'l') || self.csi.first() != Some(&b'?') {
-            return;
-        }
-        let alt_mode = self.csi[1..]
-            .split(|&c| c == b';')
-            .any(|p| matches!(p, b"1049" | b"1047" | b"47"));
-        if !alt_mode {
+        if !(fin == b'h' || fin == b'l') || !self.is_alt_mode() {
             return;
         }
         let enter = fin == b'h';
@@ -220,6 +241,33 @@ mod tests {
         }
         out.extend(t.finish());
         String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn feed_split_stops_before_alt_exit() {
+        let mut t = TextLog::new();
+        let data = b"$ vim\r\n\x1b[?1049hEDIT\x1b[?1049l$ ";
+        let (out, at) = t.feed_split(data);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            format!("$ vim\n{FULLSCREEN_MARK}\n")
+        );
+        let i = at.unwrap();
+        assert_eq!(data[i], b'l');
+        assert!(t.in_alt_screen(), "belum keluar sebelum byte itu diproses");
+        let _ = t.feed(&data[i..i + 1]);
+        assert!(!t.in_alt_screen());
+        let (out, at) = t.feed_split(&data[i + 1..]);
+        assert_eq!(at, None);
+        assert!(out.is_empty());
+        assert_eq!(String::from_utf8(t.finish()).unwrap(), "$\n");
+        // Di luar layar alternatif, `?1049l` tidak memecah.
+        let mut t = TextLog::new();
+        assert_eq!(t.feed_split(b"a\x1b[?1049lb").1, None);
+        // Mode lain (mis. kursor `?25l`) tidak memecah.
+        let mut t = TextLog::new();
+        t.feed(b"\x1b[?1049h");
+        assert_eq!(t.feed_split(b"\x1b[?25l").1, None);
     }
 
     #[test]

@@ -66,7 +66,7 @@ impl App {
                     let target = match (&fw.target, fw.socks_user()) {
                         (Some(t), _) => t.clone(),
                         (None, Some(_)) => "SOCKS5 + auth".into(),
-                        (None, None) => "SOCKS5".into(),
+                        (None, None) => "SOCKS4/5".into(),
                     };
                     let (sym, color, status) = match self.fwd_rt.get(id) {
                         Some(FwdRuntime::Running(run, _)) => {
@@ -226,6 +226,6 @@ pub(super) fn describe_forward(fw: &shelm_core::Forward, port: u16) -> String {
         ForwardKind::Remote => {
             format!("{bind} on the server → {target} on this machine.")
         }
-        ForwardKind::Dynamic => format!("SOCKS5 proxy on {bind}; traffic exits via the server."),
+        ForwardKind::Dynamic => format!("SOCKS proxy on {bind}; traffic exits via the server."),
     }
 }

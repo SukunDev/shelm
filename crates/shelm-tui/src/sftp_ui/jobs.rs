@@ -94,6 +94,41 @@ impl App {
                     SftpEvent::EditReady(edit::fetch(pane, side, fs, path).await)
                 }
                 Job::PushEdit { job, force } => SftpEvent::EditPushed(edit::push(job, force).await),
+                Job::View {
+                    generation,
+                    fs,
+                    path,
+                    size,
+                    hex,
+                    cancel,
+                    req,
+                } => {
+                    let src = (fs, path, size, hex);
+                    match run_view_job(pane, tx.clone(), generation, src, cancel, req).await {
+                        Some(ev) => ev,
+                        None => return,
+                    }
+                }
+                Job::FetchView { fs, path, name }
+                    if fs
+                        .file_size(&path)
+                        .await
+                        .is_some_and(|n| n > crate::viewer::VIEW_LIMIT) =>
+                {
+                    // File besar: cukup baca awalnya untuk menentukan teks / biner.
+                    let size = fs.file_size(&path).await.unwrap_or(0);
+                    let result = match fs.read_range(&path, 0, 8192).await {
+                        Ok(head) => Ok(Box::new(crate::viewer::Viewer::paged(
+                            name,
+                            size,
+                            files::is_binary(&head),
+                            fs,
+                            path,
+                        ))),
+                        Err(e) => Err(format!("Failed to open file: {}", files::err_text(&e))),
+                    };
+                    SftpEvent::ViewReady(result)
+                }
                 Job::FetchView { fs, path, name } => {
                     let result = match fs.read_all(&path, crate::viewer::VIEW_LIMIT).await {
                         Ok(data) => {
@@ -105,12 +140,18 @@ impl App {
                             .await
                             .map_err(|e| format!("Failed to open file: {e}"))
                         }
-                        Err(e) => Err(format!("Failed to open file: {e:#}")),
+                        Err(e) => Err(format!(
+                            "Failed to open file: {}",
+                            shelm_ssh::files::err_text(&e)
+                        )),
                     };
                     SftpEvent::ViewReady(result)
                 }
                 Job::List { side, fs, path } => {
-                    let result = fs.list(&path).await.map_err(|e| format!("{e:#}"));
+                    let result = fs
+                        .list(&path)
+                        .await
+                        .map_err(|e| shelm_ssh::files::err_text(&e));
                     SftpEvent::Listed { side, path, result }
                 }
                 Job::Op {
@@ -127,12 +168,19 @@ impl App {
                             .mkdir(&p)
                             .await
                             .map(|_| "Directory created".to_string())
-                            .map_err(|e| format!("Failed to create directory: {e:#}")),
+                            .map_err(|e| {
+                                format!(
+                                    "Failed to create directory: {}",
+                                    shelm_ssh::files::err_text(&e)
+                                )
+                            }),
                         Op::Rename(a, b) => fs
                             .rename(&a, &b)
                             .await
                             .map(|_| "Renamed".to_string())
-                            .map_err(|e| format!("Failed to rename: {e:#}")),
+                            .map_err(|e| {
+                                format!("Failed to rename: {}", shelm_ssh::files::err_text(&e))
+                            }),
                         Op::Chmod(items, spec) => {
                             let mut r = Ok(0);
                             for it in &items {
@@ -143,7 +191,10 @@ impl App {
                                 {
                                     Ok(n) => r = r.map(|t| t + n),
                                     Err(e) => {
-                                        r = Err(format!("Failed to change permissions: {e:#}"));
+                                        r = Err(format!(
+                                            "Failed to change permissions: {}",
+                                            shelm_ssh::files::err_text(&e)
+                                        ));
                                         break;
                                     }
                                 }
@@ -174,7 +225,10 @@ impl App {
                                 {
                                     Ok(n) => r = r.map(|t| t + n),
                                     Err(e) => {
-                                        r = Err(format!("Failed to change owner: {e:#}"));
+                                        r = Err(format!(
+                                            "Failed to change owner: {}",
+                                            shelm_ssh::files::err_text(&e)
+                                        ));
                                         break;
                                     }
                                 }
@@ -186,8 +240,9 @@ impl App {
                             for it in &items {
                                 if let Err(e) = fs.remove(&it.path, it.is_dir).await {
                                     r = Err(format!(
-                                        "Failed to delete \"{}\": {e:#}",
-                                        name(&it.path)
+                                        "Failed to delete \"{}\": {}",
+                                        name(&it.path),
+                                        shelm_ssh::files::err_text(&e)
                                     ));
                                     break;
                                 }
@@ -212,7 +267,7 @@ impl App {
                 } => {
                     let result = files::copy(&src, &dst, &items, &dst_dir, &progress, mode)
                         .await
-                        .map_err(|e| format!("{e:#}"));
+                        .map_err(|e| shelm_ssh::files::err_text(&e));
                     SftpEvent::TransferDone { id, result }
                 }
             };
@@ -328,12 +383,40 @@ impl App {
                     }
                 }
                 SftpEvent::ViewReady(r) => match r {
-                    Ok(vw) => {
+                    Ok(mut vw) => {
+                        jobs.extend(viewer_jobs(&mut vw));
                         v.viewer = Some(vw);
                         opened = true;
                     }
                     Err(e) => flash = Some((e, true)),
                 },
+                SftpEvent::ViewChunk {
+                    generation,
+                    chunk,
+                    data,
+                } => {
+                    if let Some(vw) = v.viewer.as_mut().filter(|w| w.generation == generation) {
+                        vw.on_chunk(chunk, data);
+                        jobs.extend(viewer_jobs(vw));
+                    }
+                }
+                SftpEvent::ViewIndex {
+                    generation,
+                    step,
+                    indexed,
+                    done,
+                } => {
+                    if let Some(vw) = v.viewer.as_mut().filter(|w| w.generation == generation) {
+                        vw.on_index(step, indexed, done);
+                        jobs.extend(viewer_jobs(vw));
+                    }
+                }
+                SftpEvent::ViewFound { generation, line } => {
+                    if let Some(vw) = v.viewer.as_mut().filter(|w| w.generation == generation) {
+                        vw.on_found(line);
+                        jobs.extend(viewer_jobs(vw));
+                    }
+                }
                 SftpEvent::EditReady(_) | SftpEvent::EditPushed(_) => {}
             }
         }
@@ -386,6 +469,128 @@ pub(crate) enum Job {
         job: Box<EditJob>,
         force: bool,
     },
+    /// I/O viewer paged (M35).
+    View {
+        generation: u64,
+        fs: Fs,
+        path: String,
+        size: u64,
+        hex: bool,
+        cancel: Arc<std::sync::atomic::AtomicBool>,
+        req: crate::viewer::ViewReq,
+    },
+}
+
+/// Job untuk I/O yang diminta viewer paged.
+pub(crate) fn viewer_jobs(vw: &mut crate::viewer::Viewer) -> Vec<Job> {
+    let reqs = vw.take_requests();
+    let Some((fs, path, cancel, hex)) = vw.source() else {
+        return Vec::new();
+    };
+    reqs.into_iter()
+        .map(|req| Job::View {
+            generation: vw.generation,
+            fs: fs.clone(),
+            path: path.clone(),
+            size: vw.size,
+            hex,
+            cancel: cancel.clone(),
+            req,
+        })
+        .collect()
+}
+
+/// Jalankan satu I/O viewer paged; indeks mengirim progres bertahap.
+async fn run_view_job(
+    pane: PaneId,
+    tx: tokio::sync::mpsc::Sender<AppEvent>,
+    generation: u64,
+    (fs, path, size, hex): (Fs, String, u64, bool),
+    cancel: Arc<std::sync::atomic::AtomicBool>,
+    req: crate::viewer::ViewReq,
+) -> Option<SftpEvent> {
+    use crate::viewer::{CHUNK, Scanner, ViewReq, index_chunk};
+    use tokio::io::AsyncReadExt;
+    let stopped = || cancel.load(Ordering::Relaxed);
+    match req {
+        ViewReq::Chunk(c) => {
+            let data = fs
+                .read_range(&path, c * CHUNK, CHUNK)
+                .await
+                .map_err(|e| format!("Failed to read file: {}", files::err_text(&e)));
+            Some(SftpEvent::ViewChunk {
+                generation,
+                chunk: c,
+                data,
+            })
+        }
+        ViewReq::Index => {
+            let mut r = match fs.reader_at(&path, 0).await {
+                Ok(r) => r,
+                Err(e) => {
+                    return Some(SftpEvent::ViewChunk {
+                        generation,
+                        chunk: 0,
+                        data: Err(format!("Failed to read file: {}", files::err_text(&e))),
+                    });
+                }
+            };
+            let mut buf = vec![0u8; CHUNK as usize];
+            let (mut off, mut lines) = (0u64, 1usize);
+            let mut step = crate::viewer::IndexStep::default();
+            let mut last_sent = Instant::now();
+            loop {
+                if stopped() {
+                    return None;
+                }
+                let n: usize = r.read(&mut buf).await.unwrap_or_default();
+                let s = index_chunk(&buf[..n], off, lines, size);
+                lines = s.lines;
+                step.checkpoints.extend(s.checkpoints);
+                step.lines = lines;
+                off += n as u64;
+                let done = n == 0 || off >= size;
+                // Progres dikirim tiap ±0,5 detik agar UI tidak dibanjiri.
+                if done || last_sent.elapsed() >= std::time::Duration::from_millis(500) {
+                    let ev = SftpEvent::ViewIndex {
+                        generation,
+                        step: std::mem::take(&mut step),
+                        indexed: off,
+                        done,
+                    };
+                    if done {
+                        return Some(ev);
+                    }
+                    let _ = tx.send(AppEvent::Sftp(pane, ev)).await;
+                    last_sent = Instant::now();
+                    step.lines = lines;
+                }
+            }
+        }
+        ViewReq::Search {
+            query,
+            from,
+            forward,
+        } => {
+            let mut r = fs.reader_at(&path, 0).await.ok()?;
+            let mut scan = Scanner::new(&query, hex, from);
+            let mut buf = vec![0u8; CHUNK as usize];
+            loop {
+                if stopped() {
+                    return None;
+                }
+                let n = r.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                scan.feed(&buf[..n]);
+            }
+            Some(SftpEvent::ViewFound {
+                generation,
+                line: scan.result(forward),
+            })
+        }
+    }
 }
 
 pub(crate) enum Op {
@@ -419,7 +624,12 @@ async fn resolve_id(id: &OwnerId, group: bool, conn: Option<&Connection>) -> Res
             match shelm_ssh::exec::exec(c, &cmd, buf.clone()).await {
                 Ok(Some(0)) => String::from_utf8_lossy(&buf.lock().unwrap()).into_owned(),
                 Ok(_) => String::new(),
-                Err(e) => return Err(format!("Failed to look up \"{name}\": {e:#}")),
+                Err(e) => {
+                    return Err(format!(
+                        "Failed to look up \"{name}\": {}",
+                        shelm_ssh::files::err_text(&e)
+                    ));
+                }
             }
         }
         None => {

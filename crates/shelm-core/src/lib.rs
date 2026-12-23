@@ -26,7 +26,7 @@ pub use identities::{IdentitiesFile, Identity};
 pub use keys::{KeyMeta, KeyRef, KeysFile};
 pub use paths::Paths;
 pub use recent::RecentFile;
-pub use settings::{KeySpec, KeysConfig, SettingsFile};
+pub use settings::{KeySpec, KeysConfig, LogFullscreen, SettingsFile};
 pub use snippets::{Snippet, SnippetVarsFile, SnippetsFile, Var};
 pub use specs::{HostSpecs, SpecsFile};
 pub use vault::Vault;
@@ -53,9 +53,37 @@ pub struct HostTarget {
     pub log: bool,
     /// Warna aksen host (M25); `None` = tanpa warna.
     pub color: Option<HostColor>,
+    /// Perintah lokal sebagai transport, belum diekspansi (`%h` dst.).
+    pub proxy_command: Option<String>,
 }
 
 impl HostTarget {
+    /// Proxy command dengan `%h` (host), `%p` (port), `%r` (user), dan `%%`
+    /// diganti. Token `%` lain dibiarkan apa adanya.
+    pub fn proxy_command_expanded(&self) -> Option<String> {
+        let cmd = self.proxy_command.as_deref()?;
+        let mut out = String::with_capacity(cmd.len());
+        let mut it = cmd.chars();
+        while let Some(c) = it.next() {
+            if c != '%' {
+                out.push(c);
+                continue;
+            }
+            match it.next() {
+                Some('h') => out.push_str(&self.host),
+                Some('p') => out.push_str(&self.port.to_string()),
+                Some('r') => out.push_str(&self.user),
+                Some('%') => out.push('%'),
+                Some(o) => {
+                    out.push('%');
+                    out.push(o);
+                }
+                None => out.push('%'),
+            }
+        }
+        Some(out)
+    }
+
     /// Nama entri vault untuk password login.
     pub fn password_key(&self) -> Option<String> {
         self.vault_scope.as_ref().map(|s| format!("{s}/password"))
@@ -75,4 +103,25 @@ pub fn expand_tilde(path: &str) -> PathBuf {
 /// User lokal saat ini, dipakai bila host tidak menyebut user.
 pub fn local_user() -> String {
     std::env::var("USER").unwrap_or_else(|_| "root".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn proxy_command_expansion() {
+        let t = HostTarget {
+            host: "web.example".into(),
+            port: 2222,
+            user: "deploy".into(),
+            proxy_command: Some("nc -X 5 -x proxy:1080 %h %p # %r 100%% %n %".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            t.proxy_command_expanded().unwrap(),
+            "nc -X 5 -x proxy:1080 web.example 2222 # deploy 100% %n %"
+        );
+        assert_eq!(HostTarget::default().proxy_command_expanded(), None);
+    }
 }

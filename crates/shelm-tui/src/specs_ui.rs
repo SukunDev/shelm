@@ -8,7 +8,8 @@ use std::collections::{HashMap, VecDeque};
 
 use shelm_core::HostSpecs;
 use shelm_core::specs::{
-    CpuTimes, LiveSample, cpu_pct, live_command, parse_live, parse_probe, probe_command,
+    CpuTimes, LiveSample, Mount, Proc, cpu_pct, live_command, parse_live, parse_probe,
+    probe_command,
 };
 use shelm_ssh::Connection;
 use tracing::debug;
@@ -23,6 +24,9 @@ const LIVE_TIMEOUT: Duration = Duration::from_secs(4);
 const LIVE_FRESH: Duration = Duration::from_secs(15);
 /// Titik riwayat CPU untuk sparkline.
 pub(crate) const HISTORY: usize = 30;
+/// Interval monitoring saat tab sesi yang tampil (M39): lebih jarang, tapi
+/// riwayat tidak terputus.
+const LIVE_INTERVAL_BACKGROUND: Duration = Duration::from_secs(15);
 
 /// Status monitoring live satu host, hanya di memori.
 #[derive(Debug, Default)]
@@ -31,7 +35,17 @@ pub(crate) struct LiveState {
     pub cpu_pct: Option<f32>,
     /// Riwayat CPU %, terlama di depan.
     pub history: VecDeque<f32>,
+    /// Riwayat RAM terpakai %, terlama di depan (M39).
+    pub mem_history: VecDeque<f32>,
+    last_cores: Vec<CpuTimes>,
+    /// CPU % per core (M39).
+    pub core_pct: Vec<f32>,
+    /// Filesystem nyata dan proses teratas dari sampel terakhir (M39).
+    pub mounts: Vec<Mount>,
+    pub procs: Vec<Proc>,
     updated: Option<tokio::time::Instant>,
+    /// Waktu exec live terakhir dimulai.
+    polled: Option<tokio::time::Instant>,
     /// Server tanpa `/proc`: tidak di-poll lagi.
     unsupported: bool,
 }
@@ -39,23 +53,49 @@ pub(crate) struct LiveState {
 impl LiveState {
     /// Catat sampel; CPU % dihitung dari selisih dengan sampel sebelumnya.
     fn record(&mut self, s: &LiveSample, now: tokio::time::Instant) {
+        let push = |h: &mut VecDeque<f32>, v: f32| {
+            if h.len() == HISTORY {
+                h.pop_front();
+            }
+            h.push_back(v);
+        };
         if let Some(cur) = s.cpu {
             if let Some(prev) = self.last_cpu {
                 self.cpu_pct = cpu_pct(prev, cur);
                 if let Some(p) = self.cpu_pct {
-                    if self.history.len() == HISTORY {
-                        self.history.pop_front();
-                    }
-                    self.history.push_back(p);
+                    push(&mut self.history, p);
                 }
             }
             self.last_cpu = Some(cur);
         }
+        if !s.cores.is_empty() {
+            if self.last_cores.len() == s.cores.len() {
+                self.core_pct = self
+                    .last_cores
+                    .iter()
+                    .zip(&s.cores)
+                    .map(|(a, b)| cpu_pct(*a, *b).unwrap_or(0.0))
+                    .collect();
+            }
+            self.last_cores = s.cores.clone();
+        }
+        if let (Some(t), Some(a)) = (s.mem_total, s.mem_avail)
+            && t > 0
+        {
+            push(
+                &mut self.mem_history,
+                t.saturating_sub(a) as f32 * 100.0 / t as f32,
+            );
+        }
+        self.mounts = s.mounts.clone();
+        self.procs = s.procs.clone();
         self.updated = Some(now);
     }
 
     pub fn fresh(&self) -> bool {
-        self.updated.is_some_and(|t| t.elapsed() < LIVE_FRESH)
+        // Saat tab sesi tampil, sampel datang lebih jarang.
+        self.updated
+            .is_some_and(|t| t.elapsed() < LIVE_FRESH + LIVE_INTERVAL_BACKGROUND)
     }
 }
 
@@ -154,20 +194,27 @@ impl App {
         out
     }
 
-    /// Tick monitoring live: hanya saat daftar host tampil, satu exec ringan
-    /// per host yang tersambung.
+    /// Tick monitoring live: satu exec ringan per host yang tersambung, tiap
+    /// 5 detik saat daftar host tampil dan tiap 15 detik saat tab sesi yang
+    /// tampil, agar riwayat tidak terputus.
     pub(crate) fn live_tick(&mut self) {
         let conns = self.live_conns();
         // Host yang sudah tidak tersambung kembali ke tampilan cache.
         self.live.retain(|h, _| conns.contains_key(h));
-        if self.view != crate::app::View::Hosts {
-            return;
-        }
+        let background = self.view != crate::app::View::Hosts;
+        let now = tokio::time::Instant::now();
         for (host, conn) in conns {
-            let skip = self.live.get(&host).is_some_and(|l| l.unsupported);
-            if skip || !self.live_inflight.insert(host.clone()) {
+            let state = self.live.entry(host.clone()).or_default();
+            let recent = state
+                .polled
+                .is_some_and(|t| now.duration_since(t) < LIVE_INTERVAL_BACKGROUND);
+            if state.unsupported || (background && recent) {
                 continue;
             }
+            if !self.live_inflight.insert(host.clone()) {
+                continue;
+            }
+            state.polled = Some(now);
             let tx = self.tx.clone();
             tokio::spawn(async move {
                 let out = Arc::new(Mutex::new(Vec::new()));
