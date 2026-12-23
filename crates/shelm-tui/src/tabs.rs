@@ -110,6 +110,9 @@ pub struct Pane {
     pub log: LogSlot,
     /// User mematikan log di pane ini (`^a g`): jangan nyalakan otomatis lagi.
     pub log_off: bool,
+    /// Pane dipulihkan dari sesi lama yang sedang merekam (M45): mulai log
+    /// baru saat tersambung. Isinya path log lama (boleh kosong).
+    pub log_resume: Option<String>,
     /// Folder awal panel SFTP [lokal, remote] dari workspace (M23).
     pub sftp_start: Option<[String; 2]>,
 }
@@ -144,6 +147,7 @@ impl Pane {
             cwd_src: CwdSource::None,
             log: LogSlot::default(),
             log_off: false,
+            log_resume: None,
             sftp_start: None,
         }
     }
@@ -348,6 +352,7 @@ impl App {
             cwd_src: CwdSource::None,
             log: LogSlot::default(),
             log_off: false,
+            log_resume: None,
             sftp_start: None,
         };
         self.tabs.push(Tab::new(pane));
@@ -412,6 +417,7 @@ impl App {
             // Split punya log sendiri; menyala otomatis bila host `log = true`.
             log: LogSlot::default(),
             log_off: false,
+            log_resume: None,
             sftp_start: None,
         };
         let conn = src.state.conn().cloned();

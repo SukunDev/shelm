@@ -44,6 +44,7 @@ impl SessionLog {
         host_name: &str,
         target: &HostTarget,
         pane: PaneId,
+        continued_from: Option<&str>,
     ) -> std::io::Result<Self> {
         let dir = logs_dir.join(safe_name(host_id));
         let now = now_secs();
@@ -57,8 +58,15 @@ impl SessionLog {
             last_screen: true,
             alt_snapshot: None,
         };
+        // Log lanjutan setelah shelm dibuka lagi (M45) menyebut file lamanya;
+        // file lama tidak pernah ditimpa atau ditambahi.
+        let cont = match continued_from {
+            Some(p) if !p.is_empty() => format!("# continued from: {p}\n"),
+            Some(_) => "# continued from an earlier session\n".to_string(),
+            None => String::new(),
+        };
         let header = format!(
-            "# shelm session log\n# host: {host_name} ({}@{}:{})\n# started: {} UTC\n\n",
+            "# shelm session log\n# host: {host_name} ({}@{}:{})\n# started: {} UTC\n{cont}\n",
             target.user,
             target.host,
             target.port,
@@ -236,9 +244,17 @@ impl crate::app::App {
         let logs = self.paths.session_logs_dir();
         let last = self.settings.log_fullscreen == shelm_core::LogFullscreen::Last;
         let p = self.pane_mut(id).ok_or("pane is closed")?;
-        let log = SessionLog::create(&logs, p.source.id(), &p.name, &p.target, id)
-            .map_err(|e| e.to_string())?
-            .with_last_screen(last);
+        let prev = p.log_resume.take();
+        let log = SessionLog::create(
+            &logs,
+            p.source.id(),
+            &p.name,
+            &p.target,
+            id,
+            prev.as_deref(),
+        )
+        .map_err(|e| e.to_string())?
+        .with_last_screen(last);
         let path = log.path().to_path_buf();
         *p.log.lock().map_err(|_| "internal error")? = Some(log);
         Ok(path)
@@ -287,11 +303,24 @@ impl crate::app::App {
     pub(crate) fn auto_log(&mut self, id: PaneId) {
         let Some(p) = self.pane_mut(id) else { return };
         let idle = p.log.lock().map(|g| g.is_none()).unwrap_or(false);
-        if p.kind != PaneKind::Terminal || !p.target.log || p.log_off || !idle {
+        // Pane yang dipulihkan dari sesi yang sedang merekam (M45), juga yang
+        // dinyalakan manual: rekam lagi ke file baru.
+        let resume = p.log_resume.is_some() && !p.log_off;
+        if p.kind != PaneKind::Terminal || !(p.target.log || resume) || p.log_off || !idle {
+            p.log_resume = None;
             return;
         }
-        if let Err(e) = self.start_log(id) {
-            self.flash(format!("Failed to start session log: {e}"), true);
+        match self.start_log(id) {
+            Ok(path) if resume => self.flash(
+                format!(
+                    "Session log resumed in a new file: {}",
+                    short_path(&path.display().to_string(), 60)
+                ),
+                false,
+            ),
+            Ok(_) => {}
+            Err(e) if resume => self.flash(format!("Failed to resume session log: {e}"), true),
+            Err(e) => self.flash(format!("Failed to start session log: {e}"), true),
         }
     }
 
@@ -327,7 +356,7 @@ mod tests {
     fn writes_clean_text_with_header_and_footer() {
         let dir = tempfile::tempdir().unwrap();
         let slot: LogSlot = Arc::new(Mutex::new(Some(
-            SessionLog::create(dir.path(), "web/../prod", "Web prod", &target(), 7).unwrap(),
+            SessionLog::create(dir.path(), "web/../prod", "Web prod", &target(), 7, None).unwrap(),
         )));
         let path = slot.lock().unwrap().as_ref().unwrap().path().to_path_buf();
         assert!(path.starts_with(dir.path().join("web_.._prod")));
@@ -350,7 +379,7 @@ mod tests {
 
     fn run_fullscreen(last: bool) -> String {
         let dir = tempfile::tempdir().unwrap();
-        let log = SessionLog::create(dir.path(), "web", "web", &target(), 1)
+        let log = SessionLog::create(dir.path(), "web", "web", &target(), 1, None)
             .unwrap()
             .with_last_screen(last);
         let path = log.path().to_path_buf();
@@ -373,7 +402,7 @@ mod tests {
     #[test]
     fn last_screen_survives_scroll_on_exit() {
         let dir = tempfile::tempdir().unwrap();
-        let log = SessionLog::create(dir.path(), "web", "web", &target(), 1).unwrap();
+        let log = SessionLog::create(dir.path(), "web", "web", &target(), 1, None).unwrap();
         let path = log.path().to_path_buf();
         let slot: LogSlot = Arc::new(Mutex::new(Some(log)));
         let (b, _ch) = shelm_term::AlacrittyBackend::new(20, 3);
@@ -408,11 +437,34 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn continued_log_is_a_new_file_that_names_the_old_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = SessionLog::create(dir.path(), "web", "web", &target(), 1, None).unwrap();
+        let old_path = old.path().to_path_buf();
+        drop(old);
+        let before = std::fs::read_to_string(&old_path).unwrap();
+        let p = old_path.display().to_string();
+        let new = SessionLog::create(dir.path(), "web", "web", &target(), 1, Some(&p)).unwrap();
+        assert_ne!(new.path(), old_path, "file lama tidak dipakai ulang");
+        let head = std::fs::read_to_string(new.path()).unwrap();
+        assert!(head.contains(&format!("# continued from: {p}\n")), "{head}");
+        drop(new);
+        assert_eq!(
+            std::fs::read_to_string(&old_path).unwrap(),
+            before,
+            "file lama tidak berubah"
+        );
+        let unknown = SessionLog::create(dir.path(), "web", "web", &target(), 2, Some("")).unwrap();
+        let head = std::fs::read_to_string(unknown.path()).unwrap();
+        assert!(head.contains("# continued from an earlier session\n"));
+    }
+
+    #[test]
     fn file_is_private_and_names_do_not_collide() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let a = SessionLog::create(dir.path(), "web", "web", &target(), 1).unwrap();
-        let b = SessionLog::create(dir.path(), "web", "web", &target(), 1).unwrap();
+        let a = SessionLog::create(dir.path(), "web", "web", &target(), 1, None).unwrap();
+        let b = SessionLog::create(dir.path(), "web", "web", &target(), 1, None).unwrap();
         assert_ne!(a.path(), b.path());
         let mode = std::fs::metadata(a.path()).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);

@@ -43,7 +43,7 @@ Fitur besar baru di luar roadmap ini butuh persetujuan user lebih dulu.
 | 1.5 ProxyCommand di wizard | Selesai di M40 | M40 ✔ |
 | 2.1 Checksum setelah resume | Selesai di M44 | M44 ✔ |
 | 2.2 Riwayat monitoring di disk | Hanya di memori | M47 |
-| 2.3 Session log persisten | `log = true` per host/grup sudah ada; log manual (`^a g`) tidak dipulihkan | M45 |
+| 2.3 Session log persisten | Selesai di M45 | M45 ✔ |
 | 2.4 Riwayat koneksi | Hanya waktu connect terakhir (`recent.json`) | M46 |
 | 3.1 Port forwarding | Sudah ada (L/R/D, SOCKS4/5, Unix socket, start/stop, laju) | M48 (celah kecil) |
 | 3.2 Snippet | Sudah ada; konfirmasi hanya untuk host produksi | M48 |

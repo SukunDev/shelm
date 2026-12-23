@@ -45,6 +45,7 @@
 - [ ] Vault: `L` mengunci, connect ulang meminta master password
 - [ ] Keyring sistem (M43): aktifkan di desktop GNOME dan KDE Plasma (KWallet), buka ulang shelm tanpa master password, lalu Forget; item `shelm vault key` terlihat lalu hilang di Seahorse / KWalletManager
 - [ ] Resume SFTP (M44) ke VPS sungguhan: putuskan koneksi di tengah upload besar, lanjutkan dengan `r`, lalu baris transfer menampilkan `resumed file verified`; ulangi ke server SFTP-only (mis. penyedia hosting)
+- [ ] Session log (M45): `^a g`, tutup shelm, buka lagi; file log kedua berisi `# continued from:` dan file pertama tidak berubah
 - [ ] Vault: `P` ganti master password. Password lama yang salah ditolak; setelah berhasil, password lama tidak bisa membuka vault dan host tetap connect tanpa prompt
 - [ ] Keychain: buat key ed25519 (`g`), salin public key (`c`), pasang ke `authorized_keys` VPS, lalu login dengan key itu
 - [ ] Keychain: impor key ber-passphrase (`i`), lalu login tanpa ditanya passphrase lagi

@@ -69,6 +69,17 @@ pub struct PaneSnap {
     pub rows: u16,
     /// Isi layar ber-SGR (pane terminal).
     pub screen: Option<String>,
+    /// Status session log saat disimpan (M45). Status runtime ini terpisah
+    /// dari setelan `log` di hosts.toml: `logging` = sedang merekam (juga yang
+    /// dinyalakan manual dengan `^a g`), `log_off` = user mematikannya di pane
+    /// ini walau host `log = true`.
+    #[serde(default)]
+    pub logging: bool,
+    #[serde(default)]
+    pub log_off: bool,
+    /// File log yang sedang dipakai; log lanjutan menyebutnya di header.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log_path: Option<String>,
 }
 
 fn node_snap(n: &Node, index: &HashMap<PaneId, usize>) -> Option<NodeSnap> {
@@ -228,6 +239,11 @@ impl App {
                     },
                     _ => None,
                 };
+                let log_path = p
+                    .log
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.as_ref().map(|l| l.path().display().to_string()));
                 panes.push(PaneSnap {
                     host: p.source.id().to_string(),
                     sftp: p.kind == PaneKind::Sftp,
@@ -236,6 +252,11 @@ impl App {
                     cols,
                     rows,
                     screen,
+                    // Pane yang masih menunggu sambung ulang tetap dianggap
+                    // merekam bila log lamanya belum dimulai lagi.
+                    logging: log_path.is_some() || p.log_resume.is_some(),
+                    log_off: p.log_off,
+                    log_path: log_path.or_else(|| p.log_resume.clone().filter(|s| !s.is_empty())),
                 });
             }
             if self.view == View::Tab(ti) {
@@ -341,6 +362,11 @@ impl App {
                     PaneKind::Terminal
                 };
                 let mut pane = Pane::new(id, &entry, kind);
+                // Session log (M45): lanjutkan rekaman ke file baru.
+                pane.log_off = ps.log_off;
+                if ps.logging && kind == PaneKind::Terminal {
+                    pane.log_resume = Some(ps.log_path.clone().unwrap_or_default());
+                }
                 if let Some(cwd) = &ps.cwd {
                     pane.set_cwd(cwd.clone(), CwdSource::Restored);
                 }
@@ -457,6 +483,21 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_state_is_optional_in_old_snapshots() {
+        // Snapshot dari versi sebelum M45 tidak punya field log.
+        let old = r#"{"host":"web","sftp":false,"cwd":null,"sftp_paths":null,"cols":80,"rows":24,"screen":null}"#;
+        let p: PaneSnap = serde_json::from_str(old).unwrap();
+        assert!(!p.logging && !p.log_off && p.log_path.is_none());
+        let p = PaneSnap {
+            logging: true,
+            log_path: Some("/l/a.log".into()),
+            ..p
+        };
+        let back: PaneSnap = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(back, p);
+    }
 
     #[test]
     fn title_paths() {

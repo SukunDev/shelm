@@ -119,6 +119,7 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 - `^a g` merekam output pane aktif ke `~/.local/state/shelm/logs/<host>/`. Tekan lagi untuk berhenti. Selama merekam, status bar menampilkan ` REC ` dan tab ditandai `◉`.
 - Isinya teks bersih tanpa kode warna. Progress bar hanya tersimpan keadaan akhirnya. Untuk aplikasi layar penuh (vim, htop, less), yang tersimpan adalah layar terakhirnya saat ditutup, di antara dua penanda. Tulis `log_fullscreen = "off"` di `settings.toml` bila cukup satu baris penanda saja.
 - Agar host selalu direkam sejak connect, isi field **Log** dengan `y` di form host atau grup, atau tulis `log = true` di `hosts.toml`. Rekaman berlanjut di file yang sama saat koneksi disambung ulang.
+- **Setelah shelm ditutup dan dibuka lagi**, pane yang sedang merekam (lewat `^a g` atau `log = true`) merekam lagi begitu tersambung, selalu ke **file baru**. File lama tidak pernah ditimpa atau ditambahi. Header file baru berisi `# continued from: <file lama>`, dan muncul flash `Session log resumed in a new file`. Pane yang rekamannya dimatikan dengan `^a g` tetap mati, walau host-nya `log = true`. Setelan `log` di `hosts.toml` tidak berubah; status rekaman per pane disimpan di `session.json`.
 - Saat shelm dibuka, session log dan hasil snippet yang lebih tua dari 90 hari dihapus. Ubah dengan `log_retention_days = 30` di `settings.toml`, atau `0` agar disimpan selamanya.
 
 ### Warna host
