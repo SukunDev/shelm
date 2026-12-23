@@ -4,6 +4,8 @@
 
 shelm adalah aplikasi TUI berbasis Rust untuk mengelola VPS. Host manager, terminal multi-tab, SFTP, port forwarding, dan snippet ada dalam satu aplikasi.
 
+Situs: <https://sukundev.github.io/shelm/>
+
 ![Daftar host shelm](docs/screenshots/hosts.png)
 
 ## Fitur
