@@ -44,6 +44,10 @@ echo "stat=$(head -n 1 /proc/stat)"
 echo "disk=$(df -kP / 2>/dev/null | tail -n 1)"
 [ -r /proc/uptime ] && echo "uptime=$(cut -d" " -f1 /proc/uptime)"
 [ -r /proc/loadavg ] && echo "load=$(cut -d" " -f1-3 /proc/loadavg)"
+echo "stats=$(grep "^cpu[0-9]" /proc/stat | tr "\n" ";")"
+df -kP -x tmpfs -x devtmpfs -x overlay -x squashfs -x efivarfs 2>/dev/null | tail -n +2 | while read -r f b u a c m; do echo "mount=$b $u $m"; done
+p=$(ps -eo pid=,pcpu=,comm= --sort=-pcpu 2>/dev/null | head -n 5)
+[ -n "$p" ] && echo "$p" | sed "s/^ */proc=/"
 "#;
 
 pub fn live_command() -> String {
@@ -58,10 +62,33 @@ pub struct CpuTimes {
     pub idle: u64,
 }
 
+/// Satu filesystem dari `df` (M39), satuan kB.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mount {
+    pub path: String,
+    pub total: u64,
+    pub used: u64,
+}
+
+/// Satu proses teratas menurut CPU (M39).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Proc {
+    pub pid: u32,
+    /// Persen CPU menurut `ps` (rata-rata sejak proses mulai, bisa > 100).
+    pub cpu: f32,
+    pub name: String,
+}
+
 /// Satu sampel monitoring live.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LiveSample {
     pub cpu: Option<CpuTimes>,
+    /// Penghitung per core (`cpu0`, `cpu1`, …), urut nomor core.
+    pub cores: Vec<CpuTimes>,
+    /// Filesystem nyata (tanpa tmpfs dan sejenisnya), urut seperti `df`.
+    pub mounts: Vec<Mount>,
+    /// Proses teratas menurut CPU, terbesar dulu (maks 5).
+    pub procs: Vec<Proc>,
     pub mem_total: Option<u64>,
     pub mem_avail: Option<u64>,
     pub swap_total: Option<u64>,
@@ -77,7 +104,8 @@ pub struct LiveSample {
 /// `cpu  user nice system idle iowait irq softirq steal ...` → total dan idle.
 fn parse_stat(v: &str) -> Option<CpuTimes> {
     let mut it = v.split_whitespace();
-    if it.next()? != "cpu" {
+    let name = it.next()?;
+    if !name.starts_with("cpu") || !name[3..].bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
     let f: Vec<u64> = it.take(8).filter_map(|x| x.parse().ok()).collect();
@@ -96,6 +124,9 @@ pub fn parse_live(out: &str) -> LiveSample {
     let p = parse_probe(out);
     let mut s = LiveSample {
         cpu: None,
+        cores: Vec::new(),
+        mounts: Vec::new(),
+        procs: Vec::new(),
         mem_total: p.mem_total,
         mem_avail: p.mem_avail,
         swap_total: p.swap_total,
@@ -109,10 +140,53 @@ pub fn parse_live(out: &str) -> LiveSample {
     for line in out.lines() {
         match line.split_once('=') {
             Some(("stat", v)) => s.cpu = parse_stat(v),
+            Some(("stats", v)) => {
+                s.cores = v
+                    .split(';')
+                    .filter(|l| l.trim().as_bytes().get(3).is_some_and(u8::is_ascii_digit))
+                    .filter_map(parse_stat)
+                    .collect();
+            }
+            Some(("mount", v)) => {
+                let mut it = v.splitn(3, ' ');
+                if let (Some(Ok(total)), Some(Ok(used)), Some(path)) = (
+                    it.next().map(str::parse),
+                    it.next().map(str::parse),
+                    it.next(),
+                ) && !path.is_empty()
+                    && total > 0
+                    && !s.mounts.iter().any(|m| m.path == path)
+                {
+                    s.mounts.push(Mount {
+                        path: path.to_string(),
+                        total,
+                        used,
+                    });
+                }
+            }
+            Some(("proc", v)) => {
+                let mut it = v.split_whitespace();
+                if let (Some(Ok(pid)), Some(Ok(cpu))) =
+                    (it.next().map(str::parse), it.next().map(str::parse))
+                {
+                    let name = it.collect::<Vec<_>>().join(" ");
+                    if !name.is_empty() {
+                        s.procs.push(Proc { pid, cpu, name });
+                    }
+                }
+            }
             Some(("unsupported", _)) => s.unsupported = true,
             _ => {}
         }
     }
+    // `ps` tanpa `--sort` (mis. BusyBox) tidak menghasilkan apa-apa, tetapi
+    // urutkan tetap agar tidak bergantung pada server.
+    s.procs.sort_by(|a, b| {
+        b.cpu
+            .partial_cmp(&a.cpu)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    s.procs.truncate(5);
     s
 }
 
@@ -305,6 +379,48 @@ mod tests {
         // Baris rusak dan server tanpa /proc.
         assert_eq!(parse_live("stat=intr 1 2 3\n").cpu, None);
         assert!(parse_live("unsupported=1\n").unsupported);
+    }
+
+    #[test]
+    fn parses_cores_mounts_and_procs() {
+        let s = parse_live(
+            "stats=cpu0 10 0 10 80 0 0 0 0;cpu1 50 0 0 50 0 0 0 0;cpu 1 2 3 4;\n\
+             mount=1000 400 /\nmount=5000 4500 /mnt/my data\nmount=0 0 /zero\nmount=x 1 /bad\n\
+             proc=12 3.5 nginx\nproc=7 40.0 php-fpm: pool www\nproc=x 1 bad\n",
+        );
+        assert_eq!(s.cores.len(), 2, "baris `cpu` total tidak ikut");
+        assert_eq!(
+            s.cores[1],
+            CpuTimes {
+                total: 100,
+                idle: 50
+            }
+        );
+        assert_eq!(
+            s.mounts,
+            [
+                Mount {
+                    path: "/".into(),
+                    total: 1000,
+                    used: 400
+                },
+                Mount {
+                    path: "/mnt/my data".into(),
+                    total: 5000,
+                    used: 4500
+                },
+            ]
+        );
+        assert_eq!(s.procs.len(), 2);
+        assert_eq!(s.procs[0].name, "php-fpm: pool www", "urut CPU terbesar");
+        assert_eq!(
+            s.procs[1],
+            Proc {
+                pid: 12,
+                cpu: 3.5,
+                name: "nginx".into()
+            }
+        );
     }
 
     #[test]

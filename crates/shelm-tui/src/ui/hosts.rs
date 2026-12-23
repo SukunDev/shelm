@@ -22,6 +22,8 @@ use shelm_core::{HostSpecs, KeyRef};
 
 /// Tinggi panel detail lengkap (termasuk garis pemisah).
 const DETAIL_H: u16 = 8;
+/// Tinggi panel detail di layar tinggi: ruang untuk core, mount, proses.
+const DETAIL_H_TALL: u16 = 12;
 const LINE: Color = Color::Indexed(238);
 
 /// Potong `s` ke `w` kolom dengan `…`.
@@ -66,7 +68,13 @@ pub(crate) fn short_os(os: &str) -> String {
 
 impl App {
     pub(super) fn draw_hosts(&self, f: &mut Frame, area: Rect) {
-        let detail_h = if area.height >= 26 { DETAIL_H } else { 2 };
+        let detail_h = if area.height >= 44 {
+            DETAIL_H_TALL
+        } else if area.height >= 26 {
+            DETAIL_H
+        } else {
+            2
+        };
         let [search, chips, _, grid, detail] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Length(1),
@@ -80,7 +88,7 @@ impl App {
         self.draw_chips(f, chips, &mut geom);
         self.draw_grid(f, grid, &mut geom);
         let selected = self.list.selected_entry();
-        if detail_h == DETAIL_H {
+        if detail_h >= DETAIL_H {
             self.draw_detail(f, detail, selected);
         } else {
             self.draw_summary(f, detail, selected);
@@ -540,6 +548,7 @@ impl App {
                 self.specs.hosts.get(e.source.id()),
                 self.live_for(e.source.id()),
                 right.width as usize,
+                right.height as usize,
             )),
             right,
         );
@@ -620,11 +629,13 @@ impl App {
     }
 }
 
-/// Kolom "Server" di panel detail; `width` = lebar kolom.
+/// Baris bagian "Server" di detail host. Bila tinggi tidak cukup, baris
+/// yang kurang penting dibuang lebih dulu; urutan tampil tetap.
 fn server_lines(
     s: Option<&HostSpecs>,
     live: Option<&LiveState>,
     width: usize,
+    height: usize,
 ) -> Vec<Line<'static>> {
     let label = |l: &str| Span::styled(format!(" {l:<6}"), DIM);
     let Some(s) = s else {
@@ -638,22 +649,26 @@ fn server_lines(
         Some(_) => Span::styled("live", Style::new().fg(theme::OK)),
         None => Span::styled(fmt_ago(s.fetched_at, now_secs()), DIM),
     };
-    let mut out = vec![Line::from(vec![
-        Span::styled(" SERVER  ", theme::title()),
-        age,
-    ])];
+    // (prioritas, baris): angka kecil = lebih penting.
+    let mut out: Vec<(u8, Line<'static>)> = vec![(
+        0,
+        Line::from(vec![Span::styled(" SERVER  ", theme::title()), age]),
+    )];
     if let Some(e) = &s.error {
-        out.push(Line::styled(
-            format!(" Specs unavailable: {e}"),
-            Style::new().fg(theme::WARN),
+        out.push((
+            0,
+            Line::styled(
+                format!(" Specs unavailable: {e}"),
+                Style::new().fg(theme::WARN),
+            ),
         ));
-        return out;
+        return out.into_iter().map(|(_, l)| l).collect();
     }
     let mut os = s.os.clone().unwrap_or_default();
     if let Some(a) = &s.arch {
         os.push_str(&format!(" · {a}"));
     }
-    out.push(Line::from(vec![label("OS"), Span::raw(os)]));
+    out.push((5, Line::from(vec![label("OS"), Span::raw(os)])));
     let live_cpu = live.and_then(|l| l.cpu_pct.map(|p| (p, l)));
     if let Some((pct, l)) = live_cpu {
         // Live: bar + persen + riwayat; model CPU diganti jumlah core.
@@ -684,7 +699,23 @@ fn server_lines(
         if let Some(c) = cores {
             spans.push(Span::styled(c, DIM));
         }
-        out.push(Line::from(spans));
+        out.push((1, Line::from(spans)));
+        // Satu blok per core, warnanya mengikuti beban core itu.
+        if l.core_pct.len() > 1 {
+            let room = width.saturating_sub(12);
+            let shown = l.core_pct.len().min(room);
+            let mut spans = vec![label("Cores")];
+            for &p in &l.core_pct[..shown] {
+                spans.push(Span::styled(
+                    core_block(p).to_string(),
+                    Style::new().fg(theme::level(p.round() as u64)),
+                ));
+            }
+            if shown < l.core_pct.len() {
+                spans.push(Span::styled(format!(" +{}", l.core_pct.len() - shown), DIM));
+            }
+            out.push((4, Line::from(spans)));
+        }
     } else if s.cores.is_some() || s.cpu_model.is_some() {
         let mut parts = Vec::new();
         if let Some(c) = s.cores {
@@ -693,7 +724,10 @@ fn server_lines(
         if let Some(m) = &s.cpu_model {
             parts.push(m.clone());
         }
-        out.push(Line::from(vec![label("CPU"), Span::raw(parts.join(" · "))]));
+        out.push((
+            1,
+            Line::from(vec![label("CPU"), Span::raw(parts.join(" · "))]),
+        ));
     }
     let usage = |name: &str, used: u64, total: u64| {
         let (fill, empty, pct) = bar(used, total, 10);
@@ -707,10 +741,53 @@ fn server_lines(
         ])
     };
     if let (Some(t), Some(a)) = (s.mem_total, s.mem_avail) {
-        out.push(usage("RAM", t.saturating_sub(a), t));
+        let mut line = usage("RAM", t.saturating_sub(a), t);
+        // Riwayat RAM di sisa lebar (M39).
+        if let Some(l) = live.filter(|l| l.mem_history.len() > 1) {
+            let used_w: usize = line.spans.iter().map(|s| s.content.chars().count()).sum();
+            let room = width.saturating_sub(used_w + 1).min(20);
+            if room >= 5 {
+                line.spans.push(Span::styled(
+                    format!(" {}", sparkline(&l.mem_history, room)),
+                    DIM,
+                ));
+            }
+        }
+        out.push((2, line));
     }
     if let (Some(t), Some(u)) = (s.disk_total, s.disk_used) {
-        out.push(usage("Disk", u, t));
+        out.push((2, usage("Disk", u, t)));
+    }
+    // Mount lain selain `/` (M39), maksimal dua baris.
+    let extra: Vec<&shelm_core::specs::Mount> = live
+        .map(|l| l.mounts.iter().filter(|m| m.path != "/").collect())
+        .unwrap_or_default();
+    for m in extra.iter().take(2) {
+        out.push((6, usage(&mount_label(&m.path), m.used, m.total)));
+    }
+    // Proses teratas dalam satu baris.
+    if let Some(l) = live.filter(|l| !l.procs.is_empty()) {
+        let mut text = String::new();
+        let room = width.saturating_sub(8);
+        for (i, p) in l.procs.iter().enumerate() {
+            let pct = format!(" {:.0}%", p.cpu);
+            // Nama pertama yang terlalu panjang dipendekkan agar baris tetap ada.
+            let name = if i == 0 {
+                ellipsize(&p.name, room.saturating_sub(pct.chars().count()))
+            } else {
+                p.name.clone()
+            };
+            let item = format!("{name}{pct}");
+            let sep = if text.is_empty() { "" } else { " · " };
+            if text.chars().count() + sep.chars().count() + item.chars().count() > room {
+                break;
+            }
+            text.push_str(sep);
+            text.push_str(&item);
+        }
+        if !text.is_empty() {
+            out.push((3, Line::from(vec![label("Top"), Span::raw(text)])));
+        }
     }
     let mut misc = Vec::new();
     if let Some(u) = s.uptime {
@@ -722,10 +799,47 @@ fn server_lines(
     if let Some(ip) = &s.ip {
         misc.push(ip.clone());
     }
-    if !misc.is_empty() {
-        out.push(Line::styled(format!(" {}", misc.join(" · ")), DIM));
+    if extra.len() > 2 {
+        misc.push(crate::plural(extra.len() - 2, "more mount", ""));
     }
-    out
+    if !misc.is_empty() {
+        out.push((7, Line::styled(format!(" {}", misc.join(" · ")), DIM)));
+    }
+    fit_by_priority(out, height)
+}
+
+/// Label baris mount (maks 5 kolom, agar ada spasi sebelum bar): path
+/// pendek apa adanya, path panjang dipotong dari kiri (`…cker`) karena
+/// bagian akhirnya yang membedakan.
+fn mount_label(path: &str) -> String {
+    let n = path.chars().count();
+    if n <= 5 {
+        return path.to_string();
+    }
+    let tail: String = path.chars().skip(n - 4).collect();
+    format!("…{tail}")
+}
+
+/// Blok tinggi-rendah untuk satu core (0–100%).
+fn core_block(p: f32) -> char {
+    const BLOCKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    BLOCKS[((p.clamp(0.0, 100.0) / 100.0 * 7.0).round()) as usize]
+}
+
+/// Ambil baris dengan prioritas terkecil sampai `height`, urutan tetap.
+fn fit_by_priority(lines: Vec<(u8, Line<'static>)>, height: usize) -> Vec<Line<'static>> {
+    if lines.len() <= height {
+        return lines.into_iter().map(|(_, l)| l).collect();
+    }
+    let mut order: Vec<usize> = (0..lines.len()).collect();
+    order.sort_by_key(|&i| (lines[i].0, i));
+    let keep: std::collections::HashSet<usize> = order.into_iter().take(height).collect();
+    lines
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| keep.contains(i))
+        .map(|(_, (_, l))| l)
+        .collect()
 }
 
 #[cfg(test)]
@@ -739,6 +853,87 @@ mod tests {
         assert_eq!(short_os("Alpine Linux v3.24"), "Alpine 3.24");
         assert_eq!(short_os("Linux"), "Linux");
         assert_eq!(short_os("Rocky Linux 9.4 (Blue Onyx)"), "Rocky 9.4");
+    }
+
+    fn text(lines: &[Line]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn server_lines_live_extras_and_priority() {
+        use shelm_core::specs::{Mount, Proc};
+        let specs = HostSpecs {
+            os: Some("Debian 12".into()),
+            cores: Some(4),
+            mem_total: Some(4_000_000),
+            mem_avail: Some(1_000_000),
+            disk_total: Some(10_000_000),
+            disk_used: Some(5_000_000),
+            uptime: Some(3600),
+            ..Default::default()
+        };
+        let mut live = LiveState::default();
+        live.cpu_pct = Some(50.0);
+        live.core_pct = vec![0.0, 100.0, 50.0, 10.0];
+        live.mounts = vec![
+            Mount {
+                path: "/".into(),
+                total: 10,
+                used: 5,
+            },
+            Mount {
+                path: "/data".into(),
+                total: 100,
+                used: 90,
+            },
+        ];
+        live.procs = vec![
+            Proc {
+                pid: 1,
+                cpu: 40.0,
+                name: "php-fpm".into(),
+            },
+            Proc {
+                pid: 2,
+                cpu: 3.0,
+                name: "nginx".into(),
+            },
+        ];
+        live.mem_history.extend([10.0, 20.0, 30.0]);
+        let all = text(&server_lines(Some(&specs), Some(&live), 60, 20));
+        assert!(all.iter().any(|l| l.starts_with(" Cores ▁█▅▂")), "{all:#?}");
+        assert!(all.iter().any(|l| l.starts_with(" /data ")), "{all:#?}");
+        assert!(
+            all.iter().any(|l| l == " Top   php-fpm 40% · nginx 3%"),
+            "{all:#?}"
+        );
+        assert!(
+            all.iter().any(|l| l.starts_with(" RAM") && l.contains('▃')),
+            "{all:#?}"
+        );
+        // Tinggi 5: SERVER, CPU, RAM, Disk, Top (OS, Cores, mount, misc dibuang).
+        let few = text(&server_lines(Some(&specs), Some(&live), 60, 5));
+        assert_eq!(few.len(), 5);
+        assert!(few[0].starts_with(" SERVER"));
+        assert!(few[1].starts_with(" CPU"));
+        assert!(few[4].starts_with(" Top"));
+        // Tanpa live: tampilan lama.
+        let cached = text(&server_lines(Some(&specs), None, 60, 20));
+        assert!(
+            !cached
+                .iter()
+                .any(|l| l.starts_with(" Cores") || l.starts_with(" Top"))
+        );
+    }
+
+    #[test]
+    fn mount_labels_keep_the_end() {
+        assert_eq!(mount_label("/data"), "/data");
+        assert_eq!(mount_label("/var/lib/docker"), "…cker");
+        assert_eq!(mount_label("/boot/efi"), "…/efi");
     }
 
     #[test]
