@@ -43,6 +43,11 @@ pub(crate) struct LiveState {
     /// Filesystem nyata dan proses teratas dari sampel terakhir (M39).
     pub mounts: Vec<Mount>,
     pub procs: Vec<Proc>,
+    /// Laju jaringan (byte/detik, terima & kirim) dan interface yang aktif
+    /// (M47/M51).
+    pub net_rate: Option<(f64, f64)>,
+    pub net_ifaces: Vec<String>,
+    last_net: Option<(u64, u64, tokio::time::Instant)>,
     updated: Option<tokio::time::Instant>,
     /// Waktu exec live terakhir dimulai.
     polled: Option<tokio::time::Instant>,
@@ -89,6 +94,24 @@ impl LiveState {
         }
         self.mounts = s.mounts.clone();
         self.procs = s.procs.clone();
+        if !s.net.is_empty() {
+            let rx: u64 = s.net.iter().map(|n| n.rx).sum();
+            let tx: u64 = s.net.iter().map(|n| n.tx).sum();
+            if let Some((prx, ptx, at)) = self.last_net {
+                let secs = now.duration_since(at).as_secs_f64();
+                // Penghitung mundur (interface dibuat ulang): lewati sampel ini.
+                if secs > 0.5 && rx >= prx && tx >= ptx {
+                    self.net_rate = Some(((rx - prx) as f64 / secs, (tx - ptx) as f64 / secs));
+                }
+            }
+            self.last_net = Some((rx, tx, now));
+            self.net_ifaces = s
+                .net
+                .iter()
+                .filter(|n| n.rx + n.tx > 0)
+                .map(|n| n.name.clone())
+                .collect();
+        }
         self.updated = Some(now);
     }
 
@@ -257,6 +280,14 @@ impl App {
             return;
         }
         state.record(&sample, tokio::time::Instant::now());
+        // RAM dari sampel ini saja (bukan riwayat), agar menit tanpa data
+        // RAM tidak diisi angka lama.
+        let mem = match (sample.mem_total, sample.mem_avail) {
+            (Some(t), Some(a)) if t > 0 => Some(t.saturating_sub(a) as f32 * 100.0 / t as f32),
+            _ => None,
+        };
+        let cpu = state.cpu_pct.filter(|_| sample.cpu.is_some());
+        self.metrics_add(&host, cpu, mem);
         // Hanya di memori: specs.json ditulis oleh probe penuh saat connect.
         if self.file.hosts.contains_key(&host) {
             let s = self.specs.hosts.entry(host).or_default();
@@ -278,6 +309,112 @@ impl App {
         if self.specs.hosts.remove(host).is_some() {
             let _ = self.specs.save(&self.paths.specs_file());
         }
+        shelm_core::metrics::remove(&self.paths.metrics_dir(), host);
+        self.metrics_acc.remove(host);
+    }
+}
+
+/// Rata-rata satu menit yang sedang dikumpulkan per host (M47).
+#[derive(Debug, Default)]
+pub(crate) struct MinuteAcc {
+    minute: u32,
+    cpu: (f32, u32),
+    mem: (f32, u32),
+}
+
+impl MinuteAcc {
+    fn point(&self) -> shelm_core::metrics::Point {
+        let avg = |(s, n): (f32, u32)| (n > 0).then(|| s / n as f32);
+        shelm_core::metrics::Point {
+            minute: self.minute,
+            cpu: avg(self.cpu),
+            mem: avg(self.mem),
+        }
+    }
+}
+
+pub(crate) fn now_minute() -> u32 {
+    (now_secs() / 60) as u32
+}
+
+impl App {
+    /// Tambahkan sampel ke rata-rata menit berjalan; menit sebelumnya
+    /// ditulis ke disk saat menit berganti.
+    pub(crate) fn metrics_add(&mut self, host: &str, cpu: Option<f32>, mem: Option<f32>) {
+        if !self.file.hosts.contains_key(host) || (cpu.is_none() && mem.is_none()) {
+            return;
+        }
+        let minute = now_minute();
+        let acc = self.metrics_acc.entry(host.to_string()).or_default();
+        if acc.minute != minute {
+            let done = std::mem::replace(
+                acc,
+                MinuteAcc {
+                    minute,
+                    ..Default::default()
+                },
+            );
+            if done.minute != 0 {
+                self.metrics_write(host, &done);
+            }
+        }
+        let acc = self.metrics_acc.entry(host.to_string()).or_default();
+        if let Some(c) = cpu {
+            acc.cpu.0 += c;
+            acc.cpu.1 += 1;
+        }
+        if let Some(m) = mem {
+            acc.mem.0 += m;
+            acc.mem.1 += 1;
+        }
+    }
+
+    fn metrics_write(&self, host: &str, acc: &MinuteAcc) {
+        let p = acc.point();
+        if p.cpu.is_none() && p.mem.is_none() {
+            return;
+        }
+        if let Err(e) = shelm_core::metrics::record(&self.paths.metrics_dir(), host, p) {
+            debug!(host, error = %e, "gagal menulis riwayat monitoring");
+        }
+        self.metrics_view.borrow_mut().remove(host);
+    }
+
+    /// Saat keluar: tulis menit yang belum selesai.
+    pub(crate) fn metrics_flush_all(&mut self) {
+        let accs = std::mem::take(&mut self.metrics_acc);
+        for (host, acc) in &accs {
+            self.metrics_write(host, acc);
+        }
+    }
+
+    /// Saat start: buang file host yang sudah tidak ada di hosts.toml.
+    pub(crate) fn metrics_prune(&self) {
+        let keep = self.file.hosts.keys().cloned().collect();
+        let n = shelm_core::metrics::prune(&self.paths.metrics_dir(), &keep);
+        if n > 0 {
+            tracing::info!(dibuang = n, "riwayat monitoring host yang dihapus");
+        }
+    }
+
+    /// Titik 24 jam terakhir host (file dibaca ulang paling sering sekali
+    /// per menit), termasuk menit yang sedang berjalan.
+    pub(crate) fn metrics_points(&self, host: &str) -> Vec<shelm_core::metrics::Point> {
+        let now = now_minute();
+        let mut cache = self.metrics_view.borrow_mut();
+        let entry = cache.entry(host.to_string()).or_insert((0, Vec::new()));
+        if entry.0 != now {
+            *entry = (
+                now,
+                shelm_core::metrics::load(&self.paths.metrics_dir(), host, now),
+            );
+        }
+        let mut pts = entry.1.clone();
+        if let Some(acc) = self.metrics_acc.get(host).filter(|a| a.minute == now) {
+            pts.retain(|p| p.minute != now);
+            pts.push(acc.point());
+        }
+        pts
     }
 }
 

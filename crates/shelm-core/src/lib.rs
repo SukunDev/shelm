@@ -10,6 +10,7 @@ pub mod history;
 pub mod hosts;
 pub mod identities;
 pub mod keys;
+pub mod metrics;
 pub mod paths;
 pub mod persist;
 pub mod recent;

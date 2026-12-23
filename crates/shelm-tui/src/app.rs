@@ -168,6 +168,11 @@ pub struct App {
     /// Keyring OS (M43): pengambilan kunci sedang berjalan / sudah gagal
     /// sekali (peringatan tidak diulang).
     pub(crate) keyring_busy: bool,
+    /// Riwayat monitoring (M47): rata-rata menit berjalan per host, dan cache
+    /// titik dari disk untuk tampilan (menit dibaca, titik).
+    pub(crate) metrics_acc: HashMap<String, crate::specs_ui::MinuteAcc>,
+    pub(crate) metrics_view:
+        std::cell::RefCell<HashMap<String, (u32, Vec<shelm_core::metrics::Point>)>>,
     /// Record riwayat koneksi yang masih terbuka per pane (M46).
     pub(crate) history_open: crate::history_ui::OpenHistory,
     pub(crate) keyring_warned: bool,
@@ -319,6 +324,8 @@ impl App {
             silent_blocked: Default::default(),
             keyring_busy: false,
             history_open: Default::default(),
+            metrics_acc: HashMap::new(),
+            metrics_view: Default::default(),
             keyring_warned: false,
             pending_editor: None,
             pending_install: None,
@@ -408,6 +415,8 @@ impl App {
         live_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         // Riwayat koneksi: buang record lama (M46).
         self.history_compact();
+        // Riwayat monitoring host yang sudah dihapus (M47).
+        self.metrics_prune();
         // Keyring OS (M43) lebih dulu: sesi yang dipulihkan bisa butuh vault.
         self.keyring_fetch();
         self.restore_session();

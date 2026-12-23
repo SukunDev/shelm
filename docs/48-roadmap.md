@@ -42,7 +42,7 @@ Fitur besar baru di luar roadmap ini butuh persetujuan user lebih dulu.
 | 1.4 Urutan login | Selesai di M41 | M41 ✔ |
 | 1.5 ProxyCommand di wizard | Selesai di M40 | M40 ✔ |
 | 2.1 Checksum setelah resume | Selesai di M44 | M44 ✔ |
-| 2.2 Riwayat monitoring di disk | Hanya di memori | M47 |
+| 2.2 Riwayat monitoring di disk | Selesai di M47 | M47 ✔ |
 | 2.3 Session log persisten | Selesai di M45 | M45 ✔ |
 | 2.4 Riwayat koneksi | Selesai di M46 | M46 ✔ |
 | 3.1 Port forwarding | Sudah ada (L/R/D, SOCKS4/5, Unix socket, start/stop, laju) | M48 (celah kecil) |
@@ -51,7 +51,7 @@ Fitur besar baru di luar roadmap ini butuh persetujuan user lebih dulu.
 | 3.4 Multi sesi dan split | Sudah ada | — |
 | 4.1–4.2 Theme dan aksen | Satu palet; warna per host sudah ada | M49, M50 |
 | 4.3 Shortcut | Sudah ada (`[keys]`) | — |
-| 4.4 Ringkasan server | Ada, kecuali info jaringan | M51 |
+| 4.4 Ringkasan server | Info jaringan selesai di M47 (M51 digabung) | M47 ✔ |
 | 4.5 Konsistensi UX | Berjalan | M52 |
 
 Masalah arsitektur yang ditemukan:

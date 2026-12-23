@@ -46,6 +46,7 @@ echo "disk=$(df -kP / 2>/dev/null | tail -n 1)"
 [ -r /proc/loadavg ] && echo "load=$(cut -d" " -f1-3 /proc/loadavg)"
 echo "stats=$(grep "^cpu[0-9]" /proc/stat | tr "\n" ";")"
 df -kP -x tmpfs -x devtmpfs -x overlay -x squashfs -x efivarfs 2>/dev/null | tail -n +2 | while read -r f b u a c m; do echo "mount=$b $u $m"; done
+[ -r /proc/net/dev ] && echo "net=$(tail -n +3 /proc/net/dev | tr -s " " | tr "\n" ";")"
 p=$(ps -eo pid=,pcpu=,comm= --sort=-pcpu 2>/dev/null | head -n 5)
 [ -n "$p" ] && echo "$p" | sed "s/^ */proc=/"
 "#;
@@ -79,6 +80,34 @@ pub struct Proc {
     pub name: String,
 }
 
+/// Penghitung byte satu interface jaringan dari `/proc/net/dev` (M47/M51).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetDev {
+    pub name: String,
+    pub rx: u64,
+    pub tx: u64,
+}
+
+/// Isi baris `net=`: `iface: rx_bytes … (8 kolom) tx_bytes …;` per interface.
+/// Loopback dibuang.
+fn parse_net(v: &str) -> Vec<NetDev> {
+    v.split(';')
+        .filter_map(|seg| {
+            let (name, rest) = seg.split_once(':')?;
+            let name = name.trim();
+            let n: Vec<u64> = rest
+                .split_whitespace()
+                .filter_map(|x| x.parse().ok())
+                .collect();
+            (!name.is_empty() && name != "lo" && n.len() >= 9).then(|| NetDev {
+                name: name.to_string(),
+                rx: n[0],
+                tx: n[8],
+            })
+        })
+        .collect()
+}
+
 /// Satu sampel monitoring live.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LiveSample {
@@ -89,6 +118,8 @@ pub struct LiveSample {
     pub mounts: Vec<Mount>,
     /// Proses teratas menurut CPU, terbesar dulu (maks 5).
     pub procs: Vec<Proc>,
+    /// Interface jaringan selain loopback (M47/M51).
+    pub net: Vec<NetDev>,
     pub mem_total: Option<u64>,
     pub mem_avail: Option<u64>,
     pub swap_total: Option<u64>,
@@ -127,6 +158,7 @@ pub fn parse_live(out: &str) -> LiveSample {
         cores: Vec::new(),
         mounts: Vec::new(),
         procs: Vec::new(),
+        net: Vec::new(),
         mem_total: p.mem_total,
         mem_avail: p.mem_avail,
         swap_total: p.swap_total,
@@ -175,6 +207,7 @@ pub fn parse_live(out: &str) -> LiveSample {
                     }
                 }
             }
+            Some(("net", v)) => s.net = parse_net(v),
             Some(("unsupported", _)) => s.unsupported = true,
             _ => {}
         }
@@ -493,5 +526,27 @@ load=0.42 0.35 0.30\nip=10.0.1.10\n";
         assert_eq!(SpecsFile::load(&p).hosts["web"].cores, Some(2));
         std::fs::write(&p, "{bukan json").unwrap();
         assert!(SpecsFile::load(&p).hosts.is_empty());
+    }
+
+    #[test]
+    fn parses_net_dev() {
+        let out = "net= lo: 100 1 0 0 0 0 0 0 100 1 0 0 0 0 0 0; eth0: 5000 10 0 0 0 0 0 0 7000 9 0 0 0 0 0 0; wg0:12 1 0 0 0 0 0 0 34 1 0 0 0 0 0 0;rusak;\n";
+        let s = parse_live(out);
+        assert_eq!(
+            s.net,
+            [
+                NetDev {
+                    name: "eth0".into(),
+                    rx: 5000,
+                    tx: 7000
+                },
+                NetDev {
+                    name: "wg0".into(),
+                    rx: 12,
+                    tx: 34
+                },
+            ]
+        );
+        assert!(LIVE_SCRIPT.contains("/proc/net/dev") && !LIVE_SCRIPT.contains('\''));
     }
 }

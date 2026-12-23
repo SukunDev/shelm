@@ -33,6 +33,7 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `~/.local/state/shelm/snippet-vars.json` | nilai variabel snippet terakhir |
 | `~/.local/state/shelm/snippet-runs/*.txt` | hasil snippet multi-host yang disimpan dengan `s`, permission 0600. Dihapus otomatis setelah `log_retention_days` hari |
 | `~/.local/state/shelm/logs/<host>/*.log` | session log teks bersih (`^a g` atau `log = true`), permission 0600. Dihapus otomatis setelah `log_retention_days` hari |
+| `~/.local/state/shelm/metrics/<host>.bin` | riwayat CPU/RAM per menit, 24 jam, ukuran tetap 11,5 KB per host, permission 0600 |
 | `~/.local/state/shelm/history.jsonl` | riwayat koneksi (host, waktu, durasi, status), permission 0600. Tanpa password, key, atau isi sesi |
 | `~/.local/state/shelm/session.json` | snapshot sesi terakhir (layout, isi layar, folder). **Tidak dienkripsi**, permission 0600 |
 | `~/.local/state/shelm/shelm.log` | log debug. Atur levelnya dengan `SHELM_LOG=debug shelm`. Di atas 5 MB dipindah ke `shelm.log.old` saat start |
@@ -123,6 +124,16 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 - Agar host selalu direkam sejak connect, isi field **Log** dengan `y` di form host atau grup, atau tulis `log = true` di `hosts.toml`. Rekaman berlanjut di file yang sama saat koneksi disambung ulang.
 - **Setelah shelm ditutup dan dibuka lagi**, pane yang sedang merekam (lewat `^a g` atau `log = true`) merekam lagi begitu tersambung, selalu ke **file baru**. File lama tidak pernah ditimpa atau ditambahi. Header file baru berisi `# continued from: <file lama>`, dan muncul flash `Session log resumed in a new file`. Pane yang rekamannya dimatikan dengan `^a g` tetap mati, walau host-nya `log = true`. Setelan `log` di `hosts.toml` tidak berubah; status rekaman per pane disimpan di `session.json`.
 - Saat shelm dibuka, session log dan hasil snippet yang lebih tua dari 90 hari dihapus. Ubah dengan `log_retention_days = 30` di `settings.toml`, atau `0` agar disimpan selamanya.
+
+### Riwayat monitoring dan jaringan
+- Detail host (kolom **SERVER**) menampilkan riwayat CPU dan RAM:
+  - baris `1h`: 12 kolom, masing-masing 5 menit;
+  - baris `24h`: 24 kolom per jam (lebih sedikit bila sempit);
+  - `max` adalah rata-rata per menit tertinggi dalam jendela itu; lonjakan beberapa detik tidak terlihat;
+  - kolom kosong berarti tidak ada data, karena host tidak tersambung saat itu.
+- Riwayat disimpan di disk, jadi tetap terlihat setelah shelm dibuka lagi atau saat host tidak tersambung. Data hanya dikumpulkan selama host tersambung.
+- Penyimpanan: `~/.local/state/shelm/metrics/<host>.bin`, ukurannya tetap 11,5 KB per host (satu slot per menit, 24 jam), permission 0600. File tidak pernah tumbuh, dan file host yang dihapus dibuang saat shelm dibuka.
+- Saat tersambung, baris `Net` menampilkan laju jaringan total semua interface selain loopback: `↓` diterima server, `↑` dikirim server, diikuti nama interface yang aktif.
 
 ### Riwayat koneksi
 - `H` di daftar host (atau palette: **Connection history**) menampilkan koneksi terakhir: waktu mulai, nama host, `user@alamat:port`, jenis (`shell` / `sftp`), durasi, dan status.

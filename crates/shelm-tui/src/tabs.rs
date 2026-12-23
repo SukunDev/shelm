@@ -730,6 +730,7 @@ impl App {
     pub(crate) async fn shutdown(&mut self) {
         self.close_logs();
         self.history_close_all();
+        self.metrics_flush_all();
         let mut conns: Vec<Arc<Connection>> = Vec::new();
         for c in self.shutdown_forwards() {
             if !conns.iter().any(|x| Arc::ptr_eq(x, &c)) {

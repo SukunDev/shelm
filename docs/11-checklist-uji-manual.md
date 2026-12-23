@@ -47,6 +47,7 @@
 - [ ] Resume SFTP (M44) ke VPS sungguhan: putuskan koneksi di tengah upload besar, lanjutkan dengan `r`, lalu baris transfer menampilkan `resumed file verified`; ulangi ke server SFTP-only (mis. penyedia hosting)
 - [ ] Session log (M45): `^a g`, tutup shelm, buka lagi; file log kedua berisi `# continued from:` dan file pertama tidak berubah
 - [ ] Riwayat koneksi (M46): `H` di terminal 80 kolom menampilkan status lengkap; connect ke VPS, putuskan Wi-Fi, lalu status `disconnected`
+- [ ] Riwayat monitoring (M47): biarkan VPS tersambung beberapa jam, tutup shelm, buka lagi tanpa connect; baris `24h` tetap terisi. Baris `Net` saat mengunduh file besar di server
 - [ ] Vault: `P` ganti master password. Password lama yang salah ditolak; setelah berhasil, password lama tidak bisa membuka vault dan host tetap connect tanpa prompt
 - [ ] Keychain: buat key ed25519 (`g`), salin public key (`c`), pasang ke `authorized_keys` VPS, lalu login dengan key itu
 - [ ] Keychain: impor key ber-passphrase (`i`), lalu login tanpa ditanya passphrase lagi

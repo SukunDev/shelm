@@ -570,6 +570,7 @@ impl App {
             Paragraph::new(server_lines(
                 self.specs.hosts.get(e.source.id()),
                 self.live_for(e.source.id()),
+                &self.metrics_points(e.source.id()),
                 right.width as usize,
                 right.height as usize,
             )),
@@ -657,15 +658,32 @@ impl App {
 fn server_lines(
     s: Option<&HostSpecs>,
     live: Option<&LiveState>,
+    hist: &[shelm_core::metrics::Point],
     width: usize,
     height: usize,
 ) -> Vec<Line<'static>> {
     let label = |l: &str| Span::styled(format!(" {l:<6}"), DIM);
+    // Riwayat dari disk (M47): tampil walau specs belum ada atau gagal.
+    let now = crate::specs_ui::now_minute();
+    // Prioritas: saat live, sparkline baris CPU/RAM sudah menunjukkan menit
+    // terakhir, jadi `24h` didahulukan dan `1h` dibuang lebih dulu; tanpa
+    // live keduanya penting (prioritas sama dengan `Net` / `Cores`).
+    let (p1h, p24h) = if live.is_some() { (6u8, 4u8) } else { (4, 4) };
+    let hist_lines: Vec<(u8, Line<'static>)> =
+        [("1h", 60u32, 12usize, p1h), ("24h", 24 * 60, 24, p24h)]
+            .into_iter()
+            .filter_map(|(name, minutes, cols, prio)| {
+                history_line(name, hist, now, minutes, cols, width).map(|l| (prio, l))
+            })
+            .collect();
     let Some(s) = s else {
-        return vec![
+        let mut v = vec![
             Line::styled(" SERVER", theme::title()),
             Line::styled(" No data yet. Specs are fetched on connect.", DIM),
         ];
+        v.extend(hist_lines.into_iter().map(|(_, l)| l));
+        v.truncate(height.max(2));
+        return v;
     };
     // Tanpa titik: titik hijau sudah berarti "ada sesi" di header kiri.
     let age = match live {
@@ -685,7 +703,8 @@ fn server_lines(
                 Style::new().fg(theme::WARN),
             ),
         ));
-        return out.into_iter().map(|(_, l)| l).collect();
+        out.extend(hist_lines);
+        return fit_by_priority(out, height);
     }
     let mut os = s.os.clone().unwrap_or_default();
     if let Some(a) = &s.arch {
@@ -737,7 +756,7 @@ fn server_lines(
             if shown < l.core_pct.len() {
                 spans.push(Span::styled(format!(" +{}", l.core_pct.len() - shown), DIM));
             }
-            out.push((4, Line::from(spans)));
+            out.push((5, Line::from(spans)));
         }
     } else if s.cores.is_some() || s.cpu_model.is_some() {
         let mut parts = Vec::new();
@@ -812,6 +831,35 @@ fn server_lines(
             out.push((3, Line::from(vec![label("Top"), Span::raw(text)])));
         }
     }
+    // Jaringan (M47/M51): laju total semua interface selain loopback.
+    if let Some((rx, tx)) = live.and_then(|l| l.net_rate) {
+        let mut text = format!(
+            "↓ {}  ↑ {}",
+            crate::fwd_ui::human_rate(rx),
+            crate::fwd_ui::human_rate(tx)
+        );
+        if let Some(l) = live.filter(|l| !l.net_ifaces.is_empty()) {
+            let names = l
+                .net_ifaces
+                .iter()
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ");
+            let more = l.net_ifaces.len().saturating_sub(3);
+            let names = if more > 0 {
+                format!("{names} +{more}")
+            } else {
+                names
+            };
+            if text.chars().count() + names.chars().count() + 11 <= width {
+                text.push_str(&format!(" · {names}"));
+            }
+        }
+        out.push((4, Line::from(vec![label("Net"), Span::raw(text)])));
+    }
+    // Riwayat dari disk (M47): 1 jam dan 24 jam, juga saat tidak tersambung.
+    out.extend(hist_lines);
     let mut misc = Vec::new();
     if let Some(u) = s.uptime {
         misc.push(format!("up {}", fmt_duration(u)));
@@ -829,6 +877,60 @@ fn server_lines(
         out.push((7, Line::styled(format!(" {}", misc.join(" · ")), DIM)));
     }
     fit_by_priority(out, height)
+}
+
+/// Satu baris riwayat: `1h    CPU ▁▂▃… max 40% · RAM ▅▅… max 52%`.
+/// Kolom tanpa data berupa spasi. `None` bila jendela itu kosong.
+fn history_line(
+    name: &str,
+    hist: &[shelm_core::metrics::Point],
+    now: u32,
+    minutes: u32,
+    cols: usize,
+    width: usize,
+) -> Option<Line<'static>> {
+    use shelm_core::metrics::summarize;
+    // Label 7, lalu per metrik "CPU " + kolom + " max 100%", pemisah " · ".
+    let room = width.saturating_sub(7 + 2 * 13 + 3) / 2;
+    let both = room >= 6;
+    let n = if both {
+        cols.min(room)
+    } else {
+        cols.min(width.saturating_sub(7 + 13))
+    };
+    if n < 4 {
+        return None;
+    }
+    let s = summarize(hist, now, minutes, n);
+    s.cpu_max.or(s.mem_max)?;
+    let spark = |v: &[Option<f32>]| -> String {
+        const BLOCKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+        v.iter()
+            .map(|p| match p {
+                Some(p) => BLOCKS[((p.clamp(0.0, 100.0) / 100.0 * 7.0).round()) as usize],
+                None => ' ',
+            })
+            .collect()
+    };
+    let mut spans = vec![Span::styled(format!(" {name:<6}"), DIM)];
+    let mut metric = |label: &str, vals: &[Option<f32>], max: Option<f32>| {
+        let Some(m) = max else { return };
+        let m_u = m.round() as u64;
+        if spans.len() > 1 {
+            spans.push(Span::styled(" · ", DIM));
+        }
+        spans.push(Span::styled(format!("{label} "), DIM));
+        spans.push(Span::styled(
+            spark(vals),
+            Style::new().fg(theme::level(m_u)),
+        ));
+        spans.push(Span::styled(format!(" max {m_u}%"), DIM));
+    };
+    metric("CPU", &s.cpu, s.cpu_max);
+    if both {
+        metric("RAM", &s.mem, s.mem_max);
+    }
+    Some(Line::from(spans))
 }
 
 /// Label baris mount (maks 5 kolom, agar ada spasi sebelum bar): path
@@ -886,6 +988,72 @@ mod tests {
     }
 
     #[test]
+    fn history_and_net_rows() {
+        use shelm_core::metrics::Point;
+        let specs = HostSpecs {
+            os: Some("Debian 12".into()),
+            mem_total: Some(4_000_000),
+            mem_avail: Some(1_000_000),
+            ..Default::default()
+        };
+        let now = crate::specs_ui::now_minute();
+        let hist: Vec<Point> = (0..60u32)
+            .map(|i| Point {
+                minute: now - 59 + i,
+                cpu: Some(if i == 59 { 90.0 } else { 10.0 }),
+                mem: Some(50.0),
+            })
+            .chain([Point {
+                minute: now - 600,
+                cpu: Some(30.0),
+                mem: None,
+            }])
+            .collect();
+        let mut live = LiveState::default();
+        live.net_rate = Some((1_572_864.0, 512.0));
+        live.net_ifaces = vec!["eth0".into(), "wg0".into()];
+        let all = text(&server_lines(Some(&specs), Some(&live), &hist, 80, 20));
+        let h1 = all.iter().find(|l| l.starts_with(" 1h")).expect("baris 1h");
+        assert!(
+            h1.contains("CPU ")
+                && h1.contains("max 90%")
+                && h1.contains("RAM ")
+                && h1.contains("max 50%"),
+            "{h1}"
+        );
+        let h24 = all
+            .iter()
+            .find(|l| l.starts_with(" 24h"))
+            .expect("baris 24h");
+        assert!(h24.contains("max 90%"), "{h24}");
+        assert!(
+            all.iter()
+                .any(|l| l == " Net   ↓ 1.5 MB/s  ↑ 512 B/s · eth0, wg0"),
+            "{all:#?}"
+        );
+        // Live dan tinggi terbatas: 24h tetap ada, 1h dibuang lebih dulu.
+        let short = text(&server_lines(Some(&specs), Some(&live), &hist, 80, 5));
+        assert!(short.iter().any(|l| l.starts_with(" 24h")), "{short:#?}");
+        assert!(!short.iter().any(|l| l.starts_with(" 1h")), "{short:#?}");
+        // Tanpa riwayat: tidak ada baris 1h / 24h. Sempit: hanya CPU.
+        let none = text(&server_lines(Some(&specs), None, &[], 80, 20));
+        assert!(
+            !none
+                .iter()
+                .any(|l| l.starts_with(" 1h") || l.starts_with(" 24h"))
+        );
+        // Tanpa specs: riwayat tetap tampil di bawah pesan "No data yet".
+        let nospecs = text(&server_lines(None, None, &hist, 80, 20));
+        assert!(nospecs.iter().any(|l| l.starts_with(" 1h")), "{nospecs:#?}");
+        let narrow = text(&server_lines(Some(&specs), None, &hist, 30, 20));
+        let n1 = narrow
+            .iter()
+            .find(|l| l.starts_with(" 1h"))
+            .expect("baris 1h sempit");
+        assert!(n1.contains("CPU") && !n1.contains("RAM"), "{n1}");
+    }
+
+    #[test]
     fn server_lines_live_extras_and_priority() {
         use shelm_core::specs::{Mount, Proc};
         let specs = HostSpecs {
@@ -926,7 +1094,7 @@ mod tests {
             },
         ];
         live.mem_history.extend([10.0, 20.0, 30.0]);
-        let all = text(&server_lines(Some(&specs), Some(&live), 60, 20));
+        let all = text(&server_lines(Some(&specs), Some(&live), &[], 60, 20));
         assert!(all.iter().any(|l| l.starts_with(" Cores ▁█▅▂")), "{all:#?}");
         assert!(all.iter().any(|l| l.starts_with(" /data ")), "{all:#?}");
         assert!(
@@ -938,13 +1106,13 @@ mod tests {
             "{all:#?}"
         );
         // Tinggi 5: SERVER, CPU, RAM, Disk, Top (OS, Cores, mount, misc dibuang).
-        let few = text(&server_lines(Some(&specs), Some(&live), 60, 5));
+        let few = text(&server_lines(Some(&specs), Some(&live), &[], 60, 5));
         assert_eq!(few.len(), 5);
         assert!(few[0].starts_with(" SERVER"));
         assert!(few[1].starts_with(" CPU"));
         assert!(few[4].starts_with(" Top"));
         // Tanpa live: tampilan lama.
-        let cached = text(&server_lines(Some(&specs), None, 60, 20));
+        let cached = text(&server_lines(Some(&specs), None, &[], 60, 20));
         assert!(
             !cached
                 .iter()
