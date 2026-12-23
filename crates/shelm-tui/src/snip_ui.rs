@@ -25,8 +25,39 @@ pub struct HostPicker {
     pub selected: usize,
     /// Kunci host yang dicentang.
     pub checked: BTreeSet<String>,
-    /// Menunggu konfirmasi host produksi.
+    /// Menunggu konfirmasi: jumlah host produksi yang dicentang (boleh 0
+    /// bila hanya karena perintah berisiko).
     pub confirm_prod: Option<usize>,
+    /// Pola berisiko di script (M48).
+    pub risky: Vec<String>,
+}
+
+/// Teks pola berisiko untuk konfirmasi: `Risky command: rm -rf` /
+/// `Risky commands: rm -rf, dd, mkfs +2 more` (M48).
+pub(crate) fn risky_text(hits: &[String]) -> String {
+    let shown: Vec<&str> = hits
+        .iter()
+        .take(3)
+        .map(|h| if h == ":(){" { "fork bomb" } else { h.as_str() })
+        .collect();
+    let mut list = shown.join(", ");
+    if hits.len() > 3 {
+        list.push_str(&format!(" +{} more", hits.len() - 3));
+    }
+    let noun = if hits.len() == 1 {
+        "Risky command"
+    } else {
+        "Risky commands"
+    };
+    format!("{noun}: {list}")
+}
+
+/// Snippet berisiko yang menunggu konfirmasi sebelum dijalankan di pane (M48).
+pub struct RunConfirm {
+    pub sid: String,
+    pub action: RunAction,
+    pub script: String,
+    pub hits: Vec<String>,
 }
 
 /// Satu baris di panel snippet.
@@ -55,6 +86,8 @@ pub struct SnipPanel {
     pub selected: usize,
     pub form: Option<Form>,
     pub confirm_delete: Option<String>,
+    /// Konfirmasi perintah berisiko (M48).
+    pub confirm_run: Option<RunConfirm>,
     pub picker: Option<HostPicker>,
     /// Form isian variabel `{{nama}}` sebelum snippet dijalankan.
     pub vars: Option<VarPrompt>,
@@ -370,16 +403,17 @@ impl App {
 
     pub(crate) fn open_snippets(&mut self) {
         let in_tab = self.live_session().is_some();
-        self.modal = Some(Modal::Snippets(SnipPanel {
+        self.modal = Some(Modal::Snippets(Box::new(SnipPanel {
             filter: LineInput::default(),
             filtering: false,
             selected: 0,
             form: None,
             confirm_delete: None,
+            confirm_run: None,
             picker: None,
             vars: None,
             in_tab,
-        }));
+        })));
     }
 
     fn host_names(&self, keys: &[String]) -> Vec<String> {
@@ -440,14 +474,29 @@ impl App {
             self.picker_key(k);
             return;
         }
+        if let Some(c) = p.confirm_run.take() {
+            // Hanya `y` yang menjalankan: Enter tidak, agar tidak terlewat.
+            match k.code {
+                KeyCode::Char('y') => {
+                    self.run_in_panes(&c.sid, &c.script, true, c.action == RunAction::RunAll)
+                }
+                KeyCode::Char('n') | KeyCode::Esc => {}
+                _ => self.flash("Snippet not run · press y to confirm", false),
+            }
+            return;
+        }
         if let Some(sid) = p.confirm_delete.take() {
             if matches!(k.code, KeyCode::Char('y') | KeyCode::Enter) {
                 let mut file = self.snippets.clone();
-                file.snippets.remove(&sid);
+                let name = file
+                    .snippets
+                    .remove(&sid)
+                    .map(|s| s.name)
+                    .unwrap_or_default();
                 match file.save(&self.paths.snippets_file()) {
                     Ok(()) => {
                         self.snippets = file;
-                        self.flash("Snippet deleted", false);
+                        self.flash(format!("Snippet \"{name}\" deleted"), false);
                     }
                     Err(e) => self.flash(format!("Failed to save: {e:#}"), true),
                 }
@@ -576,6 +625,22 @@ impl App {
 
     /// Jalankan script (variabel sudah diisi) sesuai `action`.
     fn dispatch_run(&mut self, sid: &str, action: RunAction, script: String) {
+        // Perintah berisiko (M48): tanya dulu sebelum benar-benar dijalankan.
+        // Tempel tidak menjalankan apa-apa, jadi tidak ditanya.
+        if matches!(action, RunAction::Run | RunAction::RunAll) {
+            let hits = shelm_core::snippets::risky_hits(&script, &self.settings.risky_patterns());
+            if !hits.is_empty() {
+                if let Some(Modal::Snippets(p)) = &mut self.modal {
+                    p.confirm_run = Some(RunConfirm {
+                        sid: sid.to_string(),
+                        action,
+                        script,
+                        hits,
+                    });
+                }
+                return;
+            }
+        }
         match action {
             RunAction::Paste => self.run_in_panes(sid, &script, false, false),
             RunAction::Run => self.run_in_panes(sid, &script, true, false),
@@ -678,6 +743,7 @@ impl App {
             };
             checked.extend(current);
         }
+        let risky = shelm_core::snippets::risky_hits(&script, &self.settings.risky_patterns());
         if let Some(Modal::Snippets(p)) = &mut self.modal {
             p.picker = Some(HostPicker {
                 sid: sid.to_string(),
@@ -685,6 +751,7 @@ impl App {
                 selected: 0,
                 checked,
                 confirm_prod: None,
+                risky,
             });
         }
     }
@@ -701,8 +768,10 @@ impl App {
         let Some(pk) = &mut p.picker else { return };
         if pk.confirm_prod.is_some() {
             pk.confirm_prod = None;
-            if matches!(k.code, KeyCode::Char('y')) {
-                self.launch_picker();
+            match k.code {
+                KeyCode::Char('y') => self.launch_picker(),
+                KeyCode::Char('n') | KeyCode::Esc => {}
+                _ => self.flash("Snippet not run · press y to confirm", false),
             }
             return;
         }
@@ -734,7 +803,7 @@ impl App {
                     .filter(|(k, prod)| *prod && pk.checked.contains(k))
                     .count();
                 if pk.checked.is_empty() {
-                } else if prod > 0 {
+                } else if prod > 0 || !pk.risky.is_empty() {
                     pk.confirm_prod = Some(prod);
                 } else {
                     self.launch_picker();
@@ -1038,7 +1107,8 @@ impl App {
         {
             p.selected = pos;
         }
-        self.flash("Snippet saved", false);
+        let name = self.snippets.snippets[&sid].name.clone();
+        self.flash(format!("Snippet \"{name}\" saved"), false);
     }
 }
 
@@ -1144,5 +1214,24 @@ mod tests {
         assert_eq!(strip_ansi(b"\x1b]0;title\x07x"), "x");
         assert_eq!(strip_ansi(b"10%\r50%\r100%\ndone"), "100%\ndone");
         assert_eq!(strip_ansi(b"a\tb\x08c"), "a\tbc");
+    }
+}
+
+#[cfg(test)]
+mod m48_tests {
+    use super::risky_text;
+
+    #[test]
+    fn risky_text_singular_plural_and_more() {
+        let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(risky_text(&v(&["rm -rf"])), "Risky command: rm -rf");
+        assert_eq!(
+            risky_text(&v(&["rm -rf", "reboot"])),
+            "Risky commands: rm -rf, reboot"
+        );
+        assert_eq!(
+            risky_text(&v(&["rm -rf", "dd", ":(){", "mkfs", "halt"])),
+            "Risky commands: rm -rf, dd, fork bomb +2 more"
+        );
     }
 }

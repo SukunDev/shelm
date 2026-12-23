@@ -25,6 +25,7 @@ jiff.workspace = true
 ureq.workspace = true
 tar.workspace = true
 flate2.workspace = true
+secret-service.workspace = true
 
 [dev-dependencies]
 toml.workspace = true

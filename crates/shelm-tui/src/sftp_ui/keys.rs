@@ -1,6 +1,6 @@
 //! Penanganan tombol pane SFTP: navigasi, input baris, dan konfirmasi.
 
-use super::jobs::{Op, open_dir, start_copy, viewer_jobs};
+use super::jobs::{Op, open_dir, start_copy, start_copy_to, viewer_jobs};
 use super::*;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -234,6 +234,7 @@ pub(super) fn sftp_browse_key(
             let items = p.targets(show);
             request_copy(v, items, jobs, flash);
         }
+        KeyCode::Char('T') => copy_again(v, jobs, flash),
         KeyCode::Char('C') => {
             let mut n = 0;
             for t in v
@@ -253,6 +254,41 @@ pub(super) fn sftp_browse_key(
         }
         _ => {}
     }
+}
+
+/// `T`: salin ulang dari awal file yang checksum-nya beda setelah resume
+/// (transfer terbaru yang punya file seperti itu), M44.
+fn copy_again(v: &mut SftpView, jobs: &mut Vec<Job>, flash: &mut Option<(String, bool)>) {
+    let Some(t) = v.transfers.iter_mut().rev().find(|t| !t.retry.is_empty()) else {
+        *flash = Some(("No files with a checksum mismatch".into(), false));
+        return;
+    };
+    let pairs = std::mem::take(&mut t.retry);
+    let src_side = 1 - t.dst_side;
+    // Satu transfer per folder tujuan (copy rekursif bisa punya banyak).
+    let mut groups: Vec<(String, Vec<Item>)> = Vec::new();
+    for c in &pairs {
+        let dir = files::parent(&c.dst);
+        let item = Item {
+            path: c.src.clone(),
+            is_dir: false,
+            size: c.size,
+        };
+        match groups.iter_mut().find(|(d, _)| *d == dir) {
+            Some((_, items)) => items.push(item),
+            None => groups.push((dir, vec![item])),
+        }
+    }
+    for (dir, items) in groups {
+        start_copy_to(v, src_side, items, dir, CopyMode::Overwrite, jobs);
+    }
+    *flash = Some((
+        format!(
+            "Copying {} again from the start",
+            crate::plural(pairs.len(), "file", "")
+        ),
+        false,
+    ));
 }
 
 /// Salin `items` dari panel aktif ke panel seberang; tanya dulu bila ada

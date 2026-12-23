@@ -1,10 +1,11 @@
 //! Tab berisi pane: terminal, overlay sambung ulang, dan copy mode.
 
-use super::{ACCENT, DIM, centered, highlight, key};
+use super::theme;
+use super::{accent, centered, dim, highlight, key};
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
 
@@ -22,7 +23,7 @@ impl App {
 
         // Garis pemisah: isi seluruh area dengan latar, pane menimpanya.
         if multi {
-            let sep = Style::new().fg(Color::DarkGray);
+            let sep = Style::new().fg(theme::muted());
             let buf = f.buffer_mut();
             for y in area.y..area.bottom() {
                 for x in area.x..area.right() {
@@ -50,14 +51,14 @@ impl App {
 
         // Sorot pemisah di sekeliling pane aktif.
         if multi && let Some((_, r)) = rects.iter().find(|(id, _)| *id == tab.focus) {
-            let accent = tab
+            let host_color = tab
                 .pane(tab.focus)
                 .and_then(|p| self.pane_color(p))
                 .map(super::theme::host_accent);
             let hl = Style::new().fg(if tab.broadcast {
-                Color::Red
+                super::theme::danger()
             } else {
-                accent.unwrap_or(ACCENT)
+                host_color.unwrap_or(accent())
             });
             let buf = f.buffer_mut();
             let mut paint = |x: u16, y: u16| {
@@ -111,14 +112,14 @@ impl App {
                 let text = Text::from(vec![
                     Line::from(Span::styled(
                         format!("◐ Connecting to {}@{}:{}…", t.user, t.host, t.port),
-                        Style::new().fg(Color::Yellow),
+                        Style::new().fg(theme::warn()),
                     )),
                     Line::raw(""),
                     Line::from(vec![
                         key("Esc"),
-                        Span::styled(" cancel  ·  ", DIM),
+                        Span::styled(" cancel  ·  ", dim()),
                         key("^a w"),
-                        Span::styled(" hosts", DIM),
+                        Span::styled(" hosts", dim()),
                     ]),
                 ]);
                 f.render_widget(
@@ -131,16 +132,16 @@ impl App {
                 let text = Text::from(vec![
                     Line::from(Span::styled(
                         format!("✖ {msg}"),
-                        Style::new().fg(Color::Red),
+                        Style::new().fg(theme::danger()),
                     )),
                     Line::raw(""),
                     Line::from(vec![
                         key("r"),
-                        Span::styled(" reconnect  ·  ", DIM),
+                        Span::styled(" reconnect  ·  ", dim()),
                         key("x"),
-                        Span::styled(" close  ·  ", DIM),
+                        Span::styled(" close  ·  ", dim()),
                         key("Esc"),
-                        Span::styled(" hosts", DIM),
+                        Span::styled(" hosts", dim()),
                     ]),
                 ]);
                 let w = r.width.saturating_sub(2);
@@ -178,27 +179,27 @@ impl App {
             if fresh_restore {
                 Line::from(Span::styled(
                     format!("↻ {}", lost.reason),
-                    Style::new().fg(ACCENT).bold(),
+                    Style::new().fg(accent()).bold(),
                 ))
             } else {
                 Line::from(Span::styled(
                     format!("⚠ {}", lost.reason),
-                    Style::new().fg(Color::Yellow).bold(),
+                    Style::new().fg(theme::warn()).bold(),
                 ))
             },
             Line::raw(status),
         ];
         if let Some(err) = &lost.last_error {
-            lines.push(Line::from(Span::styled(format!("Failed: {err}"), DIM)));
+            lines.push(Line::from(Span::styled(format!("Failed: {err}"), dim())));
         }
         lines.push(Line::raw(""));
         lines.push(Line::from(vec![
             key("Enter"),
-            Span::styled(" now  ·  ", DIM),
+            Span::styled(" now  ·  ", dim()),
             key("Esc"),
-            Span::styled(" cancel  ·  ", DIM),
+            Span::styled(" cancel  ·  ", dim()),
             key("x"),
-            Span::styled(" close", DIM),
+            Span::styled(" close", dim()),
         ]));
         let w = r.width.saturating_sub(2).min(64);
         // Tinggi mengikuti teks yang di-wrap, agar baris tombol tidak
@@ -223,7 +224,7 @@ impl App {
                 .block(
                     Block::bordered()
                         .border_type(BorderType::Rounded)
-                        .border_style(Style::new().fg(Color::Yellow)),
+                        .border_style(Style::new().fg(theme::warn())),
                 ),
             area,
         );
@@ -244,7 +245,7 @@ impl App {
         if let Some(pos) = to_screen(copy.cursor)
             && let Some(cell) = buf.cell_mut(pos)
         {
-            cell.set_style(Style::new().fg(Color::Black).bg(Color::Yellow));
+            cell.set_style(Style::new().fg(theme::on_warn()).bg(theme::warn()));
         }
     }
 }

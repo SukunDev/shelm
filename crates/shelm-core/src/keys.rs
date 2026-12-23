@@ -13,6 +13,28 @@ use crate::hosts::{slug, unique_id};
 /// Awalan nilai field `key` yang merujuk keychain: `key = "vault:deploy"`.
 pub const VAULT_PREFIX: &str = "vault:";
 
+/// Sumber sertifikat OpenSSH untuk login (M42).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum CertRef {
+    /// Tidak diatur: untuk key file, pakai `<key>-cert.pub` bila ada
+    /// (seperti OpenSSH).
+    #[default]
+    Auto,
+    /// Dimatikan (`certificate = ""` / `-` di form).
+    Off,
+    /// File sertifikat di disk.
+    File(PathBuf),
+    /// Isi sertifikat dari keychain (`keys.toml`).
+    Inline(String),
+}
+
+/// Path sertifikat bawaan OpenSSH untuk key file: `<key>-cert.pub`.
+pub fn default_cert_path(key: &Path) -> PathBuf {
+    let mut s = key.as_os_str().to_owned();
+    s.push("-cert.pub");
+    s.into()
+}
+
 /// Rujukan private key yang dipakai login.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyRef {
@@ -51,6 +73,9 @@ pub struct KeyMeta {
     pub fingerprint: String,
     /// Baris public key OpenSSH (aman dibagikan).
     pub public: String,
+    /// Sertifikat OpenSSH untuk key ini (isi `*-cert.pub`, publik), M42.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

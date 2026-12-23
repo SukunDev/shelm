@@ -2,12 +2,15 @@
 //! setting dari group, identitas, keychain, vault, forward, snippet, dan
 //! parser `~/.ssh/config` untuk impor eksplisit.
 
+pub mod auth;
 pub mod cleanup;
 pub mod color;
 pub mod forwards;
+pub mod history;
 pub mod hosts;
 pub mod identities;
 pub mod keys;
+pub mod metrics;
 pub mod paths;
 pub mod persist;
 pub mod recent;
@@ -23,7 +26,7 @@ pub use color::{HostColor, NamedColor};
 pub use forwards::{Forward, ForwardKind, ForwardsFile};
 pub use hosts::{Defaults, Group, Host, HostsFile};
 pub use identities::{IdentitiesFile, Identity};
-pub use keys::{KeyMeta, KeyRef, KeysFile};
+pub use keys::{CertRef, KeyMeta, KeyRef, KeysFile};
 pub use paths::Paths;
 pub use recent::RecentFile;
 pub use settings::{KeySpec, KeysConfig, LogFullscreen, SettingsFile};
@@ -55,6 +58,12 @@ pub struct HostTarget {
     pub color: Option<HostColor>,
     /// Perintah lokal sebagai transport, belum diekspansi (`%h` dst.).
     pub proxy_command: Option<String>,
+    /// Urutan metode login (M41); kosong = [`auth::DEFAULT_ORDER`].
+    pub auth: Vec<auth::AuthMethod>,
+    /// Sertifikat OpenSSH untuk login dengan key (M42).
+    pub certificate: keys::CertRef,
+    /// Nama host di known_hosts menggantikan alamat (`HostKeyAlias`), M42.
+    pub host_key_alias: Option<String>,
 }
 
 impl HostTarget {
@@ -82,6 +91,15 @@ impl HostTarget {
             }
         }
         Some(out)
+    }
+
+    /// Urutan metode login yang dipakai saat connect.
+    pub fn auth_order(&self) -> &[auth::AuthMethod] {
+        if self.auth.is_empty() {
+            &auth::DEFAULT_ORDER
+        } else {
+            &self.auth
+        }
     }
 
     /// Nama entri vault untuk password login.

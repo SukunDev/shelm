@@ -2,6 +2,7 @@
 
 mod dialogs;
 mod forwards;
+mod history;
 pub(crate) mod hosts;
 mod import;
 mod manager;
@@ -68,10 +69,13 @@ impl App {
     fn draw_tabs(&self, f: &mut Frame, area: Rect) {
         let mut spans = vec![Span::styled(
             " shelm ",
-            Style::new().fg(Color::Black).bg(ACCENT).bold(),
+            Style::new().fg(theme::on_accent()).bg(accent()).bold(),
         )];
         let hosts_style = if self.view == View::Hosts {
-            Style::new().fg(Color::Black).bg(Color::White).bold()
+            Style::new()
+                .fg(theme::inverse_fg())
+                .bg(theme::inverse_bg())
+                .bold()
         } else {
             Style::new()
         };
@@ -79,13 +83,16 @@ impl App {
         spans.push(Span::styled(" ≡ Hosts ", hosts_style));
         for (i, t) in self.tabs.iter().enumerate() {
             let (sym, color) = match t.status() {
-                TabStatus::Connecting => ("◐", Color::Yellow),
-                TabStatus::Live => ("●", Color::Green),
-                TabStatus::Ended => ("✖", Color::Red),
+                TabStatus::Connecting => ("◐", theme::warn()),
+                TabStatus::Live => ("●", theme::ok()),
+                TabStatus::Ended => ("✖", theme::danger()),
             };
             let active = self.view == View::Tab(i);
             let base = if active {
-                Style::new().fg(Color::Black).bg(Color::White).bold()
+                Style::new()
+                    .fg(theme::inverse_fg())
+                    .bg(theme::inverse_bg())
+                    .bold()
             } else {
                 Style::new()
             };
@@ -100,32 +107,32 @@ impl App {
             }
             spans.push(Span::styled(sym, base.fg(color)));
             if t.panes.iter().any(|p| is_logging(&p.log)) {
-                spans.push(Span::styled("◉", base.fg(Color::Red)));
+                spans.push(Span::styled("◉", base.fg(theme::danger())));
             }
             spans.push(Span::styled(
                 if t.activity { "* " } else { " " },
-                base.fg(Color::Yellow),
+                base.fg(theme::warn()),
             ));
         }
         let mut right: Vec<Span> = Vec::new();
         if let Some(r) = self.newer_release() {
             right.push(Span::styled(
                 format!(" ↑ update {} ", r.version),
-                Style::new().fg(ACCENT).bold(),
+                Style::new().fg(accent()).bold(),
             ));
         }
         let running = self.running_forwards();
         if running > 0 {
             right.push(Span::styled(
                 format!(" ⇄ {} ", crate::plural(running, "forward", "")),
-                Style::new().fg(Color::Magenta),
+                Style::new().fg(theme::tag()),
             ));
         }
         if self.vault.exists() {
             let (text, color) = if self.vault.is_unlocked() {
-                (" vault: unlocked ", Color::Green)
+                (" vault: unlocked ", theme::ok())
             } else {
-                (" vault: locked ", Color::DarkGray)
+                (" vault: locked ", theme::muted())
             };
             right.push(Span::styled(text, Style::new().fg(color)));
         }
@@ -138,7 +145,7 @@ impl App {
             spans.extend(right);
         }
         f.render_widget(
-            Paragraph::new(Line::from(spans)).style(Style::new().bg(Color::Black)),
+            Paragraph::new(Line::from(spans)).style(Style::new().bg(theme::bar_bg())),
             area,
         );
     }
@@ -146,9 +153,9 @@ impl App {
     fn draw_status(&self, f: &mut Frame, area: Rect) {
         if let Some(fl) = &self.flash {
             let style = if fl.error {
-                Style::new().fg(Color::Red)
+                Style::new().fg(theme::danger())
             } else {
-                Style::new().fg(Color::Green)
+                Style::new().fg(theme::ok())
             };
             f.render_widget(
                 Paragraph::new(Span::styled(format!(" {}", fl.text), style)),
@@ -159,7 +166,7 @@ impl App {
         let line = if self.prefix.is_armed() {
             let mut s = vec![Span::styled(
                 " PREFIX ",
-                Style::new().fg(Color::Black).bg(Color::Yellow).bold(),
+                Style::new().fg(theme::on_warn()).bg(theme::warn()).bold(),
             )];
             let p = self.prefix.keymap().prefix_label();
             let send = format!("send {p}");
@@ -215,7 +222,7 @@ impl App {
                 View::Tab(_) if self.copy.is_some() => {
                     let mut s = vec![Span::styled(
                         " COPY ",
-                        Style::new().fg(Color::Black).bg(Color::Magenta).bold(),
+                        Style::new().fg(theme::on_tag()).bg(theme::tag()).bold(),
                     )];
                     s.extend(hints(&[
                         ("hjkl", "move"),
@@ -232,25 +239,31 @@ impl App {
                     if t.broadcast {
                         s.push(Span::styled(
                             " BROADCAST ",
-                            Style::new().fg(Color::White).bg(Color::Red).bold(),
+                            Style::new()
+                                .fg(theme::on_danger())
+                                .bg(theme::danger())
+                                .bold(),
                         ));
                     }
                     if t.zoom {
                         s.push(Span::styled(
                             " ZOOM ",
-                            Style::new().fg(Color::Black).bg(Color::Yellow).bold(),
+                            Style::new().fg(theme::on_warn()).bg(theme::warn()).bold(),
                         ));
                     }
                     if t.focused().is_some_and(|p| is_logging(&p.log)) {
                         s.push(Span::styled(
                             " REC ",
-                            Style::new().fg(Color::White).bg(Color::Red).bold(),
+                            Style::new()
+                                .fg(theme::on_danger())
+                                .bg(theme::danger())
+                                .bold(),
                         ));
                     }
                     if let Some(p) = t.focused() {
                         s.push(Span::styled(
                             format!(" {}@{}:{} ", p.target.user, p.target.host, p.target.port),
-                            Style::new().fg(ACCENT),
+                            Style::new().fg(accent()),
                         ));
                         if let Some(title) = &p.title {
                             s.push(Span::raw(format!("{title} ")));
@@ -260,7 +273,7 @@ impl App {
                             if off > 0 {
                                 s.push(Span::styled(
                                     format!("[scroll +{off}] "),
-                                    Style::new().fg(Color::Yellow),
+                                    Style::new().fg(theme::warn()),
                                 ));
                             }
                         }
@@ -268,7 +281,7 @@ impl App {
                     if t.panes.len() > 1 {
                         s.push(Span::styled(
                             format!("[{}] ", crate::plural(t.panes.len(), "pane", "")),
-                            DIM,
+                            dim(),
                         ));
                     }
                     s.extend(hints_owned(vec![
@@ -304,7 +317,7 @@ impl App {
                 ]);
                 let block = Block::bordered()
                     .border_type(BorderType::Rounded)
-                    .border_style(Style::new().fg(Color::Yellow))
+                    .border_style(Style::new().fg(theme::warn()))
                     .title(" Confirm ");
                 f.render_widget(Paragraph::new(text).centered().block(block), r);
             }
@@ -316,6 +329,7 @@ impl App {
             Modal::Snippets(p) => self.draw_snippets(f, p, area),
             Modal::Import(d) => self.draw_import(f, d, area),
             Modal::Palette(p) => self.draw_palette(f, p, area),
+            Modal::History(p) => self.draw_history(f, p, area),
             Modal::Help => {
                 let rows = self.help_rows();
                 let to_line = |(k, d): &(String, String)| -> Line<'static> {
@@ -324,7 +338,7 @@ impl App {
                     } else {
                         Line::from(vec![
                             Span::raw("  "),
-                            Span::styled(format!("{k:<HELP_KEY_W$}"), Style::new().fg(ACCENT)),
+                            Span::styled(format!("{k:<HELP_KEY_W$}"), Style::new().fg(accent())),
                             Span::raw(d.clone()),
                         ])
                     }
@@ -333,7 +347,7 @@ impl App {
                 let split = rows.iter().position(|(k, d)| k.is_empty() && d.is_empty());
                 let block = Block::bordered()
                     .border_type(BorderType::Rounded)
-                    .border_style(Style::new().fg(ACCENT))
+                    .border_style(Style::new().fg(accent()))
                     .title(" Help ")
                     .title_bottom(Line::from(" press any key ").centered());
                 match split {
@@ -368,7 +382,7 @@ impl App {
     }
 }
 
-use theme::{ACCENT, DIM};
+use theme::{accent, dim};
 
 fn centered(area: Rect, w: u16, h: u16) -> Rect {
     let w = w.min(area.width);
@@ -498,6 +512,7 @@ impl App {
                 "manage identities/groups/keychain",
             ),
             (Keys(H, &[A::ToggleVault]), "lock / unlock vault"),
+            (Keys(H, &[A::History]), "connection history"),
             (Keys(H, &[A::ChangePassword]), "change master password"),
             (
                 Fixed("hjkl / arrows"),
@@ -548,7 +563,7 @@ impl App {
             ),
             (
                 Keys(S, &[A::ScrollUp, A::ScrollDown]),
-                "scroll history up / down",
+                "scroll output up / down",
             ),
             (PrefixTwice, ""),
             (Keys(S, &[A::Palette]), "command palette"),
@@ -660,19 +675,19 @@ fn hints_owned(items: Vec<Option<(String, String)>>) -> Vec<Span<'static>> {
     let mut out = vec![Span::raw(" ")];
     for (i, (k, d)) in items.into_iter().flatten().enumerate() {
         if i > 0 {
-            out.push(Span::styled(" · ", DIM));
+            out.push(Span::styled(" · ", dim()));
         }
         out.push(Span::styled(
             k,
-            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+            Style::new().fg(accent()).add_modifier(Modifier::BOLD),
         ));
-        out.push(Span::styled(format!(" {d}"), DIM));
+        out.push(Span::styled(format!(" {d}"), dim()));
     }
     out
 }
 
 fn key(k: &str) -> Span<'_> {
-    Span::styled(k, Style::new().fg(ACCENT).add_modifier(Modifier::BOLD))
+    Span::styled(k, Style::new().fg(accent()).add_modifier(Modifier::BOLD))
 }
 
 /// "k1 desk1 · k2 desk2" untuk status bar.
@@ -680,10 +695,10 @@ fn hints<'a>(items: &[(&'a str, &'a str)]) -> Vec<Span<'a>> {
     let mut out = vec![Span::raw(" ")];
     for (i, (k, d)) in items.iter().enumerate() {
         if i > 0 {
-            out.push(Span::styled(" · ", DIM));
+            out.push(Span::styled(" · ", dim()));
         }
         out.push(key(k));
-        out.push(Span::styled(format!(" {d}"), DIM));
+        out.push(Span::styled(format!(" {d}"), dim()));
     }
     out
 }
@@ -732,7 +747,11 @@ fn dialog(
 /// Baris input "› ••••" dan kolom kursornya (relatif terhadap area dalam).
 fn input_line<'a>(input: &LineInput, width: usize, active: bool) -> (Line<'a>, u16) {
     let (text, cur) = input.view(width);
-    let marker = if active { Style::new().fg(ACCENT) } else { DIM };
+    let marker = if active {
+        Style::new().fg(accent())
+    } else {
+        dim()
+    };
     (
         Line::from(vec![Span::styled("› ", marker), Span::raw(text)]),
         2 + cur as u16,
@@ -775,7 +794,7 @@ fn highlight(f: &mut Frame, offset: i32, r: Rect, a: (i32, u16), b: (i32, u16)) 
         };
         for col in c0..=c1.min(r.width.saturating_sub(1)) {
             if let Some(cell) = buf.cell_mut((r.x + col, r.y + row as u16)) {
-                cell.set_style(Style::new().fg(Color::Black).bg(Color::Cyan));
+                cell.set_style(Style::new().fg(theme::on_accent()).bg(theme::accent()));
             }
         }
     }

@@ -52,6 +52,8 @@ pub enum AppEvent {
     Live(String, Result<shelm_core::specs::LiveSample, String>),
     /// Hasil derivasi dua kunci untuk ganti master password.
     VaultRekey(Result<crate::vault_pw::RekeyKeys, String>),
+    /// Hasil operasi keyring OS (M43).
+    Keyring(crate::keyring_ui::KeyringEvent),
     /// Hasil derivasi kunci vault (dijalankan di thread terpisah).
     VaultKey(
         crate::vault_ui::KdfPurpose,

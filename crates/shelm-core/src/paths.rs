@@ -75,6 +75,16 @@ impl Paths {
     }
 
     /// Waktu connect terakhir per host.
+    /// Riwayat monitoring per host (M47).
+    pub fn metrics_dir(&self) -> PathBuf {
+        self.recent_file().with_file_name("metrics")
+    }
+
+    /// Riwayat koneksi (M46).
+    pub fn history_file(&self) -> PathBuf {
+        self.recent_file().with_file_name("history.jsonl")
+    }
+
     pub fn recent_file(&self) -> PathBuf {
         self.state_dir.join("recent.json")
     }

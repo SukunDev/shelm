@@ -2,7 +2,7 @@
 //! detail host terpilih di bawah.
 
 use super::key;
-use super::theme::{self, ACCENT, DIM, MUTED, SURFACE_SEL, TAG};
+use super::theme::{self, accent, dim, muted, surface_sel, tag};
 
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
@@ -24,7 +24,6 @@ use shelm_core::{HostSpecs, KeyRef};
 const DETAIL_H: u16 = 8;
 /// Tinggi panel detail di layar tinggi: ruang untuk core, mount, proses.
 const DETAIL_H_TALL: u16 = 12;
-const LINE: Color = Color::Indexed(238);
 
 /// Potong `s` ke `w` kolom dengan `…`.
 pub(crate) fn ellipsize(s: &str, w: usize) -> String {
@@ -102,19 +101,19 @@ impl App {
             SortMode::Recent => "sort by recently used",
         };
         let right = Line::from(vec![
-            Span::styled(sort, DIM),
-            Span::styled(" o ", Style::new().fg(ACCENT)),
+            Span::styled(sort, dim()),
+            Span::styled(" o ", Style::new().fg(accent())),
         ]);
         let rw = right.width() as u16;
         let [left, r] =
             Layout::horizontal([Constraint::Min(10), Constraint::Length(rw)]).areas(area);
         let icon = Span::styled(
             " ⌕ ",
-            Style::new().fg(if self.searching { ACCENT } else { MUTED }),
+            Style::new().fg(if self.searching { accent() } else { muted() }),
         );
         let field_w = left.width.saturating_sub(4) as usize;
         let line = if self.list.query().is_empty() && !self.searching {
-            Line::from(vec![icon, Span::styled("Search hosts…  /", DIM)])
+            Line::from(vec![icon, Span::styled("Search hosts…  /", dim())])
         } else {
             let (text, cur) = self.search.view(field_w);
             if self.searching && self.prompts.is_empty() && self.modal.is_none() {
@@ -153,19 +152,19 @@ impl App {
         let buf = f.buffer_mut();
         let mut x = area.x + 1;
         if start > 0 {
-            buf.set_string(x, area.y, "‹", DIM);
+            buf.set_string(x, area.y, "‹", dim());
             x += 2;
         }
         for (i, label) in labels.iter().enumerate().skip(start) {
             let w = label.chars().count() as u16;
             if x + w > limit {
-                buf.set_string(x, area.y, "›", DIM);
+                buf.set_string(x, area.y, "›", dim());
                 break;
             }
             let style = if i == active {
                 theme::chip(true)
             } else if matches!(chips[i].filter, Filter::Tag(_)) {
-                Style::new().fg(TAG)
+                Style::new().fg(tag())
             } else {
                 theme::chip(false)
             };
@@ -177,7 +176,7 @@ impl App {
             area.right().saturating_sub(hint.len() as u16),
             area.y,
             hint,
-            DIM,
+            dim(),
         );
     }
 
@@ -210,7 +209,7 @@ impl App {
         for (label, idx) in &sections {
             let head = Line::from(vec![
                 Span::styled(label.to_uppercase(), theme::title()),
-                Span::styled(format!(" · {}", idx.len()), DIM),
+                Span::styled(format!(" · {}", idx.len()), dim()),
             ]);
             buf.set_line(0, y, &head, inner.width);
             for (n, &vi) in idx.iter().enumerate() {
@@ -249,10 +248,15 @@ impl App {
         }
         // Masih ada kartu di atas/bawah.
         if scroll > 0 {
-            out.set_string(area.right().saturating_sub(1), area.y, "▲", DIM);
+            out.set_string(area.right().saturating_sub(1), area.y, "▲", dim());
         }
         if scroll < max_scroll {
-            out.set_string(area.right().saturating_sub(1), area.bottom() - 1, "▼", DIM);
+            out.set_string(
+                area.right().saturating_sub(1),
+                area.bottom() - 1,
+                "▼",
+                dim(),
+            );
         }
     }
 
@@ -274,7 +278,7 @@ impl App {
                 r.width.saturating_sub(2),
                 r.height.saturating_sub(2),
             );
-            buf.set_style(fill, Style::new().bg(SURFACE_SEL));
+            buf.set_style(fill, Style::new().bg(surface_sel()));
         }
         let w = inner.width as usize;
         let (sym, color) = self.host_status(&e.source);
@@ -291,14 +295,14 @@ impl App {
         let pad = w.saturating_sub(2 + name.chars().count() + when.chars().count());
         let mut name_style = Style::new().add_modifier(Modifier::BOLD);
         if selected {
-            name_style = name_style.fg(ACCENT);
+            name_style = name_style.fg(accent());
         }
         let line1 = Line::from(vec![
             Span::styled(sym, Style::new().fg(color)),
             Span::raw(" "),
             Span::styled(name, name_style),
             Span::raw(" ".repeat(pad)),
-            Span::styled(when, DIM),
+            Span::styled(when, dim()),
         ]);
         let port = if e.target.port == 22 {
             String::new()
@@ -308,12 +312,12 @@ impl App {
         let addr = format!("{}@{}{port}", e.target.user, e.target.host);
         let line2 = Line::from(Span::styled(
             ellipsize(&addr, w),
-            Style::new().fg(Color::Gray),
+            Style::new().fg(theme::subtle()),
         ));
         let line3 = if let Some(err) = &e.error {
             Line::from(Span::styled(
                 ellipsize(&format!("✖ {err}"), w),
-                Style::new().fg(theme::DANGER),
+                Style::new().fg(theme::danger()),
             ))
         } else {
             let specs = self.specs.hosts.get(e.source.id());
@@ -344,7 +348,7 @@ impl App {
                 if let Some(ram) = ram {
                     let ram_s = format!("RAM {ram}%");
                     if used + 3 + ram_s.chars().count() <= w {
-                        spans.push(Span::styled(" · ", DIM));
+                        spans.push(Span::styled(" · ", dim()));
                         used += 3 + ram_s.chars().count();
                         spans.push(Span::styled(ram_s, Style::new().fg(theme::level(ram))));
                     }
@@ -356,12 +360,12 @@ impl App {
             }
             if !tags.is_empty() && used + 4 < w {
                 if used > 0 {
-                    spans.push(Span::styled(" · ", DIM));
+                    spans.push(Span::styled(" · ", dim()));
                     used += 3;
                 }
                 spans.push(Span::styled(
                     ellipsize(&tags, w - used),
-                    Style::new().fg(TAG),
+                    Style::new().fg(tag()),
                 ));
             }
             Line::from(spans)
@@ -385,15 +389,27 @@ impl App {
             } else {
                 format!("\"{}\"", self.list.query())
             };
+            // `Esc` hanya menghapus kata pencarian; `[ ]` mengikuti `[keys]`.
+            let mut keys_line = Vec::new();
+            if !self.list.query().is_empty() {
+                keys_line.extend([key("Esc"), Span::raw(" clear search   ")]);
+            }
+            if let Some((k, d)) = self.hint(
+                crate::actions::Scope::Hosts,
+                &[
+                    crate::actions::Action::FilterPrev,
+                    crate::actions::Action::FilterNext,
+                ],
+                "change filter",
+                false,
+            ) {
+                let style = key(&k).style;
+                keys_line.extend([Span::styled(k, style), Span::raw(format!(" {d}"))]);
+            }
             vec![
-                Line::styled(format!("No hosts match {what}"), DIM),
+                Line::styled(format!("No hosts match {what}"), dim()),
                 Line::raw(""),
-                Line::from(vec![
-                    key("Esc"),
-                    Span::raw(" clear search   "),
-                    key("[ ]"),
-                    Span::raw(" change filter"),
-                ]),
+                Line::from(keys_line),
             ]
         };
         let h = (lines.len() as u16).min(area.height);
@@ -418,17 +434,17 @@ impl App {
                         .map(|k| k.name.as_str())
                         .unwrap_or(id)
                 ),
-                Style::new().fg(theme::OK),
+                Style::new().fg(theme::ok()),
             ),
             Some(KeyRef::File(p)) => Span::raw(super::tilde(&p.display().to_string())),
-            None => Span::styled("password", DIM),
+            None => Span::styled("password", dim()),
         }
     }
 
     fn draw_detail(&self, f: &mut Frame, area: Rect, e: Option<&Entry>) {
         let block = Block::new()
             .borders(Borders::TOP)
-            .border_style(Style::new().fg(LINE));
+            .border_style(Style::new().fg(theme::line()));
         let inner = block.inner(area);
         f.render_widget(block, area);
         let Some(e) = e else { return };
@@ -440,9 +456,9 @@ impl App {
         .areas(inner);
         for y in sep.y..sep.bottom() {
             f.buffer_mut()
-                .set_string(sep.x, y, "│", Style::new().fg(LINE));
+                .set_string(sep.x, y, "│", Style::new().fg(theme::line()));
         }
-        let label = |l: &str| Span::styled(format!(" {l:<9}"), DIM);
+        let label = |l: &str| Span::styled(format!(" {l:<9}"), dim());
         let t = &e.target;
         let (sym, color) = self.host_status(&e.source);
         let open = self
@@ -466,13 +482,13 @@ impl App {
         if open > 0 {
             head.push(Span::styled(
                 format!("  · {}", crate::plural(open, "active session", "")),
-                Style::new().fg(theme::OK),
+                Style::new().fg(theme::ok()),
             ));
         }
         if let Some(at) = e.last_used {
             head.push(Span::styled(
                 format!("  · used {}", ago(now_secs().saturating_sub(at))),
-                DIM,
+                dim(),
             ));
         }
         let mut lines = vec![Line::from(head)];
@@ -481,24 +497,40 @@ impl App {
         } else {
             format!(":{}", t.port)
         };
-        lines.push(Line::from(vec![
+        let mut addr_line = vec![
             label("Address"),
             Span::raw(format!("{}@{}{port}", t.user, t.host)),
-        ]));
+        ];
+        if let Some(a) = &t.host_key_alias {
+            addr_line.push(Span::styled(format!("  · host key alias {a}"), dim()));
+        }
+        lines.push(Line::from(addr_line));
         let mut key_line = vec![label("Key"), self.key_label(e)];
+        // Sertifikat yang akan dipakai (M42).
+        let has_cert = match &t.certificate {
+            shelm_core::CertRef::File(_) | shelm_core::CertRef::Inline(_) => true,
+            shelm_core::CertRef::Auto => matches!(
+                &t.key,
+                Some(shelm_core::KeyRef::File(k)) if shelm_core::keys::default_cert_path(k).is_file()
+            ),
+            shelm_core::CertRef::Off => false,
+        };
+        if has_cert {
+            key_line.push(Span::styled("  · certificate", dim()));
+        }
         if let Some(k) = t.password_key()
             && self.vault.contains(&k)
         {
-            key_line.push(Span::styled("  · password in vault", DIM));
+            key_line.push(Span::styled("  · password in vault", dim()));
         }
         lines.push(Line::from(key_line));
         let mut grp = vec![label("Group"), Span::raw(e.group_label.clone())];
         if let Some(i) = t.identity.as_deref() {
-            grp.push(Span::styled("  · identity ", DIM));
+            grp.push(Span::styled("  · identity ", dim()));
             grp.push(Span::raw(self.ids.display(i).to_string()));
         }
         if !e.host.tags.is_empty() {
-            grp.push(Span::styled("  · ", DIM));
+            grp.push(Span::styled("  · ", dim()));
             grp.push(Span::styled(
                 e.host
                     .tags
@@ -506,7 +538,7 @@ impl App {
                     .map(|t| format!("#{t}"))
                     .collect::<Vec<_>>()
                     .join(" "),
-                Style::new().fg(TAG),
+                Style::new().fg(tag()),
             ));
         }
         lines.push(Line::from(grp));
@@ -519,13 +551,20 @@ impl App {
                 .join(" → ");
             lines.push(Line::from(vec![
                 label("Jump"),
-                Span::styled(via, Style::new().fg(TAG)),
+                Span::styled(via, Style::new().fg(tag())),
             ]));
         }
         if let Some(c) = &t.proxy_command {
             lines.push(Line::from(vec![
                 label("Proxy"),
-                Span::styled(c.clone(), Style::new().fg(TAG)),
+                Span::styled(c.clone(), Style::new().fg(tag())),
+            ]));
+        }
+        // Urutan login hanya ditampilkan bila tidak bawaan (M41).
+        if t.auth_order() != shelm_core::auth::DEFAULT_ORDER {
+            lines.push(Line::from(vec![
+                label("Login"),
+                Span::raw(shelm_core::auth::display(t.auth_order())),
             ]));
         }
         if let Some(s) = &t.startup {
@@ -534,12 +573,12 @@ impl App {
         if let Some(err) = &e.error {
             lines.push(Line::styled(
                 format!(" ✖ {err}"),
-                Style::new().fg(theme::DANGER),
+                Style::new().fg(theme::danger()),
             ));
         } else if let Some(w) = &e.warning {
             lines.push(Line::styled(
                 format!(" ⚠ {w}"),
-                Style::new().fg(theme::WARN),
+                Style::new().fg(theme::warn()),
             ));
         }
         f.render_widget(Paragraph::new(lines), left);
@@ -547,6 +586,7 @@ impl App {
             Paragraph::new(server_lines(
                 self.specs.hosts.get(e.source.id()),
                 self.live_for(e.source.id()),
+                &self.metrics_points(e.source.id()),
                 right.width as usize,
                 right.height as usize,
             )),
@@ -557,11 +597,11 @@ impl App {
     fn draw_summary(&self, f: &mut Frame, area: Rect, e: Option<&Entry>) {
         let block = Block::new()
             .borders(Borders::TOP)
-            .border_style(Style::new().fg(LINE));
+            .border_style(Style::new().fg(theme::line()));
         let inner = block.inner(area);
         f.render_widget(block, area);
         let Some(e) = e else { return };
-        let sep = || Span::styled(" · ", DIM);
+        let sep = || Span::styled(" · ", dim());
         let mut spans = vec![
             Span::raw(" "),
             Span::styled(e.host.name.clone(), theme::title()),
@@ -593,17 +633,17 @@ impl App {
                 spans.extend([sep(), Span::raw(format!("Disk {}%", bar(u, t, 1).2))]);
             }
         }
-        spans.extend([sep(), Span::styled("key ", DIM), self.key_label(e)]);
+        spans.extend([sep(), Span::styled("key ", dim()), self.key_label(e)]);
         if let Some(j) = e.target.jumps.last() {
             spans.extend([
                 sep(),
-                Span::styled(format!("via {}", j.host), Style::new().fg(TAG)),
+                Span::styled(format!("via {}", j.host), Style::new().fg(tag())),
             ]);
         }
         if e.target.proxy_command.is_some() {
             spans.extend([
                 sep(),
-                Span::styled("via proxy command", Style::new().fg(TAG)),
+                Span::styled("via proxy command", Style::new().fg(tag())),
             ]);
         }
         f.render_widget(Paragraph::new(Line::from(spans)), inner);
@@ -611,7 +651,7 @@ impl App {
 
     /// Simbol status host berdasarkan tab yang terbuka.
     pub(super) fn host_status(&self, src: &Source) -> (&'static str, Color) {
-        let mut best = ("○", MUTED);
+        let mut best = ("○", muted());
         for p in self
             .tabs
             .iter()
@@ -619,9 +659,9 @@ impl App {
             .filter(|p| &p.source == src)
         {
             match p.state {
-                PaneState::Live { .. } | PaneState::Sftp(_) => return ("●", theme::OK),
+                PaneState::Live { .. } | PaneState::Sftp(_) => return ("●", theme::ok()),
                 PaneState::Snippet(_) => {}
-                PaneState::Connecting | PaneState::Lost(_) => best = ("◐", theme::WARN),
+                PaneState::Connecting | PaneState::Lost(_) => best = ("◐", theme::warn()),
                 PaneState::Ended { .. } => {}
             }
         }
@@ -634,20 +674,37 @@ impl App {
 fn server_lines(
     s: Option<&HostSpecs>,
     live: Option<&LiveState>,
+    hist: &[shelm_core::metrics::Point],
     width: usize,
     height: usize,
 ) -> Vec<Line<'static>> {
-    let label = |l: &str| Span::styled(format!(" {l:<6}"), DIM);
+    let label = |l: &str| Span::styled(format!(" {l:<6}"), dim());
+    // Riwayat dari disk (M47): tampil walau specs belum ada atau gagal.
+    let now = crate::specs_ui::now_minute();
+    // Prioritas: saat live, sparkline baris CPU/RAM sudah menunjukkan menit
+    // terakhir, jadi `24h` didahulukan dan `1h` dibuang lebih dulu; tanpa
+    // live keduanya penting (prioritas sama dengan `Net` / `Cores`).
+    let (p1h, p24h) = if live.is_some() { (6u8, 4u8) } else { (4, 4) };
+    let hist_lines: Vec<(u8, Line<'static>)> =
+        [("1h", 60u32, 12usize, p1h), ("24h", 24 * 60, 24, p24h)]
+            .into_iter()
+            .filter_map(|(name, minutes, cols, prio)| {
+                history_line(name, hist, now, minutes, cols, width).map(|l| (prio, l))
+            })
+            .collect();
     let Some(s) = s else {
-        return vec![
+        let mut v = vec![
             Line::styled(" SERVER", theme::title()),
-            Line::styled(" No data yet. Specs are fetched on connect.", DIM),
+            Line::styled(" No data yet. Specs are fetched on connect.", dim()),
         ];
+        v.extend(hist_lines.into_iter().map(|(_, l)| l));
+        v.truncate(height.max(2));
+        return v;
     };
     // Tanpa titik: titik hijau sudah berarti "ada sesi" di header kiri.
     let age = match live {
-        Some(_) => Span::styled("live", Style::new().fg(theme::OK)),
-        None => Span::styled(fmt_ago(s.fetched_at, now_secs()), DIM),
+        Some(_) => Span::styled("live", Style::new().fg(theme::ok())),
+        None => Span::styled(fmt_ago(s.fetched_at, now_secs()), dim()),
     };
     // (prioritas, baris): angka kecil = lebih penting.
     let mut out: Vec<(u8, Line<'static>)> = vec![(
@@ -659,10 +716,11 @@ fn server_lines(
             0,
             Line::styled(
                 format!(" Specs unavailable: {e}"),
-                Style::new().fg(theme::WARN),
+                Style::new().fg(theme::warn()),
             ),
         ));
-        return out.into_iter().map(|(_, l)| l).collect();
+        out.extend(hist_lines);
+        return fit_by_priority(out, height);
     }
     let mut os = s.os.clone().unwrap_or_default();
     if let Some(a) = &s.arch {
@@ -689,7 +747,7 @@ fn server_lines(
         let mut spans = vec![
             label("CPU"),
             Span::styled(fill, Style::new().fg(theme::level(pct_u))),
-            Span::styled(empty, DIM),
+            Span::styled(empty, dim()),
             Span::raw(format!(" {pct_u:>3}% ")),
             Span::styled(
                 sparkline(&l.history, spark_w),
@@ -697,7 +755,7 @@ fn server_lines(
             ),
         ];
         if let Some(c) = cores {
-            spans.push(Span::styled(c, DIM));
+            spans.push(Span::styled(c, dim()));
         }
         out.push((1, Line::from(spans)));
         // Satu blok per core, warnanya mengikuti beban core itu.
@@ -712,9 +770,12 @@ fn server_lines(
                 ));
             }
             if shown < l.core_pct.len() {
-                spans.push(Span::styled(format!(" +{}", l.core_pct.len() - shown), DIM));
+                spans.push(Span::styled(
+                    format!(" +{}", l.core_pct.len() - shown),
+                    dim(),
+                ));
             }
-            out.push((4, Line::from(spans)));
+            out.push((5, Line::from(spans)));
         }
     } else if s.cores.is_some() || s.cpu_model.is_some() {
         let mut parts = Vec::new();
@@ -735,9 +796,9 @@ fn server_lines(
         Line::from(vec![
             label(name),
             Span::styled(fill, Style::new().fg(color)),
-            Span::styled(empty, DIM),
+            Span::styled(empty, dim()),
             Span::raw(format!(" {}/{} ", fmt_kb(used), fmt_kb(total))),
-            Span::styled(format!("{pct}%"), DIM),
+            Span::styled(format!("{pct}%"), dim()),
         ])
     };
     if let (Some(t), Some(a)) = (s.mem_total, s.mem_avail) {
@@ -749,7 +810,7 @@ fn server_lines(
             if room >= 5 {
                 line.spans.push(Span::styled(
                     format!(" {}", sparkline(&l.mem_history, room)),
-                    DIM,
+                    dim(),
                 ));
             }
         }
@@ -789,6 +850,35 @@ fn server_lines(
             out.push((3, Line::from(vec![label("Top"), Span::raw(text)])));
         }
     }
+    // Jaringan (M47/M51): laju total semua interface selain loopback.
+    if let Some((rx, tx)) = live.and_then(|l| l.net_rate) {
+        let mut text = format!(
+            "↓ {}  ↑ {}",
+            crate::fwd_ui::human_rate(rx),
+            crate::fwd_ui::human_rate(tx)
+        );
+        if let Some(l) = live.filter(|l| !l.net_ifaces.is_empty()) {
+            let names = l
+                .net_ifaces
+                .iter()
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ");
+            let more = l.net_ifaces.len().saturating_sub(3);
+            let names = if more > 0 {
+                format!("{names} +{more}")
+            } else {
+                names
+            };
+            if text.chars().count() + names.chars().count() + 11 <= width {
+                text.push_str(&format!(" · {names}"));
+            }
+        }
+        out.push((4, Line::from(vec![label("Net"), Span::raw(text)])));
+    }
+    // Riwayat dari disk (M47): 1 jam dan 24 jam, juga saat tidak tersambung.
+    out.extend(hist_lines);
     let mut misc = Vec::new();
     if let Some(u) = s.uptime {
         misc.push(format!("up {}", fmt_duration(u)));
@@ -803,9 +893,63 @@ fn server_lines(
         misc.push(crate::plural(extra.len() - 2, "more mount", ""));
     }
     if !misc.is_empty() {
-        out.push((7, Line::styled(format!(" {}", misc.join(" · ")), DIM)));
+        out.push((7, Line::styled(format!(" {}", misc.join(" · ")), dim())));
     }
     fit_by_priority(out, height)
+}
+
+/// Satu baris riwayat: `1h    CPU ▁▂▃… max 40% · RAM ▅▅… max 52%`.
+/// Kolom tanpa data berupa spasi. `None` bila jendela itu kosong.
+fn history_line(
+    name: &str,
+    hist: &[shelm_core::metrics::Point],
+    now: u32,
+    minutes: u32,
+    cols: usize,
+    width: usize,
+) -> Option<Line<'static>> {
+    use shelm_core::metrics::summarize;
+    // Label 7, lalu per metrik "CPU " + kolom + " max 100%", pemisah " · ".
+    let room = width.saturating_sub(7 + 2 * 13 + 3) / 2;
+    let both = room >= 6;
+    let n = if both {
+        cols.min(room)
+    } else {
+        cols.min(width.saturating_sub(7 + 13))
+    };
+    if n < 4 {
+        return None;
+    }
+    let s = summarize(hist, now, minutes, n);
+    s.cpu_max.or(s.mem_max)?;
+    let spark = |v: &[Option<f32>]| -> String {
+        const BLOCKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+        v.iter()
+            .map(|p| match p {
+                Some(p) => BLOCKS[((p.clamp(0.0, 100.0) / 100.0 * 7.0).round()) as usize],
+                None => ' ',
+            })
+            .collect()
+    };
+    let mut spans = vec![Span::styled(format!(" {name:<6}"), dim())];
+    let mut metric = |label: &str, vals: &[Option<f32>], max: Option<f32>| {
+        let Some(m) = max else { return };
+        let m_u = m.round() as u64;
+        if spans.len() > 1 {
+            spans.push(Span::styled(" · ", dim()));
+        }
+        spans.push(Span::styled(format!("{label} "), dim()));
+        spans.push(Span::styled(
+            spark(vals),
+            Style::new().fg(theme::level(m_u)),
+        ));
+        spans.push(Span::styled(format!(" max {m_u}%"), dim()));
+    };
+    metric("CPU", &s.cpu, s.cpu_max);
+    if both {
+        metric("RAM", &s.mem, s.mem_max);
+    }
+    Some(Line::from(spans))
 }
 
 /// Label baris mount (maks 5 kolom, agar ada spasi sebelum bar): path
@@ -863,6 +1007,72 @@ mod tests {
     }
 
     #[test]
+    fn history_and_net_rows() {
+        use shelm_core::metrics::Point;
+        let specs = HostSpecs {
+            os: Some("Debian 12".into()),
+            mem_total: Some(4_000_000),
+            mem_avail: Some(1_000_000),
+            ..Default::default()
+        };
+        let now = crate::specs_ui::now_minute();
+        let hist: Vec<Point> = (0..60u32)
+            .map(|i| Point {
+                minute: now - 59 + i,
+                cpu: Some(if i == 59 { 90.0 } else { 10.0 }),
+                mem: Some(50.0),
+            })
+            .chain([Point {
+                minute: now - 600,
+                cpu: Some(30.0),
+                mem: None,
+            }])
+            .collect();
+        let mut live = LiveState::default();
+        live.net_rate = Some((1_572_864.0, 512.0));
+        live.net_ifaces = vec!["eth0".into(), "wg0".into()];
+        let all = text(&server_lines(Some(&specs), Some(&live), &hist, 80, 20));
+        let h1 = all.iter().find(|l| l.starts_with(" 1h")).expect("baris 1h");
+        assert!(
+            h1.contains("CPU ")
+                && h1.contains("max 90%")
+                && h1.contains("RAM ")
+                && h1.contains("max 50%"),
+            "{h1}"
+        );
+        let h24 = all
+            .iter()
+            .find(|l| l.starts_with(" 24h"))
+            .expect("baris 24h");
+        assert!(h24.contains("max 90%"), "{h24}");
+        assert!(
+            all.iter()
+                .any(|l| l == " Net   ↓ 1.5 MB/s  ↑ 512 B/s · eth0, wg0"),
+            "{all:#?}"
+        );
+        // Live dan tinggi terbatas: 24h tetap ada, 1h dibuang lebih dulu.
+        let short = text(&server_lines(Some(&specs), Some(&live), &hist, 80, 5));
+        assert!(short.iter().any(|l| l.starts_with(" 24h")), "{short:#?}");
+        assert!(!short.iter().any(|l| l.starts_with(" 1h")), "{short:#?}");
+        // Tanpa riwayat: tidak ada baris 1h / 24h. Sempit: hanya CPU.
+        let none = text(&server_lines(Some(&specs), None, &[], 80, 20));
+        assert!(
+            !none
+                .iter()
+                .any(|l| l.starts_with(" 1h") || l.starts_with(" 24h"))
+        );
+        // Tanpa specs: riwayat tetap tampil di bawah pesan "No data yet".
+        let nospecs = text(&server_lines(None, None, &hist, 80, 20));
+        assert!(nospecs.iter().any(|l| l.starts_with(" 1h")), "{nospecs:#?}");
+        let narrow = text(&server_lines(Some(&specs), None, &hist, 30, 20));
+        let n1 = narrow
+            .iter()
+            .find(|l| l.starts_with(" 1h"))
+            .expect("baris 1h sempit");
+        assert!(n1.contains("CPU") && !n1.contains("RAM"), "{n1}");
+    }
+
+    #[test]
     fn server_lines_live_extras_and_priority() {
         use shelm_core::specs::{Mount, Proc};
         let specs = HostSpecs {
@@ -903,7 +1113,7 @@ mod tests {
             },
         ];
         live.mem_history.extend([10.0, 20.0, 30.0]);
-        let all = text(&server_lines(Some(&specs), Some(&live), 60, 20));
+        let all = text(&server_lines(Some(&specs), Some(&live), &[], 60, 20));
         assert!(all.iter().any(|l| l.starts_with(" Cores ▁█▅▂")), "{all:#?}");
         assert!(all.iter().any(|l| l.starts_with(" /data ")), "{all:#?}");
         assert!(
@@ -915,13 +1125,13 @@ mod tests {
             "{all:#?}"
         );
         // Tinggi 5: SERVER, CPU, RAM, Disk, Top (OS, Cores, mount, misc dibuang).
-        let few = text(&server_lines(Some(&specs), Some(&live), 60, 5));
+        let few = text(&server_lines(Some(&specs), Some(&live), &[], 60, 5));
         assert_eq!(few.len(), 5);
         assert!(few[0].starts_with(" SERVER"));
         assert!(few[1].starts_with(" CPU"));
         assert!(few[4].starts_with(" Top"));
         // Tanpa live: tampilan lama.
-        let cached = text(&server_lines(Some(&specs), None, 60, 20));
+        let cached = text(&server_lines(Some(&specs), None, &[], 60, 20));
         assert!(
             !cached
                 .iter()

@@ -67,6 +67,7 @@ pub enum Field {
     NewGroup,
     Tags,
     Jump,
+    Proxy,
     Startup,
     Log,
     Color,
@@ -118,6 +119,8 @@ pub struct HostWizard {
     pub tags: LineInput,
     /// 0 = langsung, 1..=n = host.
     pub jump_sel: usize,
+    /// Proxy command: kosong = warisi grup, `-` = tanpa (M40).
+    pub proxy: LineInput,
     pub startup: LineInput,
     /// Rekam sesi: 0 = ikut grup / defaults, 1 = ya, 2 = tidak.
     pub log_sel: usize,
@@ -189,6 +192,7 @@ impl Default for HostWizard {
             new_group: LineInput::default(),
             tags: LineInput::default(),
             jump_sel: 0,
+            proxy: LineInput::default(),
             startup: LineInput::default(),
             log_sel: 0,
             color_sel: 0,
@@ -249,7 +253,13 @@ impl HostWizard {
                 f.push(Field::Tags);
                 f
             }
-            3 => vec![Field::Jump, Field::Startup, Field::Log, Field::Color],
+            3 => vec![
+                Field::Jump,
+                Field::Proxy,
+                Field::Startup,
+                Field::Log,
+                Field::Color,
+            ],
             _ => Vec::new(),
         }
     }
@@ -380,6 +390,7 @@ impl HostWizard {
             Field::NewGroup => &mut self.new_group,
             Field::Tags => &mut self.tags,
             Field::Startup => &mut self.startup,
+            Field::Proxy => &mut self.proxy,
             _ => return None,
         })
     }
@@ -419,7 +430,19 @@ impl HostWizard {
             2 if self.group_sel == c.groups.len() + 1 && val(&self.new_group).is_none() => {
                 Err("Enter a name for the new group, or choose another group".into())
             }
+            3 if self.jump_sel > 0 && self.proxy_command().is_some_and(|p| !p.is_empty()) => {
+                Err(crate::form::PROXY_AND_JUMP.into())
+            }
             _ => Ok(()),
+        }
+    }
+
+    /// Nilai `proxy_command` untuk `hosts.toml`: kosong = warisi (`None`),
+    /// `-` = tanpa proxy walau grup punya (`Some("")`), seperti form edit.
+    pub fn proxy_command(&self) -> Option<String> {
+        match val(&self.proxy)?.as_str() {
+            "-" => Some(String::new()),
+            v => Some(v.to_string()),
         }
     }
 
@@ -457,7 +480,10 @@ impl HostWizard {
             .then(|| c.hosts.get(self.jump_sel - 1).map(|(id, _)| id.clone()))
             .flatten();
         Ok(Host {
-            proxy_command: None,
+            proxy_command: self.proxy_command(),
+            auth: None,
+            certificate: None,
+            host_key_alias: None,
             name: val(&self.name).unwrap_or_else(|| address.clone()),
             address,
             port: (port != 22).then_some(port),
@@ -858,5 +884,52 @@ mod tests {
         w.method = 2; // key baru belum dibuat
         w.new_key_name = LineInput::new("x");
         assert!(w.build(&mut file, &c).is_err());
+    }
+
+    #[test]
+    fn proxy_command_field() {
+        let c = choices();
+        let mut file = HostsFile::default();
+        let mut w = HostWizard {
+            address: LineInput::new("10.0.0.5"),
+            ..Default::default()
+        };
+        w.enter_step(3, &c);
+        assert_eq!(
+            w.fields(&c),
+            [
+                Field::Jump,
+                Field::Proxy,
+                Field::Startup,
+                Field::Log,
+                Field::Color
+            ]
+        );
+        // Kosong = warisi grup.
+        assert_eq!(w.build(&mut file, &c).unwrap().proxy_command, None);
+        // Diketik di field yang difokus (Tab dari Jump host).
+        press(&mut w, &c, KeyCode::Tab);
+        assert_eq!(w.focus, Field::Proxy);
+        for ch in "nc %h %p".chars() {
+            press(&mut w, &c, KeyCode::Char(ch));
+        }
+        assert_eq!(
+            w.build(&mut file, &c).unwrap().proxy_command.as_deref(),
+            Some("nc %h %p")
+        );
+        // Bentrok dengan jump host: ditolak di langkah Lanjutan.
+        w.jump_sel = 1;
+        assert_eq!(
+            w.validate_step(3, &c).unwrap_err(),
+            crate::form::PROXY_AND_JUMP
+        );
+        assert!(w.build(&mut file, &c).is_err());
+        // `-` = tanpa proxy (memutus warisan grup), boleh bersama jump host.
+        w.proxy = LineInput::new("-");
+        assert!(w.validate_step(3, &c).is_ok());
+        assert_eq!(
+            w.build(&mut file, &c).unwrap().proxy_command.as_deref(),
+            Some("")
+        );
     }
 }

@@ -684,12 +684,20 @@ impl App {
             self.stop_forward(&fid);
             self.start_forward(&fid);
         }
+        let name = self
+            .forwards
+            .forwards
+            .get(&fid)
+            .map(|f| f.name.clone())
+            .unwrap_or_default();
         match exposed {
             Some(bind) => self.flash(
-                format!("Saved · Warning: SOCKS is open on {bind} with no authentication"),
+                format!(
+                    "Forward \"{name}\" saved · SOCKS on {bind} is open with no authentication"
+                ),
                 true,
             ),
-            None => self.flash("Forward saved", false),
+            None => self.flash(format!("Forward \"{name}\" saved"), false),
         }
     }
 
@@ -701,7 +709,11 @@ impl App {
             let _ = self.vault.remove(&vault_key);
         }
         let mut file = self.forwards.clone();
-        file.forwards.remove(fid);
+        let name = file
+            .forwards
+            .remove(fid)
+            .map(|f| f.name)
+            .unwrap_or_default();
         match file.save(&self.paths.forwards_file()) {
             Ok(()) => {
                 self.forwards = file;
@@ -709,7 +721,7 @@ impl App {
                 if let Some(Modal::Forwards(p)) = &mut self.modal {
                     p.selected = p.selected.min(len.saturating_sub(1));
                 }
-                self.flash("Forward deleted", false);
+                self.flash(format!("Forward \"{name}\" deleted"), false);
             }
             Err(e) => self.flash(format!("Failed to save: {e:#}"), true),
         }

@@ -25,6 +25,15 @@ pub struct Manager {
 }
 
 /// Satu baris di daftar: (id, judul, keterangan).
+/// Kata benda untuk flash, mis. `Group "Prod" saved` (M52).
+fn kind_noun(kind: ManageKind) -> &'static str {
+    match kind {
+        ManageKind::Groups => "Group",
+        ManageKind::Identities => "Identity",
+        ManageKind::Keys => "Key",
+    }
+}
+
 pub struct Item {
     pub id: String,
     pub title: String,
@@ -238,7 +247,13 @@ impl App {
                     m.selected = pos;
                 }
                 self.reload_entries(None);
-                self.flash("Saved", false);
+                let name = self
+                    .manager_items(kind)
+                    .into_iter()
+                    .find(|i| i.id == id)
+                    .map(|i| i.title)
+                    .unwrap_or_default();
+                self.flash(format!("{} \"{name}\" saved", kind_noun(kind)), false);
             }
             Err(e) => {
                 if let Some(form) = &mut m.form {
@@ -249,6 +264,12 @@ impl App {
     }
 
     fn manager_delete(&mut self, kind: ManageKind, id: &str) {
+        let name = self
+            .manager_items(kind)
+            .into_iter()
+            .find(|i| i.id == id)
+            .map(|i| i.title)
+            .unwrap_or_default();
         let outcome: Result<(), String> = match kind {
             ManageKind::Keys => self.delete_key(id),
             ManageKind::Groups => {
@@ -268,7 +289,7 @@ impl App {
             ManageKind::Identities => {
                 let used = self.file.identity_usage(id);
                 if used > 0 {
-                    Err(format!("Identity still in use by hosts/groups ({used})"))
+                    Err(format!("Identity still in use (hosts/groups: {used})"))
                 } else {
                     let mut ids = self.ids.clone();
                     ids.identities.remove(id);
@@ -292,7 +313,7 @@ impl App {
                 if let Some(Modal::Manager(m)) = &mut self.modal {
                     m.selected = m.selected.min(len.saturating_sub(1));
                 }
-                self.flash("Deleted", false);
+                self.flash(format!("{} \"{name}\" deleted", kind_noun(kind)), false);
             }
             Err(e) => {
                 if let Some(Modal::Manager(m)) = &mut self.modal {

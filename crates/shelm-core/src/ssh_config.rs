@@ -24,17 +24,17 @@ pub struct SshConfigHost {
     /// `ProxyJump` (koma = beberapa hop); dipetakan ke jump host saat impor.
     pub proxy_jump: Option<String>,
     /// Nama directive yang berlaku untuk host ini tetapi tidak didukung
-    /// shelm (mis. `CertificateFile`); teks peringatannya dirangkai di UI.
+    /// shelm (mis. `ProxyCommand` bersama ProxyJump); teks peringatannya
+    /// dirangkai di UI.
     pub ignored: Vec<String>,
 }
 
 /// Directive yang memengaruhi koneksi tetapi belum didukung: diberi
 /// peringatan per host. Directive lain (mis. `ServerAliveInterval`)
 /// diabaikan tanpa peringatan karena tidak mengubah ke mana shelm connect.
-const UNSUPPORTED: &[(&str, &str)] = &[
-    ("certificatefile", "CertificateFile"),
-    ("hostkeyalias", "HostKeyAlias"),
-];
+/// `CertificateFile` dan `HostKeyAlias` didukung sejak M42; daftar ini
+/// dipertahankan untuk directive serupa berikutnya.
+const UNSUPPORTED: &[(&str, &str)] = &[];
 
 /// Batas kedalaman Include (sama dengan OpenSSH).
 const MAX_INCLUDE_DEPTH: usize = 16;
@@ -66,6 +66,10 @@ struct Block {
     identity: Option<String>,
     proxy_jump: Option<String>,
     proxy_command: Option<String>,
+    /// `PreferredAuthentications` mentah (dipisah koma).
+    auth: Option<String>,
+    certificate: Option<String>,
+    host_key_alias: Option<String>,
     unsupported: Vec<&'static str>,
 }
 
@@ -79,6 +83,9 @@ impl Block {
             identity: None,
             proxy_jump: None,
             proxy_command: None,
+            auth: None,
+            certificate: None,
+            host_key_alias: None,
             unsupported: Vec::new(),
         }
     }
@@ -306,6 +313,15 @@ fn build(lines: &[String], mut warnings: Vec<String>) -> SshConfig {
                     "proxycommand" => {
                         b.proxy_command.get_or_insert_with(|| value.to_string());
                     }
+                    "preferredauthentications" => {
+                        b.auth.get_or_insert_with(|| value.to_string());
+                    }
+                    "certificatefile" => {
+                        b.certificate.get_or_insert_with(|| value.to_string());
+                    }
+                    "hostkeyalias" => {
+                        b.host_key_alias.get_or_insert_with(|| value.to_string());
+                    }
                     "port" => {
                         if b.port.is_none() {
                             b.port = value.parse().ok();
@@ -342,6 +358,32 @@ fn build(lines: &[String], mut warnings: Vec<String>) -> SshConfig {
     }
 }
 
+/// Token OpenSSH di path (`CertificateFile`): `%h` HostName, `%n` alias,
+/// `%r` user remote, `%d` home lokal, `%%` persen. Token lain dibiarkan.
+fn expand_path_tokens(p: &str, hostname: &str, alias: &str, user: Option<&str>) -> String {
+    let mut out = String::new();
+    let mut it = p.chars();
+    while let Some(c) = it.next() {
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        match it.next() {
+            Some('h') => out.push_str(hostname),
+            Some('n') => out.push_str(alias),
+            Some('r') if user.is_some() => out.push_str(user.unwrap_or_default()),
+            Some('d') => out.push('~'),
+            Some('%') => out.push('%'),
+            Some(o) => {
+                out.push('%');
+                out.push(o);
+            }
+            None => out.push('%'),
+        }
+    }
+    out
+}
+
 /// Gabungkan semua blok yang berlaku untuk `alias`, urut file, nilai
 /// pertama menang (semantik OpenSSH).
 fn resolve(blocks: &[Block], alias: &str) -> SshConfigHost {
@@ -376,6 +418,9 @@ fn resolve(blocks: &[Block], alias: &str) -> SshConfigHost {
         m.identity = m.identity.or_else(|| b.identity.clone());
         m.proxy_jump = m.proxy_jump.or_else(|| b.proxy_jump.clone());
         m.proxy_command = m.proxy_command.or_else(|| b.proxy_command.clone());
+        m.auth = m.auth.or_else(|| b.auth.clone());
+        m.certificate = m.certificate.or_else(|| b.certificate.clone());
+        m.host_key_alias = m.host_key_alias.or_else(|| b.host_key_alias.clone());
         for u in &b.unsupported {
             if !m.unsupported.contains(u) {
                 m.unsupported.push(u);
@@ -388,10 +433,37 @@ fn resolve(blocks: &[Block], alias: &str) -> SshConfigHost {
     if proxy_jump.is_some() && proxy_command.take().is_some() {
         m.unsupported.push("ProxyCommand");
     }
+    // PreferredAuthentications: metode yang dikenal shelm dibawa (M41);
+    // metode lain (gssapi-with-mic, hostbased) dibuang dengan peringatan.
+    let auth = m.auth.as_deref().and_then(|v| {
+        let names: Vec<&str> = v
+            .split(',')
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .collect();
+        // Hanya nama OpenSSH (singkatan shelm seperti `kbd` tidak berlaku).
+        let canonical = |n: &&str| {
+            crate::auth::AuthMethod::parse(n).filter(|a| a.name().eq_ignore_ascii_case(n))
+        };
+        let mut known: Vec<String> = Vec::new();
+        for a in names.iter().filter_map(&canonical) {
+            if !known.iter().any(|k| k == a.name()) {
+                known.push(a.name().to_string());
+            }
+        }
+        if names.iter().any(|n| canonical(n).is_none()) {
+            m.unsupported.push("PreferredAuthentications");
+        }
+        (!known.is_empty()).then_some(known)
+    });
     let address = m
         .hostname
         .map(|h| h.replace("%h", alias))
         .unwrap_or_else(|| alias.to_string());
+    let certificate = m
+        .certificate
+        .filter(|c| !c.eq_ignore_ascii_case("none"))
+        .map(|c| expand_path_tokens(c.trim_matches('"'), &address, alias, m.user.as_deref()));
     SshConfigHost {
         alias: alias.to_string(),
         host: Host {
@@ -401,6 +473,9 @@ fn resolve(blocks: &[Block], alias: &str) -> SshConfigHost {
             user: m.user,
             key: m.identity,
             proxy_command,
+            auth,
+            certificate,
+            host_key_alias: m.host_key_alias.filter(|a| !a.eq_ignore_ascii_case("none")),
             ..Default::default()
         },
         proxy_jump,
@@ -494,11 +569,33 @@ Host *
             h[0].host.proxy_command.as_deref(),
             Some("cloudflared access ssh --hostname %h")
         );
-        assert_eq!(h[0].ignored, ["CertificateFile"]);
+        assert!(
+            h[0].ignored.is_empty(),
+            "CertificateFile didukung sejak M42"
+        );
+        assert_eq!(h[0].host.certificate.as_deref(), Some("~/.ssh/c"));
         assert_eq!(h[1].host.proxy_command, None);
         assert_eq!(h[2].host.proxy_command, None, "ProxyJump didahulukan");
         assert_eq!(h[2].proxy_jump.as_deref(), Some("bastion"));
-        assert_eq!(h[2].ignored, ["CertificateFile", "ProxyCommand"]);
+        assert_eq!(h[2].ignored, ["ProxyCommand"]);
+    }
+
+    #[test]
+    fn certificate_and_host_key_alias() {
+        let cfg = "Host web\n  HostName 10.0.0.5\n  CertificateFile ~/.ssh/%h-cert.pub\n  HostKeyAlias web-prod\n\
+                   Host db\n  CertificateFile none\n  HostKeyAlias none\n\
+                   Host *\n  CertificateFile ~/.ssh/all-cert.pub\n";
+        let h = parse(cfg).hosts;
+        // `%h` = HostName, seperti OpenSSH.
+        assert_eq!(
+            h[0].host.certificate.as_deref(),
+            Some("~/.ssh/10.0.0.5-cert.pub")
+        );
+        assert_eq!(h[0].host.host_key_alias.as_deref(), Some("web-prod"));
+        assert!(h[0].ignored.is_empty());
+        // `none` = tidak ada; nilai pertama menang, jadi `Host *` tidak berlaku.
+        assert_eq!(h[1].host.certificate, None);
+        assert_eq!(h[1].host.host_key_alias, None);
     }
 
     #[test]
@@ -568,5 +665,47 @@ Host *
         assert!(!glob_match("web?", "web12"));
         assert!(pattern_list("a,b", "b"));
         assert!(!pattern_list("*,!b", "b"));
+    }
+
+    #[test]
+    fn preferred_authentications() {
+        let c = parse(
+            "Host a\n  PreferredAuthentications keyboard-interactive,password\n\
+             Host b\n  PreferredAuthentications gssapi-with-mic,publickey,publickey\n\
+             Host e\n  PreferredAuthentications publickey,publickey,kbd\n\
+             Host c\n  PreferredAuthentications hostbased\n\
+             Host d\n  HostName d.example\n\
+             Host f\n  PreferredAuthentications password,password\n",
+        );
+        let h = &c.hosts;
+        assert_eq!(
+            h[0].host.auth.as_deref(),
+            Some(&["keyboard-interactive".to_string(), "password".to_string()][..])
+        );
+        assert!(h[0].ignored.is_empty());
+        assert_eq!(
+            h[1].host.auth.as_deref(),
+            Some(&["publickey".to_string()][..])
+        );
+        assert_eq!(h[1].ignored, ["PreferredAuthentications"]);
+        assert_eq!(h[2].alias, "e");
+        assert_eq!(
+            h[2].host.auth.as_deref(),
+            Some(&["publickey".to_string()][..])
+        );
+        assert_eq!(
+            h[2].ignored,
+            ["PreferredAuthentications"],
+            "kbd bukan nama OpenSSH"
+        );
+        assert_eq!(h[3].host.auth, None, "tidak ada yang didukung = bawaan");
+        assert_eq!(h[3].ignored, ["PreferredAuthentications"]);
+        assert_eq!(h[4].host.auth, None);
+        // Duplikat saja bukan alasan peringatan.
+        assert_eq!(
+            h[5].host.auth.as_deref(),
+            Some(&["password".to_string()][..])
+        );
+        assert!(h[5].ignored.is_empty());
     }
 }

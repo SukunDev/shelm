@@ -186,6 +186,16 @@ impl Vault {
         })
     }
 
+    /// Path file vault.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Salinan kunci vault yang sedang terbuka; untuk keyring OS (M43).
+    pub fn current_key(&self) -> Option<VaultKey> {
+        self.unlocked.as_ref().map(|u| u.key.clone())
+    }
+
     pub fn exists(&self) -> bool {
         self.kdf.is_some()
     }

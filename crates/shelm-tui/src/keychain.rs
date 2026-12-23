@@ -63,7 +63,7 @@ impl App {
         let create = !self.vault.exists();
         self.modal = Some(Modal::Vault(VaultModal::new(create, Vec::new())));
         self.flash(
-            "Unlock the vault, then reopen Keychain (m → Tab → Tab)",
+            "Unlock the vault, then open the keychain again (m, then Tab twice)",
             false,
         );
         false
@@ -158,7 +158,7 @@ impl App {
                     let used = usage[m.selected];
                     if used > 0 {
                         m.error = Some(format!(
-                            "Key still in use by hosts/groups/identities ({used})"
+                            "Key still in use (hosts/groups/identities: {used})"
                         ));
                     } else {
                         m.confirm = Some(id);

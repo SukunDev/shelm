@@ -15,6 +15,7 @@ futures.workspace = true
 tracing.workspace = true
 getrandom.workspace = true
 zeroize.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

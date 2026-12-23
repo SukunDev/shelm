@@ -58,6 +58,10 @@ pub enum ConfirmAction {
     Quit,
 }
 
+/// Alasan bersama saat `settings.toml` rusak dan setelan tidak bisa
+/// disimpan (M52).
+pub(crate) const SETTINGS_BROKEN: &str = "settings.toml has errors (see shelm.log)";
+
 pub enum Modal {
     Form(Form),
     Manager(Manager),
@@ -69,11 +73,13 @@ pub enum Modal {
     Vault(VaultModal),
     VaultPassword(crate::vault_pw::PasswordModal),
     Forwards(FwdPanel),
-    Snippets(SnipPanel),
+    // Box: panel snippet jauh lebih besar dari variant lain (M52).
+    Snippets(Box<SnipPanel>),
     Import(ImportDialog),
     Workspaces(crate::ws_ui::WsPanel),
     Update(crate::update_ui::UpdatePanel),
     Palette(crate::palette::PalettePanel),
+    History(crate::history_ui::HistoryPanel),
 }
 
 /// Cara `App::run` berakhir.
@@ -164,6 +170,17 @@ pub struct App {
     /// `silent_blocked`.
     pub(crate) silent_ctx: std::collections::HashSet<u64>,
     pub(crate) silent_blocked: std::collections::HashSet<u64>,
+    /// Keyring OS (M43): pengambilan kunci sedang berjalan / sudah gagal
+    /// sekali (peringatan tidak diulang).
+    pub(crate) keyring_busy: bool,
+    /// Riwayat monitoring (M47): rata-rata menit berjalan per host, dan cache
+    /// titik dari disk untuk tampilan (menit dibaca, titik).
+    pub(crate) metrics_acc: HashMap<String, crate::specs_ui::MinuteAcc>,
+    pub(crate) metrics_view:
+        std::cell::RefCell<HashMap<String, (u32, Vec<shelm_core::metrics::Point>)>>,
+    /// Record riwayat koneksi yang masih terbuka per pane (M46).
+    pub(crate) history_open: crate::history_ui::OpenHistory,
+    pub(crate) keyring_warned: bool,
     /// File siap dibuka di `$EDITOR` pada iterasi event loop berikutnya.
     pub(crate) pending_editor: Option<Box<crate::edit::EditJob>>,
     /// Paket update yang menunggu dipasang lewat package manager (M22).
@@ -258,6 +275,11 @@ impl App {
         }
         let (keymap, key_warn) = Keymap::build(&settings.keys);
         startup_warn.extend(key_warn);
+        // Warna antarmuka (M50), sebelum layar pertama digambar.
+        let (theme, theme_warn) =
+            crate::ui::theme::from_settings(settings.theme.as_deref(), settings.accent.as_deref());
+        crate::ui::theme::set(theme);
+        startup_warn.extend(theme_warn);
         let update_cache = shelm_core::update::UpdateCache::load(&paths.update_file());
         let snippet_vars = shelm_core::SnippetVarsFile::load(&paths.snippet_vars_file());
         let specs = shelm_core::SpecsFile::load(&paths.specs_file());
@@ -310,6 +332,11 @@ impl App {
             reconnect_leaders: HashMap::new(),
             silent_ctx: Default::default(),
             silent_blocked: Default::default(),
+            keyring_busy: false,
+            history_open: Default::default(),
+            metrics_acc: HashMap::new(),
+            metrics_view: Default::default(),
+            keyring_warned: false,
             pending_editor: None,
             pending_install: None,
             restart_to: None,
@@ -348,6 +375,10 @@ impl App {
         let mut entries = build_entries(&self.file, &self.ids);
         for e in &mut entries {
             e.last_used = self.recent.hosts.get(e.source.id()).copied();
+            crate::hostlist::attach_key_cert(&mut e.target, &self.keys);
+            for j in &mut e.target.jumps {
+                crate::hostlist::attach_key_cert(j, &self.keys);
+            }
         }
         self.list.set_entries(entries, keep);
     }
@@ -392,6 +423,12 @@ impl App {
         let mut update_tick = tokio::time::interval_at(Instant::now() + every, every);
         let mut live_tick = tokio::time::interval(crate::specs_ui::LIVE_INTERVAL);
         live_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        // Riwayat koneksi: buang record lama (M46).
+        self.history_compact();
+        // Riwayat monitoring host yang sudah dihapus (M47).
+        self.metrics_prune();
+        // Keyring OS (M43) lebih dulu: sesi yang dipulihkan bisa butuh vault.
+        self.keyring_fetch();
         self.restore_session();
         self.autostart_forwards();
         self.start_auto_check();
@@ -592,6 +629,10 @@ impl App {
                 self.on_vault_key(purpose, result);
                 self.schedule();
             }
+            AppEvent::Keyring(ev) => {
+                self.on_keyring(ev);
+                self.schedule();
+            }
         }
     }
 
@@ -725,6 +766,9 @@ impl App {
         } else if let Some(Modal::Palette(p)) = &mut self.modal {
             insert(&mut p.input);
             p.selected = 0;
+        } else if let Some(Modal::History(p)) = &mut self.modal {
+            insert(&mut p.filter);
+            p.selected = 0;
         } else if let Some(Modal::Snippets(p)) = &mut self.modal {
             match (&mut p.form, &mut p.vars) {
                 (Some(f), _) => {
@@ -846,6 +890,7 @@ impl App {
             Some(Modal::Snippets(_)) => self.snippets_key(k),
             Some(Modal::Import(_)) => self.import_key(k),
             Some(Modal::Palette(_)) => self.palette_key(k),
+            Some(Modal::History(_)) => self.history_key(k),
             None => {}
         }
     }
@@ -942,6 +987,12 @@ impl App {
             Action::Groups => self.open_manager(ManageKind::Groups),
             Action::Import => self.open_import(),
             Action::ToggleVault => self.toggle_vault(),
+            Action::KeyringRemember => self.keyring_remember(),
+            Action::KeyringForget => self.keyring_forget(),
+            Action::History => self.open_history(),
+            Action::ThemeDefault => self.switch_theme("default"),
+            Action::ThemeLight => self.switch_theme("light"),
+            Action::ThemeHighContrast => self.switch_theme("high-contrast"),
             Action::ChangePassword => self.open_password_modal(),
             Action::FilterNext => self.list.cycle_filter(1),
             Action::FilterPrev => self.list.cycle_filter(-1),

@@ -1,12 +1,13 @@
 //! Panel port forwarding.
 
 use super::dialogs::draw_form;
-use super::{ACCENT, DIM, centered, fit_hints, hints, key};
+use super::theme;
+use super::{accent, centered, dim, fit_hints, hints, key};
 use std::sync::atomic::Ordering;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Padding, Paragraph};
 
@@ -22,7 +23,7 @@ impl App {
         f.render_widget(Clear, r);
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
-            .border_style(Style::new().fg(ACCENT))
+            .border_style(Style::new().fg(accent()))
             .title(Span::styled(" Port forwarding ", Style::new().bold()))
             .padding(Padding::horizontal(1));
         let inner = block.inner(r);
@@ -41,7 +42,7 @@ impl App {
         f.render_widget(
             Paragraph::new(Span::styled(
                 format!("  {}STATUS", cols("NAME", "T", "HOST", "BIND", "TARGET")),
-                DIM,
+                dim(),
             )),
             head,
         );
@@ -86,23 +87,23 @@ impl App {
                                 }
                                 _ => format!("{active} conn · {}", human_size(bytes)),
                             };
-                            ("●", Color::Green, status)
+                            ("●", theme::ok(), status)
                         }
                         Some(FwdRuntime::Starting { retry: None }) => {
-                            ("◐", Color::Yellow, "connecting…".into())
+                            ("◐", theme::warn(), "connecting…".into())
                         }
                         Some(FwdRuntime::Starting { retry: Some(n) }) => {
-                            ("↻", Color::Yellow, format!("reconnecting… #{n}"))
+                            ("↻", theme::warn(), format!("reconnecting… #{n}"))
                         }
                         Some(FwdRuntime::Reconnecting { retry_at, .. }) => {
                             let secs = retry_at
                                 .saturating_duration_since(tokio::time::Instant::now())
                                 .as_millis()
                                 .div_ceil(1000);
-                            ("↻", Color::Yellow, format!("retry {secs}s"))
+                            ("↻", theme::warn(), format!("retry {secs}s"))
                         }
-                        Some(FwdRuntime::Failed(_)) => ("✖", Color::Red, "failed".into()),
-                        None => ("○", Color::DarkGray, "stopped".into()),
+                        Some(FwdRuntime::Failed(_)) => ("✖", theme::danger(), "failed".into()),
+                        None => ("○", theme::muted(), "stopped".into()),
                     };
                     let auto = if fw.auto_start { " [auto]" } else { "" };
                     ListItem::new(Line::from(vec![
@@ -115,11 +116,11 @@ impl App {
                             &target,
                         )),
                         Span::styled(status, Style::new().fg(color)),
-                        Span::styled(auto, DIM),
+                        Span::styled(auto, dim()),
                     ]))
                 })
                 .collect();
-            let list = List::new(items).highlight_style(Style::new().bg(Color::DarkGray));
+            let list = List::new(items).highlight_style(Style::new().bg(theme::selection()));
             let mut state = ListState::default().with_selected(Some(p.selected.min(ids.len() - 1)));
             f.render_stateful_widget(list, list_area, &mut state);
         }
@@ -131,7 +132,7 @@ impl App {
             match self.fwd_rt.get(id) {
                 Some(FwdRuntime::Failed(e)) => Text::from(Line::from(Span::styled(
                     format!("✖ {e}"),
-                    Style::new().fg(Color::Red),
+                    Style::new().fg(theme::danger()),
                 ))),
                 Some(FwdRuntime::Reconnecting { attempt, error, .. }) => {
                     let next = attempt + 1;
@@ -139,7 +140,7 @@ impl App {
                         format!(
                             "↻ auto-reconnecting (next attempt #{next}) · {error} · Enter stop"
                         ),
-                        Style::new().fg(Color::Yellow),
+                        Style::new().fg(theme::warn()),
                     )))
                 }
                 Some(FwdRuntime::Running(run, _)) => {
@@ -148,9 +149,11 @@ impl App {
                     let first = match err {
                         Some(e) => Line::from(Span::styled(
                             format!("⚠ last connection error: {e}"),
-                            Style::new().fg(Color::Yellow),
+                            Style::new().fg(theme::warn()),
                         )),
-                        None => Line::from(Span::styled(describe_forward(fw, run.bound_port), DIM)),
+                        None => {
+                            Line::from(Span::styled(describe_forward(fw, run.bound_port), dim()))
+                        }
                     };
                     let mut traffic = format!(
                         "Transferred ↓ {} ↑ {}",
@@ -164,9 +167,9 @@ impl App {
                             human_rate(r.up)
                         ));
                     }
-                    Text::from(vec![first, Line::from(Span::styled(traffic, DIM))])
+                    Text::from(vec![first, Line::from(Span::styled(traffic, dim()))])
                 }
-                _ => Text::from(Line::from(Span::styled(describe_forward(fw, 0), DIM))),
+                _ => Text::from(Line::from(Span::styled(describe_forward(fw, 0), dim()))),
             }
         });
         if let Some(t) = detail_text {
@@ -183,7 +186,7 @@ impl App {
             Line::from(vec![
                 Span::styled(
                     format!("Delete forward \"{name}\"? "),
-                    Style::new().fg(Color::Yellow),
+                    Style::new().fg(theme::warn()),
                 ),
                 key("y"),
                 Span::raw(" yes  "),

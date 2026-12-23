@@ -1,11 +1,12 @@
 //! Pane SFTP dua panel beserta baris transfer.
 
-use super::{ACCENT, DIM, hints, key, tilde};
+use super::theme;
+use super::{accent, dim, hints, key, tilde};
 use std::sync::atomic::Ordering;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, List, ListItem, ListState, Paragraph, Wrap};
 
@@ -45,9 +46,26 @@ impl App {
             let arrow = if t.upload { "↑" } else { "↓" };
             let mut spans = vec![Span::styled(
                 format!(" {arrow} "),
-                Style::new().fg(ACCENT).bold(),
+                Style::new().fg(accent()).bold(),
             )];
             match &t.state {
+                // Verifikasi checksum setelah resume (M44).
+                TransferState::Running if t.progress.verifying.load(Ordering::Relaxed) => {
+                    let total = t.progress.verify_total.load(Ordering::Relaxed);
+                    let vdone = t.progress.verify_done.load(Ordering::Relaxed);
+                    let vpct = (vdone * 100).checked_div(total).unwrap_or(0).min(100);
+                    let w = 20usize;
+                    let fill = (vpct as usize * w / 100).min(w);
+                    spans.push(Span::styled(
+                        "█".repeat(fill),
+                        Style::new().fg(theme::info()),
+                    ));
+                    spans.push(Span::styled("░".repeat(w - fill), dim()));
+                    spans.push(Span::raw(format!(" verifying {vpct:>3}%  ")));
+                    if let Some(cur) = t.progress.active_files().first() {
+                        spans.push(Span::styled(format!("{cur} · "), dim()));
+                    }
+                }
                 TransferState::Running => {
                     let w = 20usize;
                     let fill = (pct as usize * w / 100).min(w);
@@ -61,33 +79,50 @@ impl App {
                         1 => active[0].clone(),
                         n => format!("{} +{}", active[0], n - 1),
                     };
-                    spans.push(Span::styled(
-                        "█".repeat(fill),
-                        Style::new().fg(Color::Green),
-                    ));
-                    spans.push(Span::styled("░".repeat(w - fill), DIM));
+                    spans.push(Span::styled("█".repeat(fill), Style::new().fg(theme::ok())));
+                    spans.push(Span::styled("░".repeat(w - fill), dim()));
                     spans.push(Span::raw(format!(" {pct:>3}%  {speed}/s  ")));
                     if !cur.is_empty() {
-                        spans.push(Span::styled(format!("{cur} · "), DIM));
+                        spans.push(Span::styled(format!("{cur} · "), dim()));
                     }
                 }
-                TransferState::Done => {
+                TransferState::Done { verified } => {
                     let files = t.progress.done_files.load(Ordering::Relaxed);
+                    let check = if *verified > 0 {
+                        format!(
+                            " · {} verified",
+                            crate::plural(*verified, "resumed file", "")
+                        )
+                    } else {
+                        String::new()
+                    };
                     spans.push(Span::styled(
                         format!(
-                            "✔ done · {} · {}  ",
+                            "✔ done · {} · {}{check}  ",
                             crate::plural(files as usize, "file", ""),
                             human_size(done)
                         ),
-                        Style::new().fg(Color::Green),
+                        Style::new().fg(theme::ok()),
                     ));
                 }
-                TransferState::Failed(e) => spans.push(Span::styled(
-                    format!("✖ {e}  "),
-                    Style::new().fg(Color::Red),
+                TransferState::Unverified { count, reason, .. } => spans.push(Span::styled(
+                    format!(
+                        "⚠ {} not verified · {reason}  ",
+                        crate::plural(*count, "resumed file", "")
+                    ),
+                    Style::new().fg(theme::warn()),
                 )),
+                TransferState::Failed(e) => {
+                    spans.push(Span::styled(
+                        format!("✖ {e}  "),
+                        Style::new().fg(theme::danger()),
+                    ));
+                    if !t.retry.is_empty() {
+                        spans.push(Span::styled("T copy again  ", Style::new().fg(accent())));
+                    }
+                }
             }
-            spans.push(Span::styled(t.label.clone(), DIM));
+            spans.push(Span::styled(t.label.clone(), dim()));
             f.render_widget(Paragraph::new(Line::from(spans)), row);
         }
 
@@ -116,7 +151,7 @@ impl App {
                     bottom.y,
                 ));
                 Line::from(vec![
-                    Span::styled(label, Style::new().fg(Color::Yellow).bold()),
+                    Span::styled(label, Style::new().fg(theme::warn()).bold()),
                     Span::raw(text),
                 ])
             }
@@ -127,7 +162,7 @@ impl App {
                     } else {
                         format!(" Delete {} items and their contents? ", items.len())
                     },
-                    Style::new().fg(Color::Red).bold(),
+                    Style::new().fg(theme::danger()).bold(),
                 ),
                 key("y"),
                 Span::raw(" yes  "),
@@ -140,7 +175,7 @@ impl App {
                         " {} already at destination. ",
                         crate::plural(*clash, "item", "")
                     ),
-                    Style::new().fg(Color::Yellow).bold(),
+                    Style::new().fg(theme::warn()).bold(),
                 ),
                 key("o"),
                 Span::raw(" overwrite  "),
@@ -152,7 +187,7 @@ impl App {
             Some(SftpInput::EditConflict(job)) => Line::from(vec![
                 Span::styled(
                     format!(" {} changed on server since opened. ", job.name()),
-                    Style::new().fg(Color::Yellow).bold(),
+                    Style::new().fg(theme::warn()).bold(),
                 ),
                 key("o"),
                 Span::raw(" overwrite  "),
@@ -208,24 +243,28 @@ impl App {
         if !p.marked.is_empty() {
             title.push(Span::styled(
                 format!("[{} marked] ", p.marked.len()),
-                Style::new().fg(Color::Yellow),
+                Style::new().fg(theme::warn()),
             ));
         }
         if !p.filter.is_empty() {
             title.push(Span::styled(
                 format!("[/{}] ", p.filter),
-                Style::new().fg(Color::Magenta),
+                Style::new().fg(theme::tag()),
             ));
         }
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
-            .border_style(if active { Style::new().fg(ACCENT) } else { DIM })
+            .border_style(if active {
+                Style::new().fg(accent())
+            } else {
+                dim()
+            })
             .title(Line::from(title));
         let inner = block.inner(area);
         f.render_widget(block, area);
 
         if p.loading && p.entries.is_empty() {
-            f.render_widget(Paragraph::new(Span::styled(" loading…", DIM)), inner);
+            f.render_widget(Paragraph::new(Span::styled(" loading…", dim())), inner);
             return;
         }
         let mut list_area = inner;
@@ -233,8 +272,11 @@ impl App {
             let [err, rest] =
                 Layout::vertical([Constraint::Length(2), Constraint::Min(0)]).areas(inner);
             f.render_widget(
-                Paragraph::new(Span::styled(format!(" ✖ {e}"), Style::new().fg(Color::Red)))
-                    .wrap(Wrap { trim: true }),
+                Paragraph::new(Span::styled(
+                    format!(" ✖ {e}"),
+                    Style::new().fg(theme::danger()),
+                ))
+                .wrap(Wrap { trim: true }),
                 err,
             );
             list_area = rest;
@@ -249,7 +291,7 @@ impl App {
             .map(|row| match row {
                 FileRow::Up => ListItem::new(Line::from(vec![
                     Span::raw("  "),
-                    Span::styled("..", Style::new().fg(Color::Blue).bold()),
+                    Span::styled("..", Style::new().fg(theme::dir()).bold()),
                 ])),
                 FileRow::Entry(i) => {
                     let e = &p.entries[*i];
@@ -270,14 +312,14 @@ impl App {
                     };
                     let pad = name_w.saturating_sub(shown.chars().count());
                     let nstyle = if e.is_dir {
-                        Style::new().fg(Color::Blue).bold()
+                        Style::new().fg(theme::dir()).bold()
                     } else if e.is_link {
-                        Style::new().fg(Color::Cyan)
+                        Style::new().fg(theme::link())
                     } else {
                         Style::new()
                     };
                     let nstyle = if marked {
-                        nstyle.fg(Color::Yellow)
+                        nstyle.fg(theme::warn())
                     } else {
                         nstyle
                     };
@@ -289,11 +331,11 @@ impl App {
                     let mut spans = vec![
                         Span::styled(
                             if marked { "* " } else { "  " },
-                            Style::new().fg(Color::Yellow).bold(),
+                            Style::new().fg(theme::warn()).bold(),
                         ),
                         Span::styled(shown, nstyle),
                         Span::raw(" ".repeat(pad + 1)),
-                        Span::styled(format!("{size:>9}"), DIM),
+                        Span::styled(format!("{size:>9}"), dim()),
                     ];
                     if show_date {
                         spans.push(Span::styled(
@@ -301,7 +343,7 @@ impl App {
                                 "  {}",
                                 e.mtime.map(format_time).unwrap_or_else(|| " ".repeat(16))
                             ),
-                            DIM,
+                            dim(),
                         ));
                     }
                     ListItem::new(Line::from(spans))
@@ -309,9 +351,9 @@ impl App {
             })
             .collect();
         let hl = if active {
-            Style::new().bg(Color::DarkGray).bold()
+            Style::new().bg(theme::selection()).bold()
         } else {
-            Style::new().bg(Color::Rgb(40, 40, 40))
+            Style::new().bg(theme::selection_dim())
         };
         let list = List::new(items).highlight_style(hl);
         let mut state = ListState::default()
@@ -327,7 +369,7 @@ impl App {
 fn draw_viewer(f: &mut Frame, vw: &crate::viewer::Viewer, area: Rect, bottom: Rect, focused: bool) {
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(ACCENT))
+        .border_style(Style::new().fg(accent()))
         .title(Span::styled(format!(" {} ", vw.name), Style::new().bold()))
         .title(
             Line::from(Span::styled(
@@ -336,7 +378,7 @@ fn draw_viewer(f: &mut Frame, vw: &crate::viewer::Viewer, area: Rect, bottom: Re
                     human_size(vw.size),
                     if vw.is_hex() { " · hex" } else { "" }
                 ),
-                DIM,
+                dim(),
             ))
             .right_aligned(),
         );
@@ -357,11 +399,11 @@ fn draw_viewer(f: &mut Frame, vw: &crate::viewer::Viewer, area: Rect, bottom: Re
         .map(|row| {
             let hit = vw.hit == Some(row.line);
             let body = if row.loading {
-                Span::styled("loading…", DIM)
+                Span::styled("loading…", dim())
             } else if hit {
                 Span::styled(
                     row.text.clone(),
-                    Style::new().fg(Color::Black).bg(Color::Yellow),
+                    Style::new().fg(theme::on_warn()).bg(theme::warn()),
                 )
             } else {
                 Span::raw(row.text.clone())
@@ -374,7 +416,7 @@ fn draw_viewer(f: &mut Frame, vw: &crate::viewer::Viewer, area: Rect, bottom: Re
                 } else {
                     " ".repeat(gutter)
                 };
-                Line::from(vec![Span::styled(num, DIM), body])
+                Line::from(vec![Span::styled(num, dim()), body])
             }
         })
         .collect();
@@ -386,7 +428,7 @@ fn draw_viewer(f: &mut Frame, vw: &crate::viewer::Viewer, area: Rect, bottom: Re
         let (text, cur) = input.view(bottom.width.saturating_sub(label.len() as u16 + 2) as usize);
         cursor = Some((bottom.x + label.len() as u16 + cur as u16, bottom.y));
         Line::from(vec![
-            Span::styled(label, Style::new().fg(Color::Yellow).bold()),
+            Span::styled(label, Style::new().fg(theme::warn()).bold()),
             Span::raw(text),
         ])
     } else {
@@ -401,21 +443,24 @@ fn draw_viewer(f: &mut Frame, vw: &crate::viewer::Viewer, area: Rect, bottom: Re
         let more = if vw.indexing().is_some() { "+" } else { "" };
         let mut spans = vec![Span::styled(
             format!(" {first}–{last} of {total}{more} "),
-            Style::new().fg(ACCENT),
+            Style::new().fg(accent()),
         )];
         if let Some(pct) = vw.indexing() {
-            spans.push(Span::styled(format!("indexing {pct}% "), DIM));
+            spans.push(Span::styled(format!("indexing {pct}% "), dim()));
         }
         if vw.searching {
-            spans.push(Span::styled("searching… ", Style::new().fg(Color::Yellow)));
+            spans.push(Span::styled("searching… ", Style::new().fg(theme::warn())));
         }
         if let Some(e) = vw.read_error() {
-            spans.push(Span::styled(format!("{e} "), Style::new().fg(Color::Red)));
+            spans.push(Span::styled(
+                format!("{e} "),
+                Style::new().fg(theme::danger()),
+            ));
         }
         if let Some(note) = &vw.note {
             spans.push(Span::styled(
                 format!("{note} "),
-                Style::new().fg(Color::Yellow),
+                Style::new().fg(theme::warn()),
             ));
         }
         let wrap_hint = if vw.wrap { "no wrap" } else { "wrap" };

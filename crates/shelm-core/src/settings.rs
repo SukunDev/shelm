@@ -18,6 +18,18 @@ pub struct SettingsFile {
     pub log_retention_days: u32,
     /// Isi aplikasi layar penuh di session log (M38).
     pub log_fullscreen: LogFullscreen,
+    /// Simpan kunci vault di keyring OS (Secret Service), M43. Opt-in.
+    pub vault_keyring: bool,
+    /// Pola perintah berisiko untuk konfirmasi snippet (M48). Tidak diisi =
+    /// daftar bawaan; `[]` = tanpa konfirmasi.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub risky_commands: Option<Vec<String>>,
+    /// Preset warna antarmuka (M50): `default`, `light`, `high-contrast`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
+    /// Warna aksen global (nama atau `#rrggbb`), menggantikan aksen preset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accent: Option<String>,
     /// Tombol yang diubah user (M27). Hanya menyimpan teks; diparse di TUI.
     #[serde(skip_serializing_if = "KeysConfig::is_empty")]
     pub keys: KeysConfig,
@@ -84,6 +96,10 @@ impl Default for SettingsFile {
             snippet_parallel: SNIPPET_PARALLEL,
             log_retention_days: LOG_RETENTION_DAYS,
             log_fullscreen: LogFullscreen::default(),
+            vault_keyring: false,
+            risky_commands: None,
+            theme: None,
+            accent: None,
             keys: KeysConfig::default(),
         }
     }
@@ -99,6 +115,17 @@ const HEADER: &str = "# shelm settings.\n\
 # log_fullscreen: \"last\" (default) also saves the last screen of\n\
 # full-screen apps (vim, htop) to the session log when they close; \"off\"\n\
 # writes only the marker line.\n\
+# vault_keyring: true stores the vault key (not the master password) in the\n\
+# system keyring (GNOME Keyring, KWallet) so shelm unlocks the vault without\n\
+# asking. Turn it on or off from the command palette (: then \"keyring\").\n\
+# risky_commands: shelm asks before running a snippet that contains one of\n\
+# these (whole words, any case). Unset uses the built-in list (rm -rf,\n\
+# reboot, mkfs…); your own list replaces it, e.g. [\"rm -rf\", \"reboot\",\n\
+# \"terraform destroy\"]. [] turns the check off.\n\
+# theme: \"default\", \"light\" (for light terminal backgrounds) or\n\
+# \"high-contrast\". Switch it from the command palette (: then \"theme\").\n\
+# accent: replaces the theme's accent color. A color name (blue, magenta,\n\
+# light-green…) or #rrggbb (needs a true-color terminal).\n\
 # [keys]: prefix = \"C-b\" (Ctrl or Alt plus a key). [keys.session]: keys\n\
 # after the prefix, e.g. zoom = \"z\". [keys.hosts]: keys on the host list,\n\
 # e.g. new-host = [\"n\", \"N\"]. An empty list [] means no key.\n\
@@ -139,6 +166,17 @@ impl SettingsFile {
     }
 
     /// `snippet_parallel` yang aman dipakai: 0 dianggap 1, maksimal 64.
+    /// Pola perintah berisiko yang berlaku (M48).
+    pub fn risky_patterns(&self) -> Vec<String> {
+        match &self.risky_commands {
+            Some(v) => v.clone(),
+            None => crate::snippets::DEFAULT_RISKY
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+        }
+    }
+
     pub fn snippet_parallel(&self) -> usize {
         self.snippet_parallel.clamp(1, 64)
     }

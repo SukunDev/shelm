@@ -43,6 +43,74 @@ pub struct SnippetsFile {
 
 const HEADER: &str = "# shelm snippets. script may span multiple lines (\"\"\"...\"\"\").\n\n";
 
+/// Pola perintah berisiko bawaan (M48): snippet yang memuatnya minta
+/// konfirmasi sebelum dijalankan. Bisa diganti lewat `risky_commands` di
+/// `settings.toml`.
+pub const DEFAULT_RISKY: &[&str] = &[
+    "rm -rf",
+    "rm -fr",
+    "rm -r",
+    "dd",
+    "mkfs",
+    "wipefs",
+    "fdisk",
+    "parted",
+    "shred",
+    "reboot",
+    "shutdown",
+    "poweroff",
+    "halt",
+    "init 0",
+    "init 6",
+    "kill -9 -1",
+    "chmod -R 777",
+    "chown -R",
+    "iptables -F",
+    "drop database",
+    "drop table",
+    "truncate table",
+    ":(){",
+];
+
+/// Pola berisiko yang muncul di `script`, urut seperti `patterns`, tanpa
+/// duplikat. Pencocokan tanpa beda huruf besar, spasi beruntun dianggap satu,
+/// dan pola harus berdiri sebagai kata (`dd` tidak cocok dengan `add`,
+/// `reboot` tidak cocok dengan `rebooted`).
+pub fn risky_hits<S: AsRef<str>>(script: &str, patterns: &[S]) -> Vec<String> {
+    let norm = |s: &str| {
+        s.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let text = norm(script);
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    let mut out: Vec<String> = Vec::new();
+    for p in patterns {
+        let pat = norm(p.as_ref());
+        if pat.is_empty() || out.contains(&pat) {
+            continue;
+        }
+        let first_word = pat
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_');
+        let last_word = pat
+            .chars()
+            .last()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_');
+        let hit = text.match_indices(&pat).any(|(i, _)| {
+            let before = text[..i].chars().last();
+            let after = text[i + pat.len()..].chars().next();
+            !(first_word && word(before)) && !(last_word && word(after))
+        });
+        if hit {
+            out.push(pat);
+        }
+    }
+    out
+}
+
 /// Script → teks untuk diketik ke terminal: baris dipisah CR, tanpa CR akhir.
 pub fn typed(script: &str) -> String {
     script
@@ -316,5 +384,25 @@ script = "df -h /"
         assert_eq!(SnippetVarsFile::load(&p), f);
         std::fs::write(&p, "{").unwrap();
         assert!(SnippetVarsFile::load(&p).snippets.is_empty());
+    }
+
+    #[test]
+    fn risky_patterns_match_whole_words() {
+        let hits = |s: &str| risky_hits(s, DEFAULT_RISKY);
+        assert_eq!(
+            hits("sudo rm   -rf /var/cache/x && sudo reboot"),
+            ["rm -rf", "reboot"]
+        );
+        assert_eq!(hits("dd if=/dev/zero of=/dev/sdb bs=1M"), ["dd"]);
+        assert_eq!(hits("SHUTDOWN -h now"), ["shutdown"]);
+        assert_eq!(hits("mysql -e 'DROP   TABLE users'"), ["drop table"]);
+        // Bukan kata utuh: tidak cocok.
+        assert!(hits("git add . && echo rebooted && ls -lddd").is_empty());
+        assert!(hits("uptime; df -h; docker ps").is_empty());
+        // `rm -r` cocok dengan `rm -rf`? Tidak: `-rf` bukan `-r` + batas kata.
+        assert_eq!(hits("rm -r ./build"), ["rm -r"]);
+        // Daftar sendiri; kosong = mati.
+        assert_eq!(risky_hits("deploy --force", &["--force"]), ["--force"]);
+        assert!(risky_hits::<&str>("rm -rf /", &[]).is_empty());
     }
 }

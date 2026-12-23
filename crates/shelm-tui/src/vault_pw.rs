@@ -134,6 +134,8 @@ impl App {
                 }
                 self.flash("Master password changed", false);
                 self.reload_entries(None);
+                // Kunci lama di keyring OS tidak berlaku lagi (M43).
+                self.keyring_refresh();
             }
             Err(e) => {
                 if let Some(Modal::VaultPassword(m)) = &mut self.modal {

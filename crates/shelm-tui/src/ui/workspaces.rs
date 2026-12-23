@@ -1,11 +1,12 @@
 //! Panel workspace (M21).
 
 use super::dialogs::draw_form;
-use super::{ACCENT, DIM, centered, fit_hints, hints, key};
+use super::theme;
+use super::{accent, centered, dim, fit_hints, hints, key};
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Padding, Paragraph};
 
@@ -30,7 +31,7 @@ impl App {
         f.render_widget(Clear, r);
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
-            .border_style(Style::new().fg(ACCENT))
+            .border_style(Style::new().fg(accent()))
             .title(Span::styled(" Workspaces ", Style::new().bold()))
             .padding(Padding::horizontal(1));
         let inner = block.inner(r);
@@ -76,13 +77,13 @@ impl App {
                                 crate::plural(w.tabs.len(), "tab", ""),
                                 crate::plural(w.pane_count(), "pane", "")
                             ),
-                            DIM,
+                            dim(),
                         ),
-                        Span::styled(hosts.join(", "), Style::new().fg(Color::Magenta)),
+                        Span::styled(hosts.join(", "), Style::new().fg(theme::tag())),
                     ]))
                 })
                 .collect();
-            let list = List::new(items).highlight_style(Style::new().bg(Color::DarkGray));
+            let list = List::new(items).highlight_style(Style::new().bg(theme::selection()));
             let mut state = ListState::default().with_selected(Some(p.selected.min(ids.len() - 1)));
             f.render_stateful_widget(list, list_area, &mut state);
         }
@@ -109,7 +110,7 @@ impl App {
                 })
                 .collect();
             f.render_widget(
-                Paragraph::new(Line::styled(tabs.join(" · "), DIM))
+                Paragraph::new(Line::styled(tabs.join(" · "), dim()))
                     .wrap(ratatui::widgets::Wrap { trim: true }),
                 detail,
             );
@@ -122,11 +123,11 @@ impl App {
                     // Nama dipotong agar tombol y / n tetap terlihat.
                     WsConfirm::Delete(id) => (
                         format!("Delete workspace \"{}\"? ", short(id)),
-                        Color::Yellow,
+                        theme::warn(),
                     ),
                     WsConfirm::Overwrite(id) => (
                         format!("Replace workspace \"{}\" with the open tabs? ", short(id)),
-                        Color::Yellow,
+                        theme::warn(),
                     ),
                 };
                 Line::from(vec![

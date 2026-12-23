@@ -26,6 +26,14 @@ pub struct Defaults {
     /// Warna aksen (nama atau `#rrggbb`). String kosong = hapus warisan.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// Urutan metode login (M41), mis. `["publickey", "password"]`. Hanya
+    /// metode yang disebut yang dicoba. Tidak diisi = ikut grup / defaults.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth: Option<Vec<String>>,
+    /// Sertifikat OpenSSH (path `*-cert.pub`), M42. Tidak diisi = ikut grup /
+    /// defaults, lalu `<key>-cert.pub` bila ada. String kosong = tanpa.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,6 +64,14 @@ pub struct Group {
     /// Warna aksen (nama atau `#rrggbb`). String kosong = hapus warisan.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// Urutan metode login (M41), mis. `["publickey", "password"]`. Hanya
+    /// metode yang disebut yang dicoba. Tidak diisi = ikut grup / defaults.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth: Option<Vec<String>>,
+    /// Sertifikat OpenSSH (path `*-cert.pub`), M42. Tidak diisi = ikut grup /
+    /// defaults, lalu `<key>-cert.pub` bila ada. String kosong = tanpa.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,6 +109,18 @@ pub struct Host {
     /// Warna aksen (nama atau `#rrggbb`). String kosong = hapus warisan.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// Urutan metode login (M41), mis. `["publickey", "password"]`. Hanya
+    /// metode yang disebut yang dicoba. Tidak diisi = ikut grup / defaults.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth: Option<Vec<String>>,
+    /// Sertifikat OpenSSH (path `*-cert.pub`), M42. Tidak diisi = ikut grup /
+    /// defaults, lalu `<key>-cert.pub` bila ada. String kosong = tanpa.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
+    /// Nama host di known_hosts (`HostKeyAlias` OpenSSH), M42. Dipakai
+    /// bila beberapa alamat menunjuk server yang sama, atau alamatnya berubah.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host_key_alias: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -225,6 +253,14 @@ impl HostsFile {
             log,
             color,
             proxy_command: self.proxy_ref(host).map(str::to_string),
+            auth: self.auth_order(host).unwrap_or_default(),
+            certificate: self.cert_ref(host),
+            host_key_alias: host
+                .host_key_alias
+                .as_deref()
+                .map(str::trim)
+                .filter(|a| !a.is_empty())
+                .map(str::to_string),
         }
     }
 
@@ -306,6 +342,47 @@ impl HostsFile {
             })
             .map(str::trim)
             .filter(|c| !c.is_empty())
+    }
+
+    /// Daftar `auth` yang berlaku untuk host: host, lalu grup (terdekat
+    /// dulu), lalu `[defaults]`.
+    pub fn auth_ref<'a>(&'a self, host: &'a Host) -> Option<&'a Vec<String>> {
+        host.auth
+            .as_ref()
+            .or_else(|| {
+                self.group_chain(host.group.as_deref())
+                    .into_iter()
+                    .find_map(|g| g.auth.as_ref())
+            })
+            .or(self.defaults.auth.as_ref())
+    }
+
+    /// Sertifikat yang berlaku: host, lalu grup (terdekat dulu), lalu
+    /// `[defaults]`. String kosong = dimatikan.
+    pub fn cert_ref(&self, host: &Host) -> crate::keys::CertRef {
+        use crate::keys::CertRef;
+        let v = host
+            .certificate
+            .as_ref()
+            .or_else(|| {
+                self.group_chain(host.group.as_deref())
+                    .into_iter()
+                    .find_map(|g| g.certificate.as_ref())
+            })
+            .or(self.defaults.certificate.as_ref());
+        match v.map(|c| c.trim()) {
+            None => CertRef::Auto,
+            Some("") => CertRef::Off,
+            Some(p) => CertRef::File(crate::expand_tilde(p)),
+        }
+    }
+
+    /// Urutan login host yang sudah divalidasi; bawaan bila tidak diisi.
+    pub fn auth_order(&self, host: &Host) -> Result<Vec<crate::auth::AuthMethod>, String> {
+        match self.auth_ref(host) {
+            None => Ok(crate::auth::DEFAULT_ORDER.to_vec()),
+            Some(names) => crate::auth::parse_order(names),
+        }
     }
 
     /// Rantai jump host (id, host) dari hop pertama. Error bila host tidak
@@ -618,6 +695,74 @@ jump = ""
         );
         assert_eq!(t("b"), None);
         assert_eq!(t("c"), None);
+    }
+
+    #[test]
+    fn auth_order_inherits_and_validates() {
+        use crate::auth::{AuthMethod::*, DEFAULT_ORDER};
+        let f: HostsFile = toml::from_str(
+            "[defaults]\nauth = [\"password\"]\n\
+             [groups.mfa]\nname = \"MFA\"\nauth = [\"kbd\", \"password\"]\n\
+             [groups.sub]\nname = \"Sub\"\nparent = \"mfa\"\n\
+             [hosts.a]\nname = \"A\"\naddress = \"a\"\ngroup = \"sub\"\n\
+             [hosts.b]\nname = \"B\"\naddress = \"b\"\ngroup = \"mfa\"\nauth = [\"publickey\"]\n\
+             [hosts.c]\nname = \"C\"\naddress = \"c\"\n\
+             [hosts.d]\nname = \"D\"\naddress = \"d\"\nauth = [\"pasword\"]\n",
+        )
+        .unwrap();
+        let ids = IdentitiesFile::default();
+        let t = |id: &str| f.resolve(&f.hosts[id], &ids);
+        // Grup induk diwariskan lewat subgrup.
+        assert_eq!(t("a").auth_order(), [KeyboardInteractive, Password]);
+        assert_eq!(t("b").auth_order(), [PublicKey]);
+        assert_eq!(t("c").auth_order(), [Password], "dari [defaults]");
+        // Nama salah: error untuk kartu host; target memakai urutan bawaan.
+        assert!(f.auth_order(&f.hosts["d"]).unwrap_err().contains("pasword"));
+        assert_eq!(t("d").auth_order(), DEFAULT_ORDER);
+        // Tanpa `auth` di mana pun: bawaan, dan TOML tidak berubah.
+        let plain: HostsFile =
+            toml::from_str("[hosts.x]\nname = \"X\"\naddress = \"x\"\n").unwrap();
+        assert_eq!(
+            plain.resolve(&plain.hosts["x"], &ids).auth_order(),
+            DEFAULT_ORDER
+        );
+        assert!(!toml::to_string(&plain).unwrap().contains("auth"));
+    }
+
+    #[test]
+    fn certificate_and_host_key_alias() {
+        use crate::keys::CertRef;
+        let f: HostsFile = toml::from_str(
+            "[defaults]\ncertificate = \"/d-cert.pub\"\n\
+             [groups.ca]\nname = \"CA\"\ncertificate = \"/g-cert.pub\"\n\
+             [hosts.a]\nname = \"A\"\naddress = \"a\"\ngroup = \"ca\"\nhost_key_alias = \" web-prod \"\n\
+             [hosts.b]\nname = \"B\"\naddress = \"b\"\ngroup = \"ca\"\ncertificate = \"\"\n\
+             [hosts.c]\nname = \"C\"\naddress = \"c\"\n\
+             [hosts.d]\nname = \"D\"\naddress = \"d\"\ncertificate = \"/h-cert.pub\"\nhost_key_alias = \" \"\n",
+        )
+        .unwrap();
+        let ids = IdentitiesFile::default();
+        let t = |id: &str| f.resolve(&f.hosts[id], &ids);
+        assert_eq!(t("a").certificate, CertRef::File("/g-cert.pub".into()));
+        assert_eq!(t("a").host_key_alias.as_deref(), Some("web-prod"));
+        assert_eq!(
+            t("b").certificate,
+            CertRef::Off,
+            "kosong = tanpa sertifikat"
+        );
+        assert_eq!(t("c").certificate, CertRef::File("/d-cert.pub".into()));
+        assert_eq!(t("d").certificate, CertRef::File("/h-cert.pub".into()));
+        assert_eq!(t("d").host_key_alias, None, "alias kosong diabaikan");
+        let plain: HostsFile =
+            toml::from_str("[hosts.x]\nname = \"X\"\naddress = \"x\"\n").unwrap();
+        assert_eq!(
+            plain.resolve(&plain.hosts["x"], &ids).certificate,
+            CertRef::Auto
+        );
+        assert_eq!(
+            crate::keys::default_cert_path(std::path::Path::new("/k/id_ed25519")),
+            std::path::PathBuf::from("/k/id_ed25519-cert.pub")
+        );
     }
 
     #[test]

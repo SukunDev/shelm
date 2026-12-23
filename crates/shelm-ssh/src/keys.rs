@@ -47,8 +47,23 @@ fn material(key: &PrivateKey, name: &str) -> Result<KeyMaterial> {
             algorithm: key.algorithm().to_string(),
             fingerprint: key.fingerprint(HashAlg::Sha256).to_string(),
             public,
+            certificate: None,
         },
     })
+}
+
+/// Periksa sertifikat OpenSSH (isi `*-cert.pub`) untuk public key
+/// `public_openssh`; hasilnya baris sertifikat baku untuk disimpan (M42).
+pub fn check_certificate(cert_text: &str, public_openssh: &str) -> Result<String> {
+    let cert = russh::keys::Certificate::from_openssh(cert_text.trim())
+        .map_err(|e| anyhow!("invalid certificate: {e}"))?;
+    let public = russh::keys::PublicKey::from_openssh(public_openssh.trim())
+        .map_err(|e| anyhow!("invalid public key: {e}"))?;
+    if cert.public_key() != public.key_data() {
+        return Err(anyhow!("certificate does not match the key"));
+    }
+    cert.to_openssh()
+        .map_err(|e| anyhow!("failed to encode certificate: {e}"))
 }
 
 /// Buat key ed25519 baru.
@@ -151,5 +166,41 @@ mod tests {
             import("bukan key", None, "k").err(),
             Some(ImportError::Invalid(_))
         ));
+    }
+
+    /// Sertifikat user ditandatangani CA uji (Builder tanpa RNG: nonce tetap).
+    pub(crate) fn test_cert(user_public_openssh: &str) -> String {
+        use russh::keys::ssh_key::certificate::{Builder, CertType};
+        let ca = PrivateKey::from(Ed25519Keypair::from_seed(&[7u8; 32]));
+        let user = russh::keys::PublicKey::from_openssh(user_public_openssh).unwrap();
+        let mut b = Builder::new([1u8; 16], user.key_data().clone(), 0, u64::MAX).unwrap();
+        b.serial(1).unwrap();
+        b.key_id("m42-test").unwrap();
+        b.cert_type(CertType::User).unwrap();
+        b.valid_principal("tester").unwrap();
+        b.sign(&ca).unwrap().to_openssh().unwrap()
+    }
+
+    #[test]
+    fn certificate_must_match_key() {
+        let a = generate_ed25519("a").unwrap();
+        let b = generate_ed25519("b").unwrap();
+        let cert = test_cert(&a.meta.public);
+        assert_eq!(
+            check_certificate(&format!("{cert}\n"), &a.meta.public).unwrap(),
+            cert
+        );
+        assert_eq!(
+            check_certificate(&cert, &b.meta.public)
+                .unwrap_err()
+                .to_string(),
+            "certificate does not match the key"
+        );
+        assert!(
+            check_certificate("ssh-ed25519 AAAA nope", &a.meta.public)
+                .unwrap_err()
+                .to_string()
+                .starts_with("invalid certificate")
+        );
     }
 }

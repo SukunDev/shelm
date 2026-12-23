@@ -1,11 +1,12 @@
 //! Panel snippet, pemilih host, dan hasil eksekusi.
 
 use super::dialogs::draw_form;
-use super::{ACCENT, DIM, centered, fit_hints, hints, key};
+use super::theme;
+use super::{accent, centered, dim, fit_hints, hints, key};
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Padding, Paragraph};
 
@@ -20,7 +21,7 @@ impl App {
         f.render_widget(Clear, r);
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
-            .border_style(Style::new().fg(ACCENT))
+            .border_style(Style::new().fg(accent()))
             .title(Span::styled(" Snippets ", Style::new().bold()))
             .padding(Padding::horizontal(1));
         let inner = block.inner(r);
@@ -38,9 +39,9 @@ impl App {
             .areas(inner);
             let (text, cur) = p.filter.view(search.width.saturating_sub(4) as usize);
             let style = if p.filtering {
-                Style::new().fg(Color::Yellow)
+                Style::new().fg(theme::warn())
             } else {
-                DIM
+                dim()
             };
             f.render_widget(
                 Paragraph::new(Line::from(vec![Span::styled("/ ", style), Span::raw(text)])),
@@ -62,7 +63,7 @@ impl App {
                         ]),
                     ])
                 } else {
-                    Text::from(vec![Line::raw(""), Line::raw("No matches.")])
+                    Text::from(vec![Line::raw(""), Line::raw("No matches")])
                 };
                 f.render_widget(Paragraph::new(msg).centered(), list_area);
             } else {
@@ -75,9 +76,9 @@ impl App {
                                 return ListItem::new(Line::from(vec![
                                     Span::styled(
                                         format!("{} {name}", if *open { "▾" } else { "▸" }),
-                                        Style::new().fg(ACCENT).bold(),
+                                        Style::new().fg(accent()).bold(),
                                     ),
-                                    Span::styled(format!("  {count}"), DIM),
+                                    Span::styled(format!("  {count}"), dim()),
                                 ]));
                             }
                             SnipRow::Item(id) => id,
@@ -98,7 +99,7 @@ impl App {
                         if !s.tags.is_empty() {
                             spans.push(Span::styled(
                                 format!("[{}] ", s.tags.join(", ")),
-                                Style::new().fg(Color::Magenta),
+                                Style::new().fg(theme::tag()),
                             ));
                         }
                         let vars = s.vars();
@@ -106,14 +107,14 @@ impl App {
                             let names: Vec<&str> = vars.iter().map(|v| v.name.as_str()).collect();
                             spans.push(Span::styled(
                                 format!("{{{}}} ", names.join(", ")),
-                                Style::new().fg(Color::Cyan),
+                                Style::new().fg(theme::info()),
                             ));
                         }
-                        spans.push(Span::styled(s.preview(), DIM));
+                        spans.push(Span::styled(s.preview(), dim()));
                         ListItem::new(Line::from(spans))
                     })
                     .collect();
-                let list = List::new(items).highlight_style(Style::new().bg(Color::DarkGray));
+                let list = List::new(items).highlight_style(Style::new().bg(theme::selection()));
                 let mut state =
                     ListState::default().with_selected(Some(p.selected.min(rows.len() - 1)));
                 f.render_stateful_widget(list, list_area, &mut state);
@@ -129,22 +130,43 @@ impl App {
                     .lines()
                     .take(4)
                     .map(|l| {
-                        Line::from(Span::styled(
-                            format!("│ {l}"),
-                            Style::new().fg(Color::Green),
-                        ))
+                        Line::from(Span::styled(format!("│ {l}"), Style::new().fg(theme::ok())))
                     })
                     .collect();
                 if !s.hosts.is_empty() {
                     lines.push(Line::from(Span::styled(
                         format!("  target hosts: {}", self.host_names_display(&s.hosts)),
-                        DIM,
+                        dim(),
                     )));
                 }
                 f.render_widget(Paragraph::new(lines), preview);
             }
 
-            let foot_line = if let Some(id) = &p.confirm_delete {
+            let foot_line = if let Some(c) = &p.confirm_run {
+                // M48: perintah berisiko, sama mencoloknya dengan host produksi.
+                Line::from(vec![
+                    Span::styled(
+                        format!(
+                            " {}. {} ",
+                            crate::snip_ui::risky_text(&c.hits),
+                            if c.action == crate::snip_ui::RunAction::RunAll {
+                                "Run in all panes?"
+                            } else {
+                                "Run anyway?"
+                            }
+                        ),
+                        Style::new()
+                            .fg(theme::on_danger())
+                            .bg(theme::danger())
+                            .bold(),
+                    ),
+                    Span::raw(" "),
+                    key("y"),
+                    Span::raw(" yes  "),
+                    key("n"),
+                    Span::raw(" cancel"),
+                ])
+            } else if let Some(id) = &p.confirm_delete {
                 let name = self
                     .snippets
                     .snippets
@@ -154,7 +176,7 @@ impl App {
                 Line::from(vec![
                     Span::styled(
                         format!("Delete snippet \"{name}\"? "),
-                        Style::new().fg(Color::Yellow),
+                        Style::new().fg(theme::warn()),
                     ),
                     key("y"),
                     Span::raw(" yes  "),
@@ -225,7 +247,7 @@ impl App {
         };
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
-            .border_style(Style::new().fg(ACCENT))
+            .border_style(Style::new().fg(accent()))
             .title(Span::styled(
                 format!(" {verb}: {} ", sn.name),
                 Style::new().bold(),
@@ -248,9 +270,9 @@ impl App {
             let focused = i == vp.focus;
             let (text, cur) = input.view(value_w);
             let lstyle = if focused {
-                Style::new().fg(ACCENT).bold()
+                Style::new().fg(accent()).bold()
             } else {
-                DIM
+                dim()
             };
             lines.push(Line::from(vec![
                 Span::styled(format!(" {name:>label_w$} │ "), lstyle),
@@ -267,20 +289,20 @@ impl App {
         for l in &preview {
             lines.push(Line::from(Span::styled(
                 format!(" │ {l}"),
-                Style::new().fg(Color::Green),
+                Style::new().fg(theme::ok()),
             )));
         }
         if more {
             lines.push(Line::from(Span::styled(
                 " │ …",
-                DIM.add_modifier(Modifier::ITALIC),
+                dim().add_modifier(Modifier::ITALIC),
             )));
         }
         lines.push(Line::raw(""));
         if let Some(err) = &vp.error {
             lines.push(Line::from(Span::styled(
                 format!(" ✖ {err}"),
-                Style::new().fg(Color::Red),
+                Style::new().fg(theme::danger()),
             )));
         } else {
             let enter = if vp.action == RunAction::Paste {
@@ -339,7 +361,7 @@ impl App {
         f.render_widget(
             Paragraph::new(Line::from(vec![
                 Span::raw("Run "),
-                Span::styled(name, Style::new().fg(ACCENT).bold()),
+                Span::styled(name, Style::new().fg(accent()).bold()),
                 Span::raw(format!(" on hosts ({} selected):", pk.checked.len())),
             ])),
             head,
@@ -353,31 +375,44 @@ impl App {
                 let mut spans = vec![
                     Span::styled(
                         if on { "[x] " } else { "[ ] " },
-                        Style::new().fg(if on { Color::Green } else { Color::DarkGray }),
+                        Style::new().fg(if on { theme::ok() } else { theme::muted() }),
                     ),
                     Span::raw(format!("{:<24} ", e.host.name)),
-                    Span::styled(format!("{}@{}  ", e.target.user, e.target.host), DIM),
-                    Span::styled(e.group_label.clone(), DIM),
+                    Span::styled(format!("{}@{}  ", e.target.user, e.target.host), dim()),
+                    Span::styled(e.group_label.clone(), dim()),
                 ];
                 if prod {
-                    spans.push(Span::styled("  PROD", Style::new().fg(Color::Red).bold()));
+                    spans.push(Span::styled(
+                        "  PROD",
+                        Style::new().fg(theme::danger()).bold(),
+                    ));
                 }
                 ListItem::new(Line::from(spans))
             })
             .collect();
-        let list = List::new(items).highlight_style(Style::new().bg(Color::DarkGray));
+        let list = List::new(items).highlight_style(Style::new().bg(theme::selection()));
         let mut state = ListState::default().with_selected(
             (!hosts.is_empty()).then_some(pk.selected.min(hosts.len().saturating_sub(1))),
         );
         f.render_stateful_widget(list, list_area, &mut state);
         let line = if let Some(n) = pk.confirm_prod {
+            let prod = crate::plural(n, "PRODUCTION host", "");
+            let risky = crate::snip_ui::risky_text(&pk.risky);
+            let text = match (n > 0, pk.risky.is_empty()) {
+                (true, true) => format!(" {prod} selected. Run anyway? "),
+                (true, false) => format!(" {risky} · {prod}. Run anyway? "),
+                (false, _) => format!(
+                    " {risky}. Run on {}? ",
+                    crate::plural(pk.checked.len(), "host", "")
+                ),
+            };
             Line::from(vec![
                 Span::styled(
-                    format!(
-                        " {} selected. Run anyway? ",
-                        crate::plural(n, "PRODUCTION host", "")
-                    ),
-                    Style::new().fg(Color::White).bg(Color::Red).bold(),
+                    text,
+                    Style::new()
+                        .fg(theme::on_danger())
+                        .bg(theme::danger())
+                        .bold(),
                 ),
                 Span::raw(" "),
                 key("y"),
@@ -412,18 +447,18 @@ impl App {
         );
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
-            .border_style(DIM)
+            .border_style(dim())
             .title(Span::styled(title, Style::new().bold()));
         let items: Vec<ListItem> = run
             .hosts
             .iter()
             .map(|h| {
                 let (sym, color) = match &h.state {
-                    RunState::Waiting => ("·", Color::DarkGray),
-                    RunState::Connecting | RunState::Running => ("◐", Color::Yellow),
-                    RunState::Done(Some(0)) => ("✔", Color::Green),
-                    RunState::Done(Some(_)) | RunState::Failed(_) => ("✖", Color::Red),
-                    RunState::Done(None) => ("?", Color::Yellow),
+                    RunState::Waiting => ("·", theme::muted()),
+                    RunState::Connecting | RunState::Running => ("◐", theme::warn()),
+                    RunState::Done(Some(0)) => ("✔", theme::ok()),
+                    RunState::Done(Some(_)) | RunState::Failed(_) => ("✖", theme::danger()),
+                    RunState::Done(None) => ("?", theme::warn()),
                 };
                 let status = h.status();
                 let t = h.took().map(|t| format!(" {t}")).unwrap_or_default();
@@ -441,7 +476,7 @@ impl App {
             .collect();
         let list = List::new(items)
             .block(block)
-            .highlight_style(Style::new().bg(Color::DarkGray));
+            .highlight_style(Style::new().bg(theme::selection()));
         let mut state = ListState::default().with_selected(Some(run.selected));
         f.render_stateful_widget(list, left, &mut state);
 
@@ -454,10 +489,10 @@ impl App {
         }
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
-            .border_style(DIM)
+            .border_style(dim())
             .title(Span::styled(
                 format!(" {} ", h.label),
-                Style::new().fg(ACCENT),
+                Style::new().fg(accent()),
             ))
             .title_bottom(fit_hints(
                 Line::from(hints(&[

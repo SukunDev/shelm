@@ -83,7 +83,7 @@ pub fn parent(path: &str) -> String {
     }
 }
 
-fn file_name(path: &str) -> &str {
+pub(crate) fn file_name(path: &str) -> &str {
     path.trim_end_matches('/')
         .rsplit('/')
         .next()
@@ -491,7 +491,7 @@ impl Fs {
     }
 
     /// Buka untuk dibaca, mulai dari byte `offset`.
-    async fn open_read_at(&self, path: &str, offset: u64) -> Result<Reader> {
+    pub(crate) async fn open_read_at(&self, path: &str, offset: u64) -> Result<Reader> {
         let ctx = || format!("failed to read {path}");
         Ok(match self {
             Fs::Local => {
@@ -593,6 +593,11 @@ pub struct Progress {
     pub cancelled: AtomicBool,
     /// Nama file yang sedang disalin (bisa beberapa, transfer paralel).
     pub current: std::sync::Mutex<Vec<String>>,
+    /// Verifikasi checksum setelah resume (M44): sedang berjalan, dan byte
+    /// yang sudah di-hash dari total (kedua sisi).
+    pub verifying: AtomicBool,
+    pub verify_total: AtomicU64,
+    pub verify_done: AtomicU64,
 }
 
 impl Progress {
@@ -615,6 +620,15 @@ impl Progress {
         }
     }
 
+    /// File yang sedang diverifikasi tampil di tempat yang sama (M44).
+    pub(crate) fn begin_verify(&self, name: &str) {
+        self.begin_file(name);
+    }
+
+    pub(crate) fn end_verify(&self, name: &str) {
+        self.end_file(name);
+    }
+
     fn end_file(&self, name: &str) {
         if let Ok(mut v) = self.current.lock()
             && let Some(i) = v.iter().position(|n| n == name)
@@ -633,6 +647,22 @@ pub enum CopyMode {
     /// Lanjutkan file tujuan yang lebih kecil dari sumber; lewati yang
     /// ukurannya sudah sama. Yang lebih besar ditimpa.
     Resume,
+}
+
+/// File yang dilanjutkan (resume) atau dilewati karena ukurannya sudah sama:
+/// isinya perlu diverifikasi dengan checksum (M44).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckPair {
+    pub src: String,
+    pub dst: String,
+    pub size: u64,
+}
+
+/// Hasil [`copy`].
+#[derive(Debug, Default)]
+pub struct CopyReport {
+    /// Kosong untuk [`CopyMode::Overwrite`].
+    pub to_verify: Vec<CheckPair>,
 }
 
 /// Jumlah file yang disalin bersamaan.
@@ -659,7 +689,7 @@ pub async fn copy(
     dst_dir: &str,
     progress: &Progress,
     mode: CopyMode,
-) -> Result<()> {
+) -> Result<CopyReport> {
     // Rencana: (sumber, tujuan, ukuran) untuk file; direktori dibuat lebih dulu.
     let mut files: Vec<(String, String, u64)> = Vec::new();
     let mut dirs: Vec<String> = Vec::new();
@@ -699,6 +729,7 @@ pub async fn copy(
 
     // Tentukan offset tiap file (resume), lalu salin paralel.
     let mut plan: Vec<(String, String, Option<u64>)> = Vec::with_capacity(files.len());
+    let mut report = CopyReport::default();
     for (s, d, size) in files {
         let offset = match mode {
             CopyMode::Overwrite => None,
@@ -707,12 +738,25 @@ pub async fn copy(
                     progress.done_bytes.fetch_add(size, Ordering::Relaxed);
                     progress.skipped_bytes.fetch_add(size, Ordering::Relaxed);
                     progress.done_files.fetch_add(1, Ordering::Relaxed);
+                    // Ukuran sama belum tentu isinya sama: diverifikasi.
+                    report.to_verify.push(CheckPair {
+                        src: s,
+                        dst: d,
+                        size,
+                    });
                     continue;
                 }
                 Some(have) if have > 0 && have < size => Some(have),
                 _ => None,
             },
         };
+        if offset.is_some() {
+            report.to_verify.push(CheckPair {
+                src: s.clone(),
+                dst: d.clone(),
+                size,
+            });
+        }
         plan.push((s, d, offset));
     }
     futures::stream::iter(plan.into_iter().map(Ok::<_, anyhow::Error>))
@@ -723,7 +767,8 @@ pub async fn copy(
             progress.end_file(&name);
             r
         })
-        .await
+        .await?;
+    Ok(report)
 }
 
 async fn copy_one(

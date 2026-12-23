@@ -33,13 +33,15 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `~/.local/state/shelm/snippet-vars.json` | nilai variabel snippet terakhir |
 | `~/.local/state/shelm/snippet-runs/*.txt` | hasil snippet multi-host yang disimpan dengan `s`, permission 0600. Dihapus otomatis setelah `log_retention_days` hari |
 | `~/.local/state/shelm/logs/<host>/*.log` | session log teks bersih (`^a g` atau `log = true`), permission 0600. Dihapus otomatis setelah `log_retention_days` hari |
+| `~/.local/state/shelm/metrics/<host>.bin` | riwayat CPU/RAM per menit, 24 jam, ukuran tetap 11,5 KB per host, permission 0600 |
+| `~/.local/state/shelm/history.jsonl` | riwayat koneksi (host, waktu, durasi, status), permission 0600. Tanpa password, key, atau isi sesi |
 | `~/.local/state/shelm/session.json` | snapshot sesi terakhir (layout, isi layar, folder). **Tidak dienkripsi**, permission 0600 |
 | `~/.local/state/shelm/shelm.log` | log debug. Atur levelnya dengan `SHELM_LOG=debug shelm`. Di atas 5 MB dipindah ke `shelm.log.old` saat start |
 
 - Semua file TOML boleh diedit manual. Komentarmu tetap utuh walau ada perubahan dari aplikasi.
 - **Terisolasi dari SSH lokal:**
   - `~/.ssh/config` tidak dibaca otomatis; host dari sana hanya masuk lewat **impor (`I`)**.
-  - Impor mengikuti `Include` (termasuk wildcard seperti `conf.d/*.conf`) dan `Match` dengan kriteria `all`, `host`, `originalhost`, dan `user`. Blok `Match exec` dan kriteria lain dilewati, dan directive yang belum didukung ditandai ⚠ di dialog impor.
+  - Impor mengikuti `Include` (termasuk wildcard seperti `conf.d/*.conf`) dan `Match` dengan kriteria `all`, `host`, `originalhost`, dan `user`. Blok `Match exec` dan kriteria lain dilewati, dan directive yang belum didukung ditandai ⚠ di dialog impor. `ProxyCommand`, `PreferredAuthentications`, `CertificateFile`, dan `HostKeyAlias` ikut terbawa.
   - `~/.ssh/known_hosts` dan ssh-agent sistem tidak dipakai.
   - Private key disimpan di **keychain** (vault).
 
@@ -65,6 +67,7 @@ Host tampil sebagai **kartu** per grup. Tiap kartu berisi status (`●` tersambu
 | `I` | impor dari `~/.ssh/config` (host, ProxyJump, key → keychain) |
 | `i` `m` | kelola identitas / grup / **keychain** (`m`, lalu `Tab`) |
 | `L` | kunci / buka / buat vault |
+| `H` | riwayat koneksi |
 | `P` | ganti master password vault (password lama wajib) |
 | `1-9` `Tab` | buka tab sesi |
 | `:` | command palette (aksi, `Connect: <host>`, `Snippet: <nama>`) |
@@ -119,7 +122,40 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 - `^a g` merekam output pane aktif ke `~/.local/state/shelm/logs/<host>/`. Tekan lagi untuk berhenti. Selama merekam, status bar menampilkan ` REC ` dan tab ditandai `◉`.
 - Isinya teks bersih tanpa kode warna. Progress bar hanya tersimpan keadaan akhirnya. Untuk aplikasi layar penuh (vim, htop, less), yang tersimpan adalah layar terakhirnya saat ditutup, di antara dua penanda. Tulis `log_fullscreen = "off"` di `settings.toml` bila cukup satu baris penanda saja.
 - Agar host selalu direkam sejak connect, isi field **Log** dengan `y` di form host atau grup, atau tulis `log = true` di `hosts.toml`. Rekaman berlanjut di file yang sama saat koneksi disambung ulang.
+- **Setelah shelm ditutup dan dibuka lagi**, pane yang sedang merekam (lewat `^a g` atau `log = true`) merekam lagi begitu tersambung, selalu ke **file baru**. File lama tidak pernah ditimpa atau ditambahi. Header file baru berisi `# continued from: <file lama>`, dan muncul flash `Session log resumed in a new file`. Pane yang rekamannya dimatikan dengan `^a g` tetap mati, walau host-nya `log = true`. Setelan `log` di `hosts.toml` tidak berubah; status rekaman per pane disimpan di `session.json`.
 - Saat shelm dibuka, session log dan hasil snippet yang lebih tua dari 90 hari dihapus. Ubah dengan `log_retention_days = 30` di `settings.toml`, atau `0` agar disimpan selamanya.
+
+### Riwayat monitoring dan jaringan
+- Detail host (kolom **SERVER**) menampilkan riwayat CPU dan RAM:
+  - baris `1h`: 12 kolom, masing-masing 5 menit;
+  - baris `24h`: 24 kolom per jam (lebih sedikit bila sempit);
+  - `max` adalah rata-rata per menit tertinggi dalam jendela itu; lonjakan beberapa detik tidak terlihat;
+  - kolom kosong berarti tidak ada data, karena host tidak tersambung saat itu.
+- Riwayat disimpan di disk, jadi tetap terlihat setelah shelm dibuka lagi atau saat host tidak tersambung. Data hanya dikumpulkan selama host tersambung.
+- Penyimpanan: `~/.local/state/shelm/metrics/<host>.bin`, ukurannya tetap 11,5 KB per host (satu slot per menit, 24 jam), permission 0600. File tidak pernah tumbuh, dan file host yang dihapus dibuang saat shelm dibuka.
+- Saat tersambung, baris `Net` menampilkan laju jaringan total semua interface selain loopback: `↓` diterima server, `↑` dikirim server, diikuti nama interface yang aktif.
+
+### Riwayat koneksi
+- `H` di daftar host (atau palette: **Connection history**) menampilkan koneksi terakhir: waktu mulai, nama host, `user@alamat:port`, jenis (`shell` / `sftp`), durasi, dan status.
+- Status:
+  - `open`: masih tersambung;
+  - `closed`: ditutup, shell selesai, atau shelm ditutup;
+  - `disconnected`: koneksi putus;
+  - `failed: <alasan>`: connect gagal;
+  - `unknown`: shelm berhenti mendadak sebelum sesi selesai.
+- Ketik untuk menyaring (nama, alamat, atau status, mis. `failed`). `Enter` connect lagi ke host itu dengan jenis yang sama. `Ctrl+D` menghapus semua riwayat setelah konfirmasi.
+- Yang disimpan hanya data di atas; password, key, dan isi sesi tidak pernah dicatat. Riwayat dibatasi 1000 entri terbaru, dan entri yang lebih tua dari `log_retention_days` dibuang saat shelm dibuka.
+- Port forwarding dan snippet tidak masuk riwayat; yang dicatat hanya pane terminal dan SFTP.
+
+### Theme dan warna aksen
+- Tiga preset warna antarmuka, semuanya memakai warna 16/256 sehingga aman di terminal tanpa true color:
+  - `default`: tampilan biasa;
+  - `light`: untuk terminal berlatar terang (teks redup, pilihan, dan status bar terang; kuning diganti oranye gelap agar terbaca);
+  - `high-contrast`: warna terang untuk latar gelap.
+- Ganti lewat palette (`:` lalu `theme`): perubahan langsung terlihat dan tersimpan ke `settings.toml` (`theme = "light"`). Kembali ke **Theme: default** menghapus setelan itu.
+- `accent = "magenta"` (nama warna seperti di field Color host, atau `#rrggbb` untuk terminal true color) mengganti warna aksen preset: judul, item aktif, chip filter, tombol. Warna teks di atasnya (hitam atau putih) dipilih otomatis agar terbaca.
+- Nilai yang salah tidak menghentikan shelm: muncul peringatan saat start dan nilai bawaan dipakai.
+- Warna aksen per host (field **Color**) tidak terpengaruh theme.
 
 ### Warna host
 - Field **Color** di form host atau grup (atau `color = "red"` di `hosts.toml`) memberi warna aksen: border kartu di daftar host, strip `▌` di depan nomor tab, dan garis pemisah pane yang aktif. Gunanya agar server production tidak tertukar dengan staging.
@@ -160,6 +196,14 @@ Bila **koneksi SSH putus**, pane tidak langsung berakhir. Muncul hitungan mundur
 
 ## Login & keamanan
 - Urutan login: **private key (keychain atau file) → password → keyboard-interactive**. Keyboard-interactive dipakai untuk server yang menolak password biasa (login lewat PAM) dan untuk 2FA: setiap pertanyaan server, termasuk kode verifikasi, muncul di dialog **Server login**. Hanya password yang bisa disimpan ke vault; kode 2FA selalu diketik. ssh-agent sistem tidak dipakai. Key dan user bisa diwariskan dari identitas, grup, atau `[defaults]`.
+- **Login order** (form host atau grup, atau `auth = [...]` di `hosts.toml`): atur metode yang dicoba dan urutannya, misalnya `keyboard-interactive, password`. Nama yang dikenal: `publickey`, `password`, `keyboard-interactive` (singkatan `key` dan `kbd` juga diterima). Hanya metode yang disebut yang dicoba, jadi key tidak dipakai bila `publickey` tidak ada di daftar. Kosong = ikut grup, lalu `[defaults]`, lalu urutan bawaan di atas. Bila urutannya tidak didukung server, error menyebut metode yang diizinkan server dan urutan yang dipakai. `PreferredAuthentications` di ssh config ikut terbawa saat impor.
+  ```toml
+  [groups.mfa]
+  name = "MFA"
+  auth = ["keyboard-interactive", "password"]
+  ```
+- **Sertifikat SSH** (field **Certificate** di form host atau grup, atau `certificate = "~/.ssh/id_ed25519-cert.pub"`): login dengan key mencoba sertifikat dulu, lalu key biasa bila sertifikat ditolak. Bila tidak diisi, shelm mencari `<key>-cert.pub` di sebelah key file (seperti OpenSSH). `-` di form (atau `certificate = ""`) mematikannya. Key di keychain bisa membawa sertifikatnya sendiri: saat impor ssh config dengan "import key files to keychain", `CertificateFile` (atau `<key>-cert.pub`) ikut disimpan di `keys.toml`, jadi host tidak bergantung pada file di `~/.ssh`. Detail host menampilkan `· certificate` bila sertifikat akan dipakai.
+- **Host key alias** (form host, atau `host_key_alias = "web-prod"`): nama yang dipakai di `known_hosts` menggantikan alamat dan port, seperti `HostKeyAlias` OpenSSH. Berguna bila beberapa alamat (IP, nama DNS, lewat tunnel) menuju server yang sama, atau alamat server berpindah: host key cukup dipercaya sekali. Dialog **Unknown host** menampilkan baris `Key alias`.
 - **Keychain** (`m` → tab Keychain): `g` buat key ed25519, `i` impor key dari file, `c` salin public key. Di form, field **Key** diisi nama key keychain atau path file.
 - Host baru menampilkan fingerprint lebih dulu: `y` untuk percaya dan menyimpan, `o` hanya untuk sekali ini, `n` untuk menolak. Bila host key **berubah**, koneksi ditolak (peringatan MITM).
 - Password dan passphrase bisa disimpan ke **vault**. Centangnya ada di prompt (`Tab`), dan penyimpanan terjadi setelah login berhasil.
@@ -167,8 +211,14 @@ Bila **koneksi SSH putus**, pane tidak langsung berakhir. Muncul hitungan mundur
   - Vault terkunci otomatis setelah 15 menit tidak dipakai.
   - **Master password tidak bisa dipulihkan bila lupa.**
   - Ganti master password dengan `P` di daftar host. Password lama selalu diminta, dan backup vault lama ikut dihapus.
+- **Keyring sistem (opsional):** buka palette (`:`), ketik `keyring`, lalu pilih **Remember vault key in system keyring** (vault harus terbuka). Setelah itu vault dibuka otomatis dari GNOME Keyring atau KWallet saat shelm dibuka atau saat vault dibutuhkan, tanpa master password.
+  - Yang disimpan adalah **kunci vault** hasil derivasi master password, bukan master password-nya. Format vault tidak berubah.
+  - Selama aktif, siapa pun yang bisa membuka keyring desktopmu (atau program lain milik user yang sama saat keyring terbuka) bisa membuka vault. `L` tetap mengunci vault di memori, tetapi vault terbuka lagi dari keyring saat dibutuhkan.
+  - Tanpa sesi D-Bus (mis. shelm dijalankan lewat SSH) atau bila keyring terkunci, shelm kembali meminta master password.
+  - Setelah master password diketik atau diganti (`P`), kunci di keyring ikut diperbarui.
+  - Matikan dengan **Remove vault key from system keyring** di palette: kuncinya dihapus dari keyring dan `vault_keyring` di `settings.toml` menjadi `false`.
 - **Jump host:** isi field "Jump host" di host atau grup, atau pakai `ProxyJump` di ssh config.
-- **Proxy command:** isi field "Proxy command" di host atau grup dengan perintah lokal yang menyambung ke server, misalnya `cloudflared access ssh --hostname %h` atau `nc -X 5 -x proxy:1080 %h %p`. `%h` = alamat, `%p` = port, `%r` = user. Tidak bisa digabung dengan jump host. Wizard host baru tidak menanyakannya; isi lewat form edit (`e`). `ProxyCommand` di ssh config ikut terbawa saat impor.
+- **Proxy command:** isi field "Proxy command" di host atau grup dengan perintah lokal yang menyambung ke server, misalnya `cloudflared access ssh --hostname %h` atau `nc -X 5 -x proxy:1080 %h %p`. `%h` = alamat, `%p` = port, `%r` = user. Tidak bisa digabung dengan jump host. Bisa diisi di langkah **Advanced** wizard host baru (`n`) atau lewat form edit (`e`); kosong = ikut grup, `-` = tanpa proxy. `ProxyCommand` di ssh config ikut terbawa saat impor.
 
 ## SFTP
 `Tab` pindah panel · `Enter`/`⌫` masuk atau naik · `Space` tandai · `c` salin ke panel seberang · `r` rename · `m` mkdir · `D` hapus · `v` lihat isi file · `e` edit di `$EDITOR` · `p` chmod · `o` chown · `/` filter · `.` file tersembunyi · `C` batalkan transfer.
@@ -178,6 +228,15 @@ Bila **koneksi SSH putus**, pane tidak langsung berakhir. Muncul hitungan mundur
 **Mouse:** klik memilih baris (dan memindah panel aktif), double click membuka folder atau melihat file, roda menggulung panel di bawah kursor (atau viewer yang terbuka), dan drag baris ke panel seberang menyalin item yang ditandai atau baris itu. File atau folder yang di-drop dari file manager ke jendela terminal diunggah ke folder panel remote, dengan konfirmasi timpa seperti `c`. Fitur drop butuh terminal yang menempelkan path saat di-drop (kitty, WezTerm, GNOME Terminal, Konsole).
 
 Transfer menyalin hingga 4 file bersamaan. Bila nama file sudah ada di tujuan, pilih `o` (*overwrite*) untuk menimpa atau `r` (*resume*) untuk melanjutkan transfer yang sempat terputus atau dibatalkan.
+
+**Verifikasi setelah resume.** Resume hanya menambahkan bagian yang kurang, jadi bagian yang sudah ada di tujuan tidak pernah diperiksa. Karena itu, setiap file yang dilanjutkan, atau dilewati karena ukurannya sudah sama, dicek dengan SHA-256 di kedua sisi.
+- Di server, hash dihitung dengan `sha256sum` (atau `shasum`, atau `openssl`), jadi isi file tidak perlu diunduh. Akun SFTP-only yang tidak bisa menjalankan perintah membuat shelm membaca ulang file lewat SFTP; ini lebih lambat untuk file besar.
+- Selama verifikasi, baris transfer menampilkan `verifying` dengan persentase. `C` membatalkannya.
+- Hasilnya:
+  - `✔ done · … · N resumed files verified`: semua cocok;
+  - `⚠ N resumed files not verified · <alasan>` (kuning): verifikasi dibatalkan atau file tidak bisa dibaca. **Ini bukan tanda berhasil**; isi file belum dipastikan;
+  - `✖ checksum mismatch: <file>`: isi file tujuan berbeda dari sumber. File itu dibiarkan apa adanya, dan `T` menyalinnya ulang dari awal (timpa penuh, tanpa resume).
+- Transfer biasa (`o` atau file baru) tidak diverifikasi.
 
 `v` membuka viewer read-only. File sampai 10 MB dimuat penuh; file yang lebih besar (sampai 2 GB) dibaca sedikit demi sedikit, dengan jumlah baris bertambah (`+`) selama indeks dibangun dan pencarian berjalan di latar. `w` menyalakan/mematikan word wrap untuk file teks. File biner tampil sebagai hex dump. Di dalam viewer: `hjkl`/panah untuk scroll dan geser, `Space`/`b` per halaman, `g`/`G` awal/akhir, `/` cari lalu `n`/`N`, dan `q` untuk menutup. Kolom waktu memakai zona waktu lokal.
 
@@ -193,6 +252,8 @@ Jenis **L** (lokal ke server), **R** (server ke lokal), dan **D** (proxy SOCKS5 
 
 ## Snippet
 `Enter` jalankan di pane · `p` tempel · `a` semua pane · `m` banyak host (paralel, maksimal `snippet_parallel` host bersamaan, default 8; host PROD meminta konfirmasi) · `R` di tab hasil untuk menjalankan ulang yang gagal · `s` di tab hasil untuk menyimpan output semua host ke `~/.local/state/shelm/snippet-runs/`.
+
+**Perintah berisiko.** Snippet yang berisi perintah seperti `rm -rf`, `dd`, `mkfs`, `reboot`, `shutdown`, `DROP TABLE`, atau fork bomb meminta konfirmasi sebelum dijalankan (`Enter`, `a`, atau `m`). Contoh: `Risky command: rm -rf. Run anyway?`. Hanya `y` yang menjalankan; `Enter` atau tombol lain membatalkan, agar kebiasaan menekan Enter tidak menjalankannya. Tempel (`p`) tidak ditanya karena belum menjalankan apa-apa. Pencocokan memakai kata utuh tanpa beda huruf besar, jadi `add` tidak dianggap `dd`. Ganti daftarnya dengan `risky_commands = ["rm -rf", "terraform destroy"]` di `settings.toml`; daftar sendiri menggantikan daftar bawaan, dan `[]` mematikan pemeriksaan.
 
 **Folder:** isi field **Folder** di form snippet (mis. `docker` atau `db/backup`), atau `folder = "docker"` di `snippets.toml`. Panel mengelompokkan snippet per folder; `Enter`/`Space` di header folder melipat atau membukanya (`h`/`l` juga bisa), dan status lipat diingat. Saat mencari, semua folder terbuka dan nama folder ikut dicari.
 
