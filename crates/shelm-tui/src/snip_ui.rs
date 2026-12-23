@@ -29,6 +29,26 @@ pub struct HostPicker {
     pub confirm_prod: Option<usize>,
 }
 
+/// Satu baris di panel snippet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SnipRow {
+    Folder {
+        name: String,
+        count: usize,
+        open: bool,
+    },
+    Item(String),
+}
+
+impl SnipRow {
+    pub fn id(&self) -> Option<&String> {
+        match self {
+            SnipRow::Item(id) => Some(id),
+            SnipRow::Folder { .. } => None,
+        }
+    }
+}
+
 pub struct SnipPanel {
     pub filter: LineInput,
     pub filtering: bool,
@@ -258,24 +278,94 @@ pub fn strip_ansi(bytes: &[u8]) -> String {
     out
 }
 
-impl App {
-    pub(crate) fn snippet_ids(&self, filter: &str) -> Vec<String> {
-        let q = filter.to_lowercase();
-        let mut ids: Vec<String> = self
-            .snippets
-            .snippets
-            .iter()
-            .filter(|(_, s)| {
-                q.trim().is_empty()
-                    || fuzzy_match(
-                        &q,
-                        &format!("{} {} {}", s.name, s.tags.join(" "), s.script).to_lowercase(),
+pub(crate) fn snippet_rows(
+    snippets: &std::collections::BTreeMap<String, Snippet>,
+    collapsed: &[String],
+    filter: &str,
+) -> Vec<SnipRow> {
+    let q = filter.trim().to_lowercase();
+    let mut ids: Vec<&String> = snippets
+        .iter()
+        .filter(|(_, s)| {
+            q.is_empty()
+                || fuzzy_match(
+                    &q,
+                    &format!(
+                        "{} {} {} {}",
+                        s.folder().unwrap_or_default(),
+                        s.name,
+                        s.tags.join(" "),
+                        s.script
                     )
-            })
-            .map(|(id, _)| id.clone())
-            .collect();
-        ids.sort_by_key(|id| self.snippets.snippets[id].name.to_lowercase());
-        ids
+                    .to_lowercase(),
+                )
+        })
+        .map(|(id, _)| id)
+        .collect();
+    let key = |id: &String| {
+        let s = &snippets[id];
+        let f = s.folder().map(str::to_lowercase);
+        (f.is_none(), f, s.name.to_lowercase())
+    };
+    ids.sort_by_key(|id| key(id));
+    let any_folder = ids.iter().any(|id| snippets[*id].folder().is_some());
+    let mut rows = Vec::new();
+    let mut cur: Option<&str> = None;
+    let mut open = true;
+    for id in &ids {
+        let folder = snippets[*id].folder();
+        if any_folder && folder != cur {
+            cur = folder;
+            if let Some(f) = folder {
+                let count = ids
+                    .iter()
+                    .filter(|i| snippets[**i].folder() == Some(f))
+                    .count();
+                open = !q.is_empty() || !collapsed.iter().any(|c| c == f);
+                rows.push(SnipRow::Folder {
+                    name: f.to_string(),
+                    count,
+                    open,
+                });
+            } else {
+                open = true;
+            }
+        }
+        if open {
+            rows.push(SnipRow::Item((*id).clone()));
+        }
+    }
+    rows
+}
+
+impl App {
+    /// Baris panel snippet: header folder lalu isinya, urut folder lalu
+    /// nama; snippet tanpa folder di akhir. Folder yang dilipat hanya
+    /// menampilkan header-nya, kecuali saat mencari (semua terbuka).
+    pub(crate) fn snippet_rows(&self, filter: &str) -> Vec<SnipRow> {
+        snippet_rows(
+            &self.snippets.snippets,
+            &self.snippet_vars.collapsed,
+            filter,
+        )
+    }
+
+    /// Lipat / buka folder snippet; disimpan di `snippet-vars.json`.
+    fn set_folder_open(&mut self, name: &str, open: bool) {
+        let c = &mut self.snippet_vars.collapsed;
+        let was = c.iter().any(|f| f == name);
+        if open == !was {
+            return;
+        }
+        if open {
+            c.retain(|f| f != name);
+        } else {
+            c.push(name.to_string());
+            c.sort();
+        }
+        if let Err(e) = self.snippet_vars.save(&self.paths.snippet_vars_file()) {
+            tracing::warn!(error = %e, "gagal menyimpan status folder snippet");
+        }
     }
 
     pub(crate) fn open_snippets(&mut self) {
@@ -326,8 +416,8 @@ impl App {
     }
 
     pub(crate) fn snippets_key(&mut self, k: KeyEvent) {
-        let ids = match &self.modal {
-            Some(Modal::Snippets(p)) => self.snippet_ids(p.filter.text()),
+        let rows = match &self.modal {
+            Some(Modal::Snippets(p)) => self.snippet_rows(p.filter.text()),
             _ => return,
         };
         let Some(Modal::Snippets(p)) = &mut self.modal else {
@@ -379,9 +469,31 @@ impl App {
             return;
         }
 
-        let len = ids.len();
-        let sel = ids.get(p.selected).cloned();
+        let len = rows.len();
+        let sel = rows.get(p.selected).and_then(SnipRow::id).cloned();
         let in_tab = p.in_tab;
+        // Di header folder: Enter / Space / l membuka-menutup, h menutup.
+        if let Some(SnipRow::Folder { name, open, .. }) = rows.get(p.selected) {
+            if k.code == KeyCode::Char('n') {
+                let sn = Snippet {
+                    folder: Some(name.clone()),
+                    ..Default::default()
+                };
+                p.form = Some(Form::snippet(&sn, &[], FormMode::New));
+                return;
+            }
+            let want = match k.code {
+                KeyCode::Enter | KeyCode::Char(' ') => Some(!open),
+                KeyCode::Char('l') | KeyCode::Right => Some(true),
+                KeyCode::Char('h') | KeyCode::Left => Some(false),
+                _ => None,
+            };
+            if let Some(w) = want {
+                let name = name.clone();
+                self.set_folder_open(&name, w);
+                return;
+            }
+        }
         match k.code {
             KeyCode::Esc | KeyCode::Char('q') => self.modal = None,
             KeyCode::Char('/') => p.filtering = true,
@@ -914,7 +1026,14 @@ impl App {
         p.form = None;
         p.filter.clear();
         self.snippets = file;
-        if let Some(pos) = self.snippet_ids("").iter().position(|i| i == &sid)
+        // Folder snippet yang baru disimpan dibuka agar terlihat.
+        if let Some(f) = self.snippets.snippets[&sid].folder().map(str::to_string) {
+            self.set_folder_open(&f, true);
+        }
+        if let Some(pos) = self
+            .snippet_rows("")
+            .iter()
+            .position(|r| r.id() == Some(&sid))
             && let Some(Modal::Snippets(p)) = &mut self.modal
         {
             p.selected = pos;
@@ -926,6 +1045,58 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snippet_rows_folders_collapse_and_filter() {
+        let mk = |name: &str, folder: Option<&str>| Snippet {
+            name: name.into(),
+            script: "true\n".into(),
+            folder: folder.map(str::to_string),
+            ..Default::default()
+        };
+        let mut m = std::collections::BTreeMap::new();
+        m.insert("b".to_string(), mk("Backup", Some("db")));
+        m.insert("p".to_string(), mk("Prune", Some("docker/")));
+        m.insert("u".to_string(), mk("Uptime", None));
+        m.insert("v".to_string(), mk("Vacuum", Some("db")));
+        let rows = snippet_rows(&m, &[], "");
+        let shape: Vec<String> = rows
+            .iter()
+            .map(|r| match r {
+                SnipRow::Folder { name, count, open } => format!("[{name} {count} {open}]"),
+                SnipRow::Item(id) => id.clone(),
+            })
+            .collect();
+        assert_eq!(
+            shape,
+            ["[db 2 true]", "b", "v", "[docker 1 true]", "p", "u"]
+        );
+        // Folder dilipat: hanya header.
+        let rows = snippet_rows(&m, &["db".into()], "");
+        assert_eq!(rows.len(), 4);
+        assert_eq!(
+            rows[0],
+            SnipRow::Folder {
+                name: "db".into(),
+                count: 2,
+                open: false
+            }
+        );
+        assert_eq!(
+            rows[1],
+            SnipRow::Folder {
+                name: "docker".into(),
+                count: 1,
+                open: true
+            }
+        );
+        // Mencari membuka semua folder, dan nama folder ikut dicari.
+        let rows = snippet_rows(&m, &["db".into()], "db");
+        assert_eq!(rows.iter().filter_map(SnipRow::id).count(), 2);
+        // Tanpa folder sama sekali: tanpa header.
+        m.retain(|k, _| k == "u");
+        assert_eq!(snippet_rows(&m, &[], ""), [SnipRow::Item("u".into())]);
+    }
 
     fn host(label: &str, state: RunState, out: &[u8], secs: Option<f32>) -> HostRun {
         HostRun {

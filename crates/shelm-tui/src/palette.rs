@@ -142,7 +142,10 @@ impl App {
         for (id, s) in &self.snippets.snippets {
             rows.push(Row {
                 item: Item::Snippet(id.clone()),
-                label: format!("Snippet: {}", s.name),
+                label: match s.folder() {
+                    Some(f) => format!("Snippet: {f}/{}", s.name),
+                    None => format!("Snippet: {}", s.name),
+                },
                 extra: s.tags.join(" "),
                 key: None,
             });

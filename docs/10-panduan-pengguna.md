@@ -194,6 +194,8 @@ Jenis **L** (lokal ke server), **R** (server ke lokal), dan **D** (proxy SOCKS5 
 ## Snippet
 `Enter` jalankan di pane · `p` tempel · `a` semua pane · `m` banyak host (paralel, maksimal `snippet_parallel` host bersamaan, default 8; host PROD meminta konfirmasi) · `R` di tab hasil untuk menjalankan ulang yang gagal · `s` di tab hasil untuk menyimpan output semua host ke `~/.local/state/shelm/snippet-runs/`.
 
+**Folder:** isi field **Folder** di form snippet (mis. `docker` atau `db/backup`), atau `folder = "docker"` di `snippets.toml`. Panel mengelompokkan snippet per folder; `Enter`/`Space` di header folder melipat atau membukanya (`h`/`l` juga bisa), dan status lipat diingat. Saat mencari, semua folder terbuka dan nama folder ikut dicari.
+
 **Variabel:** tulis `{{nama}}` atau `{{nama:default}}` di script, misalnya `du -sh {{dir:/var/log}}`. Saat dijalankan, shelm meminta nilainya lebih dulu, dengan pratinjau perintah hasilnya. Nilai terakhir diingat per snippet, dan field kosong ditolak. Template seperti `{{.Names}}` (docker) bukan variabel dan dibiarkan apa adanya.
 
 ## Contoh `hosts.toml`

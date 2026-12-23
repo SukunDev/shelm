@@ -126,12 +126,13 @@ const FORWARD_HINTS: &[&str] = &[
 ];
 /// Indeks field password SOCKS di form forward.
 const FORWARD_SOCKS_PASS: usize = 7;
-const SNIPPET_LABELS: &[&str] = &["Name", "Tags", "Script", "Target hosts"];
+const SNIPPET_LABELS: &[&str] = &["Name", "Tags", "Script", "Target hosts", "Folder"];
 const SNIPPET_HINTS: &[&str] = &[
     "e.g. Check disk",
     "comma-separated",
     "command; \\n = new line, {{name}} = asked on run",
     "host names, comma-separated",
+    "e.g. docker or db/backup (optional)",
 ];
 const KEYNAME_LABELS: &[&str] = &["Name"];
 const KEYNAME_HINTS: &[&str] = &["e.g. Deploy VPS"];
@@ -384,6 +385,7 @@ impl Form {
                 sn.tags.join(", "),
                 script,
                 host_names.join(", "),
+                sn.folder().unwrap_or_default().to_string(),
             ],
         )
     }
@@ -429,11 +431,16 @@ impl Form {
             hosts.push(find_host(&h).ok_or_else(|| format!("Host \"{h}\" not found"))?);
         }
         script.push('\n');
+        let folder = self
+            .val(4)
+            .map(|f| f.trim_matches('/').trim().to_string())
+            .filter(|f| !f.is_empty());
         Ok(Snippet {
             name,
             tags: split(1),
             script,
             hosts,
+            folder,
         })
     }
 
@@ -995,6 +1002,14 @@ mod tests {
                 .unwrap_err()
                 .contains("db")
         );
+        set(&mut f2, 3, "");
+        set(&mut f2, 4, " /docker/ ");
+        assert_eq!(
+            f2.build_snippet(|_| None).unwrap().folder.as_deref(),
+            Some("docker")
+        );
+        set(&mut f2, 4, "");
+        assert_eq!(f2.build_snippet(|_| None).unwrap().folder, None);
     }
 
     #[test]

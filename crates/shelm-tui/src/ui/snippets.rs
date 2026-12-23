@@ -10,12 +10,12 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Padding, Paragraph};
 
 use crate::app::App;
-use crate::snip_ui::{RunAction, RunState, SnipPanel, SnippetRun, VarPrompt, strip_ansi};
+use crate::snip_ui::{RunAction, RunState, SnipPanel, SnipRow, SnippetRun, VarPrompt, strip_ansi};
 
 impl App {
     pub(super) fn draw_snippets(&self, f: &mut Frame, p: &SnipPanel, area: Rect) {
-        let ids = self.snippet_ids(p.filter.text());
-        let h = (ids.len() as u16 + 12).clamp(14, area.height.saturating_sub(2));
+        let rows = self.snippet_rows(p.filter.text());
+        let h = (rows.len() as u16 + 12).clamp(14, area.height.saturating_sub(2));
         let r = centered(area, 100, h);
         f.render_widget(Clear, r);
         let block = Block::bordered()
@@ -50,7 +50,7 @@ impl App {
                 f.set_cursor_position((search.x + 2 + cur as u16, search.y));
             }
 
-            if ids.is_empty() {
+            if rows.is_empty() {
                 let msg = if self.snippets.snippets.is_empty() {
                     Text::from(vec![
                         Line::raw(""),
@@ -66,13 +66,35 @@ impl App {
                 };
                 f.render_widget(Paragraph::new(msg).centered(), list_area);
             } else {
-                let items: Vec<ListItem> = ids
+                let in_folders = rows.iter().any(|r| matches!(r, SnipRow::Folder { .. }));
+                let items: Vec<ListItem> = rows
                     .iter()
-                    .map(|id| {
+                    .map(|row| {
+                        let id = match row {
+                            SnipRow::Folder { name, count, open } => {
+                                return ListItem::new(Line::from(vec![
+                                    Span::styled(
+                                        format!("{} {name}", if *open { "▾" } else { "▸" }),
+                                        Style::new().fg(ACCENT).bold(),
+                                    ),
+                                    Span::styled(format!("  {count}"), DIM),
+                                ]));
+                            }
+                            SnipRow::Item(id) => id,
+                        };
                         let s = &self.snippets.snippets[id];
-                        let name: String = s.name.chars().take(24).collect();
-                        let mut spans =
-                            vec![Span::styled(format!("{name:<24} "), Style::new().bold())];
+                        // Isi folder diberi indentasi; tanpa folder rata kiri.
+                        let indent = if in_folders && s.folder().is_some() {
+                            "  "
+                        } else {
+                            ""
+                        };
+                        let w = 24 - indent.len();
+                        let name: String = s.name.chars().take(w).collect();
+                        let mut spans = vec![Span::styled(
+                            format!("{indent}{name:<w$} "),
+                            Style::new().bold(),
+                        )];
                         if !s.tags.is_empty() {
                             spans.push(Span::styled(
                                 format!("[{}] ", s.tags.join(", ")),
@@ -93,11 +115,15 @@ impl App {
                     .collect();
                 let list = List::new(items).highlight_style(Style::new().bg(Color::DarkGray));
                 let mut state =
-                    ListState::default().with_selected(Some(p.selected.min(ids.len() - 1)));
+                    ListState::default().with_selected(Some(p.selected.min(rows.len() - 1)));
                 f.render_stateful_widget(list, list_area, &mut state);
             }
 
-            if let Some(s) = ids.get(p.selected).map(|id| &self.snippets.snippets[id]) {
+            if let Some(s) = rows
+                .get(p.selected)
+                .and_then(SnipRow::id)
+                .map(|id| &self.snippets.snippets[id])
+            {
                 let mut lines: Vec<Line> = s
                     .script
                     .lines()
@@ -135,6 +161,13 @@ impl App {
                     key("n"),
                     Span::raw(" cancel"),
                 ])
+            } else if let Some(SnipRow::Folder { open, .. }) = rows.get(p.selected) {
+                Line::from(hints(&[
+                    ("Enter", if *open { "close folder" } else { "open folder" }),
+                    ("/", "search"),
+                    ("n", "new in folder"),
+                    ("Esc", "close"),
+                ]))
             } else if p.in_tab {
                 Line::from(hints(&[
                     ("Enter", "run"),
