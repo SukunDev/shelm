@@ -24,6 +24,12 @@ pub struct SettingsFile {
     /// daftar bawaan; `[]` = tanpa konfirmasi.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub risky_commands: Option<Vec<String>>,
+    /// Preset warna antarmuka (M50): `default`, `light`, `high-contrast`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
+    /// Warna aksen global (nama atau `#rrggbb`), menggantikan aksen preset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accent: Option<String>,
     /// Tombol yang diubah user (M27). Hanya menyimpan teks; diparse di TUI.
     #[serde(skip_serializing_if = "KeysConfig::is_empty")]
     pub keys: KeysConfig,
@@ -92,6 +98,8 @@ impl Default for SettingsFile {
             log_fullscreen: LogFullscreen::default(),
             vault_keyring: false,
             risky_commands: None,
+            theme: None,
+            accent: None,
             keys: KeysConfig::default(),
         }
     }
@@ -114,6 +122,10 @@ const HEADER: &str = "# shelm settings.\n\
 # these (whole words, any case). Unset uses the built-in list (rm -rf,\n\
 # reboot, mkfs…); your own list replaces it, e.g. [\"rm -rf\", \"reboot\",\n\
 # \"terraform destroy\"]. [] turns the check off.\n\
+# theme: \"default\", \"light\" (for light terminal backgrounds) or\n\
+# \"high-contrast\". Switch it from the command palette (: then \"theme\").\n\
+# accent: replaces the theme's accent color. A color name (blue, magenta,\n\
+# light-green…) or #rrggbb (needs a true-color terminal).\n\
 # [keys]: prefix = \"C-b\" (Ctrl or Alt plus a key). [keys.session]: keys\n\
 # after the prefix, e.g. zoom = \"z\". [keys.hosts]: keys on the host list,\n\
 # e.g. new-host = [\"n\", \"N\"]. An empty list [] means no key.\n\

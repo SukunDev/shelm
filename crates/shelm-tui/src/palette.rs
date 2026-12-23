@@ -121,7 +121,8 @@ impl App {
                 rows.push(Row {
                     item: Item::Action(a),
                     label: d.label.to_string(),
-                    extra: d.id.replace('-', " "),
+                    // Id juga dalam bentuk aslinya, mis. `high-contrast`.
+                    extra: format!("{} {}", d.id.replace('-', " "), d.id),
                     key: km.label(scope, a),
                 });
             }
@@ -213,6 +214,30 @@ impl App {
         let n = self.palette_matches(&query).len();
         if let Some(Modal::Palette(p)) = &mut self.modal {
             p.selected = p.selected.min(n.saturating_sub(1));
+        }
+    }
+
+    /// Ganti preset theme sekarang juga dan simpan ke `settings.toml` (M50).
+    /// Aksen global (`accent`) tetap berlaku di atas preset baru.
+    pub(crate) fn switch_theme(&mut self, name: &str) {
+        let (theme, _) =
+            crate::ui::theme::from_settings(Some(name), self.settings.accent.as_deref());
+        crate::ui::theme::set(theme);
+        if self.settings_broken {
+            self.flash(
+                "Theme applied, but not saved: settings.toml has errors (see shelm.log)",
+                true,
+            );
+            return;
+        }
+        let mut s = self.settings.clone();
+        s.theme = (name != "default").then(|| name.to_string());
+        match s.save(&self.paths.settings_file()) {
+            Ok(()) => {
+                self.settings = s;
+                self.flash(format!("Theme: {} · saved", name.replace('-', " ")), false);
+            }
+            Err(e) => self.flash(format!("Theme applied, but not saved: {e:#}"), true),
         }
     }
 

@@ -49,7 +49,7 @@ Fitur besar baru di luar roadmap ini butuh persetujuan user lebih dulu.
 | 3.2 Snippet | Konfirmasi perintah berisiko selesai di M48 | M48 ✔ |
 | 3.3 Grup dan tag | Sudah ada | — |
 | 3.4 Multi sesi dan split | Sudah ada | — |
-| 4.1–4.2 Theme dan aksen | Warna semantik selesai di M49; preset dan aksen di M50 | M49 ✔, M50 |
+| 4.1–4.2 Theme dan aksen | Selesai di M49 (warna semantik) dan M50 (preset, aksen) | M49 ✔, M50 ✔ |
 | 4.3 Shortcut | Sudah ada (`[keys]`) | — |
 | 4.4 Ringkasan server | Info jaringan selesai di M47 (M51 digabung) | M47 ✔ |
 | 4.5 Konsistensi UX | Berjalan | M52 |
@@ -120,7 +120,7 @@ Masalah arsitektur yang ditemukan:
 - **M49:** semua warna yang ditulis langsung dipindah ke peran warna semantik di `ui/theme.rs`, **tanpa perubahan tampilan**.
 - **M50:** preset theme dan warna aksen global. Butuh M49. Tetap aman untuk terminal 16 dan 256 warna.
 - **M51:** info jaringan di ringkasan server (interface, laju rx/tx dari `/proc/net/dev`), bila tidak sudah digabung ke M47.
-- **M52:** satu putaran review konsistensi navigasi dan teks. Termasuk temuan M40: label wizard "Direct (no jump host)" sebenarnya ikut jump host grup. Temuan M42: `(import manually in Keychain)` memakai huruf K besar. Temuan M46: label palette `Scroll history up/down` (scrollback) muncul bersama `Connection history` saat mencari "history"; `No matches.` di panel snippet memakai titik. Temuan M48: konfirmasi hapus snippet menerima Enter sebagai "ya", sedangkan konfirmasi berisiko/PROD hanya `y`.
+- **M52:** satu putaran review konsistensi navigasi dan teks. Termasuk temuan M40: label wizard "Direct (no jump host)" sebenarnya ikut jump host grup. Temuan M42: `(import manually in Keychain)` memakai huruf K besar. Temuan M46: label palette `Scroll history up/down` (scrollback) muncul bersama `Connection history` saat mencari "history"; `No matches.` di panel snippet memakai titik. Temuan M50: dua jalur pesan berbeda untuk `settings.toml` rusak (theme vs keyring) dan dua kalimat untuk error yang sama di `keyring_ui.rs`. Temuan M48: konfirmasi hapus snippet menerima Enter sebagai "ya", sedangkan konfirmasi berisiko/PROD hanya `y`.
 
 ## Ketergantungan
 - M41 harus selesai sebelum M42.

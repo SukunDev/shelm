@@ -270,6 +270,11 @@ impl App {
         }
         let (keymap, key_warn) = Keymap::build(&settings.keys);
         startup_warn.extend(key_warn);
+        // Warna antarmuka (M50), sebelum layar pertama digambar.
+        let (theme, theme_warn) =
+            crate::ui::theme::from_settings(settings.theme.as_deref(), settings.accent.as_deref());
+        crate::ui::theme::set(theme);
+        startup_warn.extend(theme_warn);
         let update_cache = shelm_core::update::UpdateCache::load(&paths.update_file());
         let snippet_vars = shelm_core::SnippetVarsFile::load(&paths.snippet_vars_file());
         let specs = shelm_core::SpecsFile::load(&paths.specs_file());
@@ -980,6 +985,9 @@ impl App {
             Action::KeyringRemember => self.keyring_remember(),
             Action::KeyringForget => self.keyring_forget(),
             Action::History => self.open_history(),
+            Action::ThemeDefault => self.switch_theme("default"),
+            Action::ThemeLight => self.switch_theme("light"),
+            Action::ThemeHighContrast => self.switch_theme("high-contrast"),
             Action::ChangePassword => self.open_password_modal(),
             Action::FilterNext => self.list.cycle_filter(1),
             Action::FilterPrev => self.list.cycle_filter(-1),

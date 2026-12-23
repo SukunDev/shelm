@@ -147,6 +147,16 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 - Yang disimpan hanya data di atas; password, key, dan isi sesi tidak pernah dicatat. Riwayat dibatasi 1000 entri terbaru, dan entri yang lebih tua dari `log_retention_days` dibuang saat shelm dibuka.
 - Port forwarding dan snippet tidak masuk riwayat; yang dicatat hanya pane terminal dan SFTP.
 
+### Theme dan warna aksen
+- Tiga preset warna antarmuka, semuanya memakai warna 16/256 sehingga aman di terminal tanpa true color:
+  - `default`: tampilan biasa;
+  - `light`: untuk terminal berlatar terang (teks redup, pilihan, dan status bar terang; kuning diganti oranye gelap agar terbaca);
+  - `high-contrast`: warna terang untuk latar gelap.
+- Ganti lewat palette (`:` lalu `theme`): perubahan langsung terlihat dan tersimpan ke `settings.toml` (`theme = "light"`). Kembali ke **Theme: default** menghapus setelan itu.
+- `accent = "magenta"` (nama warna seperti di field Color host, atau `#rrggbb` untuk terminal true color) mengganti warna aksen preset: judul, item aktif, chip filter, tombol. Warna teks di atasnya (hitam atau putih) dipilih otomatis agar terbaca.
+- Nilai yang salah tidak menghentikan shelm: muncul peringatan saat start dan nilai bawaan dipakai.
+- Warna aksen per host (field **Color**) tidak terpengaruh theme.
+
 ### Warna host
 - Field **Color** di form host atau grup (atau `color = "red"` di `hosts.toml`) memberi warna aksen: border kartu di daftar host, strip `▌` di depan nomor tab, dan garis pemisah pane yang aktif. Gunanya agar server production tidak tertukar dengan staging.
 - Nilainya nama (`red`, `yellow`, `green`, `blue`, `magenta`, `cyan`, `white`, `gray`, `light-red`, …) atau `#rrggbb`. Kosong = ikut grup / `[defaults]`, `-` = tanpa warna walau grup berwarna.

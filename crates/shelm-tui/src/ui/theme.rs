@@ -8,7 +8,7 @@
 //! ([`host_accent`], data milik user) dan palet emulator terminal
 //! (`shelm-term`, isi sesi).
 
-use std::sync::OnceLock;
+use std::sync::RwLock;
 
 use ratatui::style::{Color, Modifier, Style};
 
@@ -83,17 +83,138 @@ pub const DEFAULT: Theme = Theme {
     bar_bg: Color::Black,
 };
 
-static CURRENT: OnceLock<Theme> = OnceLock::new();
+/// Untuk terminal berlatar terang (M50): teks redup dan latar pilihan
+/// abu-abu muda, kuning diganti oranye gelap agar terbaca di atas putih,
+/// status bar terang.
+pub const LIGHT: Theme = Theme {
+    accent: Color::Blue,
+    on_accent: Color::White,
+    muted: Color::Indexed(244),
+    subtle: Color::Indexed(240),
+    selection: Color::Indexed(252),
+    selection_dim: Color::Indexed(254),
+    surface_sel: Color::Indexed(254),
+    line: Color::Indexed(250),
+    border: Color::Indexed(248),
+    ok: Color::Indexed(28),
+    warn: Color::Indexed(130),
+    on_warn: Color::White,
+    danger: Color::Indexed(160),
+    on_danger: Color::White,
+    tag: Color::Indexed(127),
+    on_tag: Color::White,
+    info: Color::Indexed(25),
+    dir: Color::Blue,
+    link: Color::Indexed(30),
+    inverse_bg: Color::Black,
+    inverse_fg: Color::White,
+    bar_bg: Color::Indexed(253),
+};
 
-/// Pasang theme sekali saat start (sebelum layar pertama digambar).
-#[allow(dead_code)]
+/// Kontras tinggi untuk latar gelap (M50): warna terang, teks redup lebih
+/// terang, pilihan berlatar biru tua.
+pub const HIGH_CONTRAST: Theme = Theme {
+    accent: Color::LightCyan,
+    on_accent: Color::Black,
+    muted: Color::Gray,
+    subtle: Color::White,
+    selection: Color::Indexed(24),
+    selection_dim: Color::Indexed(236),
+    surface_sel: Color::Indexed(237),
+    line: Color::Indexed(245),
+    border: Color::Indexed(250),
+    ok: Color::LightGreen,
+    warn: Color::LightYellow,
+    on_warn: Color::Black,
+    danger: Color::LightRed,
+    on_danger: Color::Black,
+    tag: Color::LightMagenta,
+    on_tag: Color::Black,
+    info: Color::LightCyan,
+    dir: Color::LightBlue,
+    link: Color::LightCyan,
+    inverse_bg: Color::White,
+    inverse_fg: Color::Black,
+    bar_bg: Color::Black,
+};
+
+/// Nama preset untuk `theme = "…"` di `settings.toml`, urut tampil.
+pub const PRESETS: [(&str, Theme); 3] = [
+    ("default", DEFAULT),
+    ("light", LIGHT),
+    ("high-contrast", HIGH_CONTRAST),
+];
+
+/// Preset menurut nama (tanpa beda huruf besar; `_` dan spasi = `-`).
+pub fn preset(name: &str) -> Option<Theme> {
+    let n = name.trim().to_ascii_lowercase().replace(['_', ' '], "-");
+    PRESETS.iter().find(|(p, _)| *p == n).map(|(_, t)| *t)
+}
+
+/// Theme dari setelan: preset lalu aksen global. Peringatan untuk nilai
+/// yang tidak dikenal (theme bawaan / aksen preset tetap dipakai).
+pub fn from_settings(theme: Option<&str>, accent: Option<&str>) -> (Theme, Vec<String>) {
+    let mut warn = Vec::new();
+    let mut t = match theme {
+        None => DEFAULT,
+        Some(n) => preset(n).unwrap_or_else(|| {
+            let names: Vec<&str> = PRESETS.iter().map(|(p, _)| *p).collect();
+            // `default, light or high-contrast`
+            let (last, rest) = names.split_last().expect("ada preset");
+            warn.push(format!(
+                "settings.toml: unknown theme \"{}\" (use {} or {last}); using default",
+                n.trim(),
+                rest.join(", ")
+            ));
+            DEFAULT
+        }),
+    };
+    if let Some(a) = accent.filter(|a| !a.trim().is_empty()) {
+        match shelm_core::HostColor::parse(a) {
+            Ok(c) => {
+                t.accent = host_accent(c);
+                t.on_accent = text_on(t.accent);
+            }
+            Err(_) => warn.push(format!(
+                "settings.toml: invalid accent \"{}\" (use red, blue… or #rrggbb); using theme accent",
+                a.trim()
+            )),
+        }
+    }
+    (t, warn)
+}
+
+/// Warna teks yang terbaca di atas latar `bg`: hitam untuk warna terang,
+/// putih untuk warna gelap.
+pub fn text_on(bg: Color) -> Color {
+    let dark = match bg {
+        Color::Rgb(r, g, b) => {
+            // Luminans relatif sederhana (sRGB tanpa linearisasi).
+            (0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b)) < 140.0
+        }
+        Color::Black
+        | Color::Red
+        | Color::Blue
+        | Color::Magenta
+        | Color::DarkGray
+        | Color::Green => true,
+        _ => false,
+    };
+    if dark { Color::White } else { Color::Black }
+}
+
+static CURRENT: RwLock<Theme> = RwLock::new(DEFAULT);
+
+/// Pasang theme (saat start, atau saat user memilih preset di palette).
 pub fn set(t: Theme) {
-    let _ = CURRENT.set(t);
+    if let Ok(mut c) = CURRENT.write() {
+        *c = t;
+    }
 }
 
 /// Theme aktif.
-pub fn current() -> &'static Theme {
-    CURRENT.get_or_init(|| DEFAULT)
+pub fn current() -> Theme {
+    CURRENT.read().map(|t| *t).unwrap_or(DEFAULT)
 }
 
 macro_rules! roles {
@@ -205,8 +326,7 @@ mod tests {
     #[test]
     fn default_matches_pre_m49_palette() {
         // Nilai yang dulu ditulis langsung di kode tampilan.
-        let t = current();
-        assert_eq!(*t, DEFAULT);
+        let t = DEFAULT;
         assert_eq!(
             (t.accent, t.muted, t.ok, t.warn, t.danger, t.tag),
             (
@@ -221,5 +341,39 @@ mod tests {
         assert_eq!(t.surface_sel, Color::Indexed(236));
         assert_eq!(level(95), Color::Red);
         assert_eq!(dim(), Style::new().fg(Color::DarkGray));
+    }
+
+    #[test]
+    fn presets_and_accent_from_settings() {
+        assert_eq!(from_settings(None, None), (DEFAULT, vec![]));
+        assert_eq!(from_settings(Some("Light"), None).0, LIGHT);
+        assert_eq!(from_settings(Some("high_contrast"), None).0, HIGH_CONTRAST);
+        let (t, w) = from_settings(Some("neon"), None);
+        assert_eq!(t, DEFAULT);
+        assert_eq!(
+            w,
+            [
+                "settings.toml: unknown theme \"neon\" (use default, light or high-contrast); using default"
+            ]
+        );
+        // Aksen global menggantikan aksen preset; teks di atasnya ikut kontras.
+        let (t, w) = from_settings(Some("light"), Some("magenta"));
+        assert!(w.is_empty());
+        assert_eq!((t.accent, t.on_accent), (Color::Magenta, Color::White));
+        assert_eq!(t.warn, LIGHT.warn, "peran lain tetap dari preset");
+        let (t, _) = from_settings(None, Some("#ffd700"));
+        assert_eq!(
+            (t.accent, t.on_accent),
+            (Color::Rgb(255, 215, 0), Color::Black)
+        );
+        let (t, w) = from_settings(None, Some("ungu"));
+        assert_eq!(t.accent, DEFAULT.accent);
+        assert_eq!(w.len(), 1);
+        assert_eq!(
+            w,
+            [
+                "settings.toml: invalid accent \"ungu\" (use red, blue… or #rrggbb); using theme accent"
+            ]
+        );
     }
 }
