@@ -1,6 +1,6 @@
 //! Penanganan tombol pane SFTP: navigasi, input baris, dan konfirmasi.
 
-use super::jobs::{Op, open_dir, start_copy};
+use super::jobs::{Op, open_dir, start_copy, viewer_jobs};
 use super::*;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -22,6 +22,8 @@ impl App {
             if let Some(vw) = &mut v.viewer {
                 if vw.key(&k) == crate::viewer::ViewKey::Close {
                     v.viewer = None;
+                } else {
+                    jobs.extend(viewer_jobs(vw));
                 }
             } else if v.input.is_some() {
                 sftp_input_key(v, k, &mut jobs, &mut flash);
@@ -184,8 +186,8 @@ pub(super) fn sftp_browse_key(
                 if e.is_dir {
                     return;
                 }
-                if e.size > crate::viewer::VIEW_LIMIT {
-                    *flash = Some(("File too large to view (max 10 MB)".into(), true));
+                if e.size > crate::viewer::PAGED_LIMIT {
+                    *flash = Some(("File too large to view (max 2 GB)".into(), true));
                     return;
                 }
                 *flash = Some((format!("Opening {}…", e.name), false));

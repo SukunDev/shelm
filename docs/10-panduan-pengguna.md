@@ -179,7 +179,7 @@ Bila **koneksi SSH putus**, pane tidak langsung berakhir. Muncul hitungan mundur
 
 Transfer menyalin hingga 4 file bersamaan. Bila nama file sudah ada di tujuan, pilih `o` (*overwrite*) untuk menimpa atau `r` (*resume*) untuk melanjutkan transfer yang sempat terputus atau dibatalkan.
 
-`v` membuka viewer read-only (maks 10 MB). File biner tampil sebagai hex dump. Di dalam viewer: `hjkl`/panah untuk scroll dan geser, `Space`/`b` per halaman, `g`/`G` awal/akhir, `/` cari lalu `n`/`N`, dan `q` untuk menutup. Kolom waktu memakai zona waktu lokal.
+`v` membuka viewer read-only. File sampai 10 MB dimuat penuh; file yang lebih besar (sampai 2 GB) dibaca sedikit demi sedikit, dengan jumlah baris bertambah (`+`) selama indeks dibangun dan pencarian berjalan di latar. `w` menyalakan/mematikan word wrap untuk file teks. File biner tampil sebagai hex dump. Di dalam viewer: `hjkl`/panah untuk scroll dan geser, `Space`/`b` per halaman, `g`/`G` awal/akhir, `/` cari lalu `n`/`N`, dan `q` untuk menutup. Kolom waktu memakai zona waktu lokal.
 
 `e` membuka file di editor kamu (`$VISUAL`/`$EDITOR`, default `vi`). Setelah editor ditutup, file remote diunggah kembali. Bila file di server berubah sementara kamu mengedit, shelm bertanya dulu, dan salinan lokal tidak pernah dibuang tanpa pemberitahuan.
 

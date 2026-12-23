@@ -351,26 +351,30 @@ fn draw_viewer(f: &mut Frame, vw: &crate::viewer::Viewer, area: Rect, bottom: Re
         total.to_string().len() + 1
     };
     let height = inner.height as usize;
-    let shown = vw.visible(height);
+    let shown = vw.visible(height, (inner.width as usize).saturating_sub(gutter));
     let lines: Vec<Line> = shown
         .iter()
-        .map(|(i, text)| {
-            let hit = vw.hit == Some(*i);
-            let body = if hit {
+        .map(|row| {
+            let hit = vw.hit == Some(row.line);
+            let body = if row.loading {
+                Span::styled("loading…", DIM)
+            } else if hit {
                 Span::styled(
-                    text.clone(),
+                    row.text.clone(),
                     Style::new().fg(Color::Black).bg(Color::Yellow),
                 )
             } else {
-                Span::raw(text.clone())
+                Span::raw(row.text.clone())
             };
             if gutter == 0 {
                 Line::from(body)
             } else {
-                Line::from(vec![
-                    Span::styled(format!("{:>w$} ", i + 1, w = gutter - 1), DIM),
-                    body,
-                ])
+                let num = if row.first && !row.loading {
+                    format!("{:>w$} ", row.line + 1, w = gutter - 1)
+                } else {
+                    " ".repeat(gutter)
+                };
+                Line::from(vec![Span::styled(num, DIM), body])
             }
         })
         .collect();
@@ -387,23 +391,40 @@ fn draw_viewer(f: &mut Frame, vw: &crate::viewer::Viewer, area: Rect, bottom: Re
         ])
     } else {
         let first = (vw.top + 1).min(total);
-        let last = (vw.top + shown.len()).max(first);
+        let last = shown
+            .iter()
+            .filter(|r| !r.loading)
+            .map(|r| r.line + 1)
+            .max()
+            .unwrap_or(first)
+            .max(first);
+        let more = if vw.indexing().is_some() { "+" } else { "" };
         let mut spans = vec![Span::styled(
-            format!(" {first}–{last} of {total} "),
+            format!(" {first}–{last} of {total}{more} "),
             Style::new().fg(ACCENT),
         )];
+        if let Some(pct) = vw.indexing() {
+            spans.push(Span::styled(format!("indexing {pct}% "), DIM));
+        }
+        if vw.searching {
+            spans.push(Span::styled("searching… ", Style::new().fg(Color::Yellow)));
+        }
+        if let Some(e) = vw.read_error() {
+            spans.push(Span::styled(format!("{e} "), Style::new().fg(Color::Red)));
+        }
         if let Some(note) = &vw.note {
             spans.push(Span::styled(
                 format!("{note} "),
                 Style::new().fg(Color::Yellow),
             ));
         }
-        spans.extend(hints(&[
-            ("hjkl", "scroll"),
-            ("/", "search"),
-            ("n/N", "next/prev"),
-            ("q", "close"),
-        ]));
+        let wrap_hint = if vw.wrap { "no wrap" } else { "wrap" };
+        let mut keys = vec![(if vw.wrap { "jk" } else { "hjkl" }, "scroll")];
+        if !vw.is_hex() {
+            keys.push(("w", wrap_hint));
+        }
+        keys.extend([("/", "search"), ("n/N", "next/prev"), ("q", "close")]);
+        spans.extend(hints(&keys));
         Line::from(spans)
     };
     f.render_widget(Paragraph::new(super::fit_hints(line, bottom.width)), bottom);

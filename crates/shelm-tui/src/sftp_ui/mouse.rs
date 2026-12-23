@@ -55,14 +55,15 @@ impl App {
                     MouseEventKind::ScrollDown => vw.scroll_by(WHEEL),
                     _ => {}
                 }
-                return;
+                jobs = super::jobs::viewer_jobs(vw);
+            } else {
+                // Mouse diabaikan selama ada input / konfirmasi terbuka, agar
+                // pilihan tidak berubah di bawah dialog.
+                if v.input.is_some() {
+                    return;
+                }
+                mouse(v, m, &mut jobs, &mut flash);
             }
-            // Mouse diabaikan selama ada input / konfirmasi terbuka, agar
-            // pilihan tidak berubah di bawah dialog.
-            if v.input.is_some() {
-                return;
-            }
-            mouse(v, m, &mut jobs, &mut flash);
         }
         if let Some((msg, err)) = flash {
             self.flash(msg, err);

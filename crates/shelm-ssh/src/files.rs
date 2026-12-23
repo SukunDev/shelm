@@ -62,7 +62,7 @@ pub enum Fs {
     Remote(Arc<SftpSession>),
 }
 
-type Reader = Pin<Box<dyn AsyncRead + Send>>;
+pub type Reader = Pin<Box<dyn AsyncRead + Send>>;
 type Writer = Pin<Box<dyn AsyncWrite + Send>>;
 
 /// Gabung path gaya POSIX (lokal Linux & remote).
@@ -458,6 +458,24 @@ impl Fs {
             bail!("file larger than {}", human(limit));
         }
         Ok(out)
+    }
+
+    /// Baca paling banyak `len` byte mulai dari `offset` (kurang dari `len`
+    /// di akhir file).
+    pub async fn read_range(&self, path: &str, offset: u64, len: u64) -> Result<Vec<u8>> {
+        let mut r = self.open_read_at(path, offset).await?;
+        let mut out = Vec::with_capacity(len.min(16 << 20) as usize);
+        (&mut r)
+            .take(len)
+            .read_to_end(&mut out)
+            .await
+            .with_context(|| format!("failed to read {path}"))?;
+        Ok(out)
+    }
+
+    /// Reader berurutan mulai dari `offset` (untuk scan file besar).
+    pub async fn reader_at(&self, path: &str, offset: u64) -> Result<Reader> {
+        self.open_read_at(path, offset).await
     }
 
     /// Tulis ulang isi file (truncate). File yang sudah ada mempertahankan
@@ -1086,6 +1104,16 @@ mod tests {
         );
         let plain = anyhow::anyhow!("inner").context("outer");
         assert_eq!(err_text(&plain), format!("{plain:#}"));
+    }
+
+    #[tokio::test]
+    async fn read_range_reads_slice() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = format!("{}/r", dir.path().to_str().unwrap());
+        std::fs::write(&f, b"0123456789").unwrap();
+        assert_eq!(Fs::Local.read_range(&f, 3, 4).await.unwrap(), b"3456");
+        assert_eq!(Fs::Local.read_range(&f, 8, 10).await.unwrap(), b"89");
+        assert!(Fs::Local.read_range(&f, 20, 4).await.unwrap().is_empty());
     }
 
     #[tokio::test]

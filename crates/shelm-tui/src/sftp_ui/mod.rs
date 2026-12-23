@@ -192,6 +192,24 @@ pub enum SftpEvent {
     EditPushed(PushOutcome),
     /// File untuk viewer sudah dibaca.
     ViewReady(Result<Box<crate::viewer::Viewer>, String>),
+    /// Viewer paged (M35): satu chunk terbaca.
+    ViewChunk {
+        generation: u64,
+        chunk: u64,
+        data: Result<Vec<u8>, String>,
+    },
+    /// Viewer paged: progres indeks baris.
+    ViewIndex {
+        generation: u64,
+        step: crate::viewer::IndexStep,
+        indexed: u64,
+        done: bool,
+    },
+    /// Viewer paged: hasil pencarian (baris).
+    ViewFound {
+        generation: u64,
+        line: Option<usize>,
+    },
 }
 
 impl SftpView {
