@@ -82,7 +82,7 @@ install -Dm755 shelm-<versi>-x86_64-linux-musl/shelm ~/.local/bin/shelm
    *Run workflow*, isi nama tag.
 
 Workflow `CI` (`.github/workflows/ci.yml`) menjalankan `fmt`, `clippy`, dan
-`test` di setiap push ke `main` dan pull request.
+`test` di setiap push ke `main` dan `development`, serta di pull request.
 
 ## Tanda tangan rilis
 - Kunci ed25519 khusus rilis. Private key dibuat dengan `ssh-keygen -t ed25519 -N "" -C shelm-release -f ~/.config/shelm-release/release_key` dan **tidak** masuk repo. Isinya disimpan di GitHub → Settings → Secrets and variables → Actions sebagai `RELEASE_SIGNING_KEY`. Public key-nya ada di `packaging/release-key.pub` dan ditanam di binary shelm.

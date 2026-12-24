@@ -1,12 +1,12 @@
 // Tab screenshot dan tombol keyboard halaman (1–6, f, i, g), seperti shelm.
 (() => {
   const captions = {
-    "hosts": "Hosts as cards, grouped and tagged, with live load for the ones you're connected to.",
-    "terminal-split": "Split panes in one tab. Panes to the same server share one login.",
-    "sftp": "Two-panel SFTP: your machine on the left, the server on the right.",
-    "forwards": "Local, remote and SOCKS forwards with their status and live speed.",
-    "snippets": "Saved commands with folders and variables, ready to run on one host or many.",
-    "wizard": "Add a server in five steps, with the option to generate a new key.",
+    "hosts": "All your servers in one list. The ones you're connected to show live CPU and RAM use.",
+    "terminal-split": "Two terminals side by side in one tab. Both share one login.",
+    "sftp": "Move files with SFTP (file transfer over SSH): your computer on the left, the server on the right.",
+    "forwards": "Port forwarding connects your computer to services inside your server, such as a database.",
+    "snippets": "Snippets are commands you save once and run on one server or many.",
+    "wizard": "Add a server in five steps. shelm can create a login key for you.",
   };
   const tabs = [...document.querySelectorAll('[role="tab"]')];
   const panel = document.getElementById("shot");
