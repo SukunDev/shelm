@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>shelm: SSH workspace for your terminal</title>
-<meta name="description" content="shelm is a keyboard-driven TUI for Linux that keeps your SSH hosts, terminal sessions, SFTP, port forwarding and server monitoring in one place.">
-<meta property="og:title" content="shelm: SSH workspace for your terminal">
-<meta property="og:description" content="Hosts, sessions, SFTP, port forwarding and monitoring in one keyboard-driven TUI for Linux.">
+<title>shelm: manage your servers from your terminal</title>
+<meta name="description" content="shelm is a free terminal app for Linux. Connect to your servers, move files, run saved commands and check CPU and RAM in one place.">
+<meta property="og:title" content="shelm: manage your servers from your terminal">
+<meta property="og:description" content="Connect to your servers, move files and run saved commands in one free terminal app for Linux.">
 <meta property="og:image" content="https://sukundev.github.io/shelm/img/hosts.webp">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23142233'/%3E%3Ctext x='7' y='22' font-family='monospace' font-size='16' fill='%2322c7d6'%3E%3E_%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -29,13 +29,13 @@
 
 <main id="main">
   <section class="hero">
-    <h1>SSH workspace for your&nbsp;terminal.</h1>
-    <p class="lede">shelm keeps your servers, sessions, files and port forwards in one keyboard-driven TUI for Linux. Split panes without logging in again, move files and watch your servers without leaving the terminal.</p>
+    <h1>Manage your servers from your&nbsp;terminal.</h1>
+    <p class="lede">shelm is a free app for anyone with a VPS (a rented server) or another server they reach over SSH, the standard way to log in securely from a distance. It runs in the terminal on your Linux computer and keeps your servers, files and saved commands in one place.</p>
     <div class="hero-actions">
       <a class="button" href="https://github.com/SukunDev/shelm/releases/latest">Download the latest release</a>
       <a class="quiet" href="#install">See install commands</a>
     </div>
-    <p class="meta">Linux x86_64 · .deb, .rpm, Arch package or static binary · MIT license</p>
+    <p class="meta">64-bit Linux on Intel or AMD · Windows through WSL · Free and open source</p>
   </section>
 
   <section id="screens" class="screens" aria-labelledby="screens-title">
@@ -52,45 +52,42 @@
       </div>
       <figure class="shot" id="shot" role="tabpanel" aria-labelledby="tab-hosts">
         <img src="img/hosts.webp" width="1600" height="1280" alt="The shelm host list: hosts as cards grouped by project, with live CPU and RAM for connected servers and a details panel below." data-alt-hosts="The shelm host list: hosts as cards grouped by project, with live CPU and RAM for connected servers and a details panel below." data-alt-terminal-split="Two terminal panes side by side in one tab, both connected to servers." data-alt-sftp="Two-panel SFTP: local files on the left, server files on the right, with a transfer in progress." data-alt-forwards="The port forwarding panel listing local, remote and SOCKS forwards with their status and live speed." data-alt-snippets="The snippets panel with saved commands, folders and variables." data-alt-wizard="The new-host wizard on its login step, with the option to generate a new key selected.">
-        <figcaption id="caption">Hosts as cards, grouped and tagged, with live load for the ones you're connected to.</figcaption>
+        <figcaption id="caption">All your servers in one list. The ones you're connected to show live CPU and RAM use.</figcaption>
       </figure>
     </div>
   </section>
 
   <section id="features" class="features" aria-labelledby="features-title">
-    <h2 id="features-title">What it does</h2>
+    <h2 id="features-title">What you can do</h2>
     <div class="groups">
       <dl>
-        <dt>Connect</dt>
-        <dd>Hosts as cards in groups with tags and per-host accent colors, so production stands out from staging. Jump host chains, proxy commands, SSH certificates, 2FA and a login order you choose. Import from <code>~/.ssh/config</code> once and keep editing in shelm.</dd>
+        <dt>Your servers</dt>
+        <dd>Keep every server in one list, grouped the way you like. Press <kbd>Enter</kbd> to connect.</dd>
 
-        <dt>Work</dt>
-        <dd>Tabs and split panes with true color and mouse support, works with vim, htop and tmux. Panes to the same server share one login. Tabs, splits and screen contents come back after you reopen shelm, and named workspaces reopen a whole layout.</dd>
+        <dt>Terminals</dt>
+        <dd>Work in several terminals at once, in tabs or side by side. Your tabs come back when you reopen shelm.</dd>
 
-        <dt>Run commands</dt>
-        <dd>Snippets with <code>{{variables}}</code> that run in one pane, every pane, or on many hosts in parallel. Commands like <code>rm -rf</code> or <code>reboot</code> ask before they run.</dd>
+        <dt>Files</dt>
+        <dd>Upload, download and edit files on your server, with your computer's files and the server's side by side.</dd>
 
-        <dt>Move files</dt>
-        <dd>Two-panel SFTP with parallel transfers, resume, recursive chmod and chown, and editing remote files in your <code>$EDITOR</code>. Resumed files are checked with SHA-256, even on SFTP-only accounts.</dd>
+        <dt>Port forwarding</dt>
+        <dd>Open a service that runs inside your server, such as a database, from your own computer.</dd>
 
-        <dt>Forward ports</dt>
-        <dd>Local and remote forwards (TCP ports or Unix sockets) and SOCKS proxies. They reconnect on their own and show live speed.</dd>
+        <dt>Saved commands</dt>
+        <dd>Save the commands you use often and run them on one server or many. shelm asks before it runs a risky one, such as <code>reboot</code>.</dd>
 
-        <dt>Monitor</dt>
-        <dd>CPU per core, RAM, filesystems, network traffic and top processes while you're connected, plus 24 hours of CPU and RAM history kept on disk. A connection history and plain-text session logs show what happened.</dd>
+        <dt>Server health</dt>
+        <dd>See how much CPU, memory and disk a server is using while you're connected.</dd>
 
-        <dt>Store secrets</dt>
-        <dd>Passwords, passphrases and private keys live in an encrypted vault (Argon2id and XChaCha20-Poly1305), optionally unlocked by GNOME Keyring or KWallet. shelm keeps its own <code>known_hosts</code> and doesn't use <code>~/.ssh/known_hosts</code> or your SSH agent.</dd>
-
-        <dt>Customize</dt>
-        <dd>A command palette for every action, remappable keys (including a tmux-style prefix), and default, light and high-contrast themes with your own accent color.</dd>
+        <dt>Passwords</dt>
+        <dd>Save passwords and login keys in an encrypted vault that opens with one master password. A forgotten master password can't be recovered, so keep it somewhere safe.</dd>
       </dl>
     </div>
   </section>
 
   <section id="install" class="install" aria-labelledby="install-title">
     <h2 id="install-title">Install</h2>
-    <p>Download the package for your distro from the <a href="https://github.com/SukunDev/shelm/releases/latest">latest release</a>, then install it from the folder you saved it in.</p>
+    <p>Install shelm on your own computer, not on the server. Download the package for your Linux distro from the <a href="https://github.com/SukunDev/shelm/releases/latest">latest release</a>, open a terminal in the folder you saved it in, and run the matching command.</p>
 
     <div class="commands">
       <h3>Debian, Ubuntu</h3>
@@ -101,7 +98,7 @@
 
       <h3>openSUSE</h3>
       <pre><code>sudo zypper install --allow-unsigned-rpm ./shelm-*.x86_64.rpm</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the openSUSE command">Copy</button></pre>
-      <p>The rpm itself isn't signed, so zypper needs the flag. To check it first, see "Verify the download" below.</p>
+      <p>The package itself isn't signed, so zypper needs the extra option. To check your download first, see "Verify the download" below.</p>
 
       <h3>Arch Linux, CachyOS</h3>
       <pre><code>sudo pacman -U shelm-*-x86_64.pkg.tar.zst</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the Arch Linux and CachyOS command">Copy</button></pre>
@@ -111,7 +108,8 @@
 sudo install shelm-*-x86_64-linux-musl/shelm /usr/local/bin/</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the static binary commands">Copy</button></pre>
     </div>
 
-    <p>Then run <code>shelm</code>. It checks for new versions once a day. Press <kbd>U</kbd> on the host list to update; shelm checks the release signature before it installs anything. On Windows, use shelm inside WSL.</p>
+    <p>Then run <code>shelm</code>. Press <kbd>n</kbd> to add your first server, select it in the list and press <kbd>Enter</kbd> to connect. Press <kbd>?</kbd> on the server list to see all the keys.</p>
+    <p>shelm checks for new versions once a day. Press <kbd>U</kbd> on the server list to update. On Windows, install Ubuntu or Debian in WSL and use the .deb package.</p>
 
     <details class="more">
       <summary>Verify the download</summary>
