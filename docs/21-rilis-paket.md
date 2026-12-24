@@ -41,11 +41,17 @@ Debian / Ubuntu:
 sudo apt install ./shelm_<versi>-1_amd64.deb
 ```
 
-Fedora / openSUSE:
+Fedora:
 ```bash
-sudo dnf install ./shelm-<versi>-1.x86_64.rpm     # openSUSE: sudo zypper install ./…
+sudo dnf install ./shelm-<versi>-1.x86_64.rpm
 ```
-Paket belum ditandatangani GPG. `dnf` hanya memberi peringatan, tetapi
+
+openSUSE:
+```bash
+sudo zypper install --allow-unsigned-rpm ./shelm-<versi>-1.x86_64.rpm
+```
+Paket belum ditandatangani GPG. `dnf` hanya memberi peringatan, `zypper` tanpa
+`--allow-unsigned-rpm` bertanya dengan jawaban bawaan abort, dan
 `rpm -i` di rpm 6 (Fedora 45+) menolaknya; pakai `dnf` atau `rpm -i --nosignature`.
 
 Distro lain:

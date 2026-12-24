@@ -61,8 +61,11 @@ sudo pacman -U shelm-*-x86_64.pkg.tar.zst
 # Debian / Ubuntu
 sudo apt install ./shelm_*_amd64.deb
 
-# Fedora / openSUSE
+# Fedora
 sudo dnf install ./shelm-*.x86_64.rpm
+
+# openSUSE
+sudo zypper install --allow-unsigned-rpm ./shelm-*.x86_64.rpm
 ```
 
 Sejak 0.3.0, shelm mengecek versi baru sendiri (sekali sehari). Tekan `U` di daftar host untuk update; file rilis diverifikasi dengan tanda tangan sebelum dipasang.
