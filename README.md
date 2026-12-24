@@ -11,18 +11,22 @@ Situs: <https://sukundev.github.io/shelm/>
 ## Fitur
 
 - **Host manager**: kartu per grup, filter grup/tag, urut terakhir dipakai, warna aksen per host (merah untuk production), dan specs VPS (OS, CPU, RAM, disk).
+- **Monitoring ringan**: CPU per core, RAM, disk, jaringan, dan proses teratas selama tersambung, plus riwayat CPU dan RAM 24 jam di disk.
+- **Riwayat koneksi**: tekan `H` untuk melihat koneksi terakhir (waktu, durasi, status), menyaring, dan connect lagi.
 - **Terminal multi-tab dan split pane**: true color dan mouse, nyaman untuk vim, htop, dan tmux.
 - **Session log**: rekam output terminal ke file teks bersih, manual (`^a g`) atau otomatis per host. Log lama dihapus otomatis (default 90 hari).
 - **Sesi dipulihkan**: tab, split, isi layar, dan folder terakhir kembali saat shelm dibuka lagi.
 - **Workspace**: simpan susunan tab dan split bernama, lalu buka lagi dengan satu login per host.
 - **Sambung ulang otomatis**: cukup login sekali untuk semua pane ke host yang sama.
 - **Vault terenkripsi**: password, passphrase, dan private key disimpan aman. Opsional: dibuka otomatis lewat keyring sistem (GNOME Keyring / KWallet).
-- **Keychain, jump host, dan 2FA**: buat atau impor key, connect lewat jump host berantai, dan login ke server PAM atau 2FA (keyboard-interactive).
-- **SFTP dua panel**: transfer paralel, resume, chmod/chown (rekursif), dan edit file remote di `$EDITOR`.
-- **Port forwarding**: Local, Remote, dan SOCKS5, yang tersambung lagi sendiri, dengan kecepatan live.
+- **Keychain, jump host, dan 2FA**: buat atau impor key, connect lewat jump host berantai atau proxy command, dan login ke server PAM atau 2FA (keyboard-interactive).
+- **Sertifikat SSH dan urutan login**: sertifikat OpenSSH, `HostKeyAlias`, dan urutan metode login yang bisa diatur per host atau grup.
+- **SFTP dua panel**: transfer paralel, resume dengan verifikasi SHA-256, chmod/chown (rekursif), dan edit file remote di `$EDITOR`.
+- **Port forwarding**: Local, Remote, dan SOCKS4/5, termasuk Unix socket, yang tersambung lagi sendiri, dengan kecepatan live.
 - **Command palette**: `^a :` (atau `:` di daftar host) untuk mencari dan menjalankan aksi apa pun, connect ke host, atau membuka snippet.
 - **Tombol bisa diubah**: prefix (mis. `Ctrl+b` seperti tmux) dan tombol daftar host lewat `[keys]` di `settings.toml`; `shelm keys` menampilkan semua aksi.
-- **Snippet**: jalankan perintah di satu pane atau paralel di banyak host, dengan variabel `{{nama}}` yang ditanyakan saat dijalankan.
+- **Snippet**: jalankan perintah di satu pane atau paralel di banyak host, dengan folder dan variabel `{{nama}}` yang ditanyakan saat dijalankan. Perintah berisiko (mis. `rm -rf`, `reboot`) minta konfirmasi dulu.
+- **Theme**: `default`, `light`, dan `high-contrast`, dengan warna aksen sendiri.
 
 ## Tampilan
 
@@ -34,7 +38,7 @@ Situs: <https://sukundev.github.io/shelm/>
 
 ![SFTP](docs/screenshots/sftp.png)
 
-**Port forwarding**: Local, Remote, dan SOCKS5.
+**Port forwarding**: Local, Remote, dan SOCKS4/5.
 
 ![Port forwarding](docs/screenshots/forwards.png)
 
