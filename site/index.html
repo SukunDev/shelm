@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>shelm: SSH workspace for your terminal</title>
+<meta name="description" content="shelm is a keyboard-driven TUI for Linux that keeps your SSH hosts, terminal sessions, SFTP, port forwarding and server monitoring in one place.">
+<meta property="og:title" content="shelm: SSH workspace for your terminal">
+<meta property="og:description" content="Hosts, sessions, SFTP, port forwarding and monitoring in one keyboard-driven TUI for Linux.">
+<meta property="og:image" content="https://sukundev.github.io/shelm/img/hosts.webp">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23142233'/%3E%3Ctext x='7' y='22' font-family='monospace' font-size='16' fill='%2322c7d6'%3E%3E_%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Martian+Mono:wdth,wght@75..112.5,400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="mark" href="#" aria-label="shelm home">shelm</a>
+  <nav aria-label="Sections">
+    <a href="#screens">Screens</a>
+    <a href="#features">Features</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/SukunDev/shelm">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <h1>SSH workspace for your&nbsp;terminal.</h1>
+    <p class="lede">shelm keeps your servers, sessions, files and port forwards in one keyboard-driven TUI for Linux. Split panes without logging in again, move files and watch your servers without leaving the terminal.</p>
+    <div class="hero-actions">
+      <a class="button" href="https://github.com/SukunDev/shelm/releases/latest">Download the latest release</a>
+      <a class="quiet" href="#install">See install commands</a>
+    </div>
+    <p class="meta">Linux x86_64 · .deb, .rpm, Arch package or static binary · MIT license</p>
+  </section>
+
+  <section id="screens" class="screens" aria-labelledby="screens-title">
+    <h2 id="screens-title" class="visually-hidden">Screens</h2>
+    <div class="window">
+      <div class="tabbar" role="tablist" aria-label="shelm screens">
+        <span class="tabbar-name" aria-hidden="true">shelm</span>
+        <button role="tab" id="tab-hosts" aria-selected="true" aria-controls="shot" data-shot="hosts" data-key="1"><kbd>1</kbd>Hosts</button>
+        <button role="tab" id="tab-terminal" aria-selected="false" aria-controls="shot" data-shot="terminal-split" data-key="2" tabindex="-1"><kbd>2</kbd>Terminal</button>
+        <button role="tab" id="tab-sftp" aria-selected="false" aria-controls="shot" data-shot="sftp" data-key="3" tabindex="-1"><kbd>3</kbd>SFTP</button>
+        <button role="tab" id="tab-forwards" aria-selected="false" aria-controls="shot" data-shot="forwards" data-key="4" tabindex="-1"><kbd>4</kbd>Forwards</button>
+        <button role="tab" id="tab-snippets" aria-selected="false" aria-controls="shot" data-shot="snippets" data-key="5" tabindex="-1"><kbd>5</kbd>Snippets</button>
+        <button role="tab" id="tab-wizard" aria-selected="false" aria-controls="shot" data-shot="wizard" data-key="6" tabindex="-1"><kbd>6</kbd>New host</button>
+      </div>
+      <figure class="shot" id="shot" role="tabpanel" aria-labelledby="tab-hosts">
+        <img src="img/hosts.webp" width="1600" height="1280" alt="The shelm host list: hosts as cards grouped by project, with live CPU and RAM for connected servers and a details panel below." data-alt-hosts="The shelm host list: hosts as cards grouped by project, with live CPU and RAM for connected servers and a details panel below." data-alt-terminal-split="Two terminal panes side by side in one tab, both connected to servers." data-alt-sftp="Two-panel SFTP: local files on the left, server files on the right, with a transfer in progress." data-alt-forwards="The port forwarding panel listing local, remote and SOCKS forwards with their status and live speed." data-alt-snippets="The snippets panel with saved commands, folders and variables." data-alt-wizard="The new-host wizard on its login step, with the option to generate a new key selected.">
+        <figcaption id="caption">Hosts as cards, grouped and tagged, with live load for the ones you're connected to.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="features" class="features" aria-labelledby="features-title">
+    <h2 id="features-title">What it does</h2>
+    <div class="groups">
+      <dl>
+        <dt>Connect</dt>
+        <dd>Hosts as cards in groups with tags and per-host accent colors, so production stands out from staging. Jump host chains, proxy commands, SSH certificates, 2FA and a login order you choose. Import from <code>~/.ssh/config</code> once and keep editing in shelm.</dd>
+
+        <dt>Work</dt>
+        <dd>Tabs and split panes with true color and mouse support, works with vim, htop and tmux. Panes to the same server share one login. Tabs, splits and screen contents come back after you reopen shelm, and named workspaces reopen a whole layout.</dd>
+
+        <dt>Run commands</dt>
+        <dd>Snippets with <code>{{variables}}</code> that run in one pane, every pane, or on many hosts in parallel. Commands like <code>rm -rf</code> or <code>reboot</code> ask before they run.</dd>
+
+        <dt>Move files</dt>
+        <dd>Two-panel SFTP with parallel transfers, resume, recursive chmod and chown, and editing remote files in your <code>$EDITOR</code>. Resumed files are checked with SHA-256, even on SFTP-only accounts.</dd>
+
+        <dt>Forward ports</dt>
+        <dd>Local and remote forwards (TCP ports or Unix sockets) and SOCKS proxies. They reconnect on their own and show live speed.</dd>
+
+        <dt>Monitor</dt>
+        <dd>CPU per core, RAM, filesystems, network traffic and top processes while you're connected, plus 24 hours of CPU and RAM history kept on disk. A connection history and plain-text session logs show what happened.</dd>
+
+        <dt>Store secrets</dt>
+        <dd>Passwords, passphrases and private keys live in an encrypted vault (Argon2id and XChaCha20-Poly1305), optionally unlocked by GNOME Keyring or KWallet. shelm keeps its own <code>known_hosts</code> and doesn't use <code>~/.ssh/known_hosts</code> or your SSH agent.</dd>
+
+        <dt>Customize</dt>
+        <dd>A command palette for every action, remappable keys (including a tmux-style prefix), and default, light and high-contrast themes with your own accent color.</dd>
+      </dl>
+    </div>
+  </section>
+
+  <section id="install" class="install" aria-labelledby="install-title">
+    <h2 id="install-title">Install</h2>
+    <p>Download the package for your distro from the <a href="https://github.com/SukunDev/shelm/releases/latest">latest release</a>, then install it from the folder you saved it in.</p>
+
+    <div class="commands">
+      <h3>Debian, Ubuntu</h3>
+      <pre><code>sudo apt install ./shelm_*_amd64.deb</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the Debian and Ubuntu command">Copy</button></pre>
+
+      <h3>Fedora, openSUSE</h3>
+      <pre><code>sudo dnf install ./shelm-*.x86_64.rpm</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the Fedora and openSUSE command">Copy</button></pre>
+
+      <h3>Arch Linux, CachyOS</h3>
+      <pre><code>sudo pacman -U shelm-*-x86_64.pkg.tar.zst</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the Arch Linux and CachyOS command">Copy</button></pre>
+
+      <h3>Any other distro</h3>
+      <pre><code>tar xzf shelm-*-x86_64-linux-musl.tar.gz
+sudo install shelm-*-x86_64-linux-musl/shelm /usr/local/bin/</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the static binary commands">Copy</button></pre>
+    </div>
+
+    <p>Then run <code>shelm</code>. It checks for new versions once a day. Press <kbd>U</kbd> on the host list to update; shelm checks the release signature before it installs anything. On Windows, use shelm inside WSL.</p>
+
+    <details class="more">
+      <summary>Verify the download</summary>
+      <p>Every release has a <code>SHA256SUMS</code> file signed with the release key from <a href="https://github.com/SukunDev/shelm/blob/main/packaging/release-key.pub"><code>packaging/release-key.pub</code></a>.</p>
+      <pre><code>echo "shelm-release $(cat release-key.pub)" &gt; allowed_signers
+ssh-keygen -Y verify -f allowed_signers -I shelm-release \
+  -n shelm-release -s SHA256SUMS.sig &lt; SHA256SUMS
+sha256sum -c SHA256SUMS --ignore-missing</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the verify commands">Copy</button></pre>
+    </details>
+
+    <details class="more">
+      <summary>Build from source</summary>
+      <p>You need Rust 1.99 or newer, <code>cmake</code> and a C compiler.</p>
+      <pre><code>git clone https://github.com/SukunDev/shelm.git
+cd shelm
+cargo install --path .</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the build commands">Copy</button></pre>
+    </details>
+  </section>
+</main>
+
+<footer class="foot">
+  <p>shelm is free software under the MIT license. Read the <a href="https://github.com/SukunDev/shelm/blob/main/docs/10-panduan-pengguna.md">user guide</a> (in Indonesian), browse the <a href="https://github.com/SukunDev/shelm">source</a> or report an <a href="https://github.com/SukunDev/shelm/issues">issue</a>.</p>
+</footer>
+
+<div class="hintbar" aria-hidden="true">
+  <span><kbd>1</kbd>–<kbd>6</kbd> screens</span>
+  <span><kbd>f</kbd> features</span>
+  <span><kbd>i</kbd> install</span>
+  <span><kbd>g</kbd> GitHub</span>
+</div>
+
+<script src="app.js" defer></script>
+</body>
+</html>
