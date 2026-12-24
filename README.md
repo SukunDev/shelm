@@ -1,40 +1,40 @@
 # shelm
 
-**Kelola semua servermu dari terminal.**
+**Kelola server langsung dari terminal.**
 
-shelm adalah aplikasi gratis untuk kamu yang punya VPS (server sewaan) atau server lain yang diakses lewat SSH, yaitu cara login jarak jauh yang aman. Aplikasi ini berjalan di terminal komputer Linux kamu. Daftar server, file, dan perintah yang sering dipakai ada di satu tempat.
+shelm adalah aplikasi terminal gratis untuk mengelola VPS dan server melalui SSH. Simpan server, buka terminal, transfer file, jalankan perintah, dan pantau kondisi server dari satu tempat.
 
 Situs: <https://sukundev.github.io/shelm/>
 
 ![Daftar server di shelm](docs/screenshots/hosts.png)
 
-## Yang bisa kamu lakukan
+## Semua kebutuhan server dalam satu tempat
 
-- **Simpan semua server di satu daftar.** Kelompokkan sesukamu, lalu tekan `Enter` untuk masuk.
-- **Buka beberapa terminal sekaligus.** Pakai tab, atau bagi layar jadi beberapa bagian. Tab kamu muncul lagi saat shelm dibuka kembali.
-- **Pindahkan file.** Upload, download, dan edit file di server. File komputermu dan file server tampil berdampingan.
-- **Akses layanan di dalam server.** Dengan port forwarding, layanan seperti database di server bisa dibuka dari komputermu.
-- **Simpan perintah yang sering dipakai.** Jalankan di satu server atau banyak server sekaligus. shelm bertanya dulu sebelum menjalankan perintah berisiko, misalnya `reboot`.
-- **Pantau kondisi server.** Lihat pemakaian CPU, RAM, dan disk selama kamu tersambung.
-- **Simpan password dengan aman.** Password dan key untuk login bisa disimpan terenkripsi di vault, yang dibuka dengan satu master password.
+- **Kelola semua server dalam satu daftar.** Simpan dan kelompokkan server sesuai kebutuhan. Pilih server dari daftar, tekan `Enter`, dan langsung terhubung.
+- **Bekerja dengan beberapa terminal sekaligus.** Buka beberapa terminal menggunakan tab atau tampilan split. Tab kamu tetap tersimpan saat shelm dibuka kembali.
+- **Transfer dan kelola file dengan mudah.** Upload, download, dan edit file di server melalui SFTP. File lokal dan file server ditampilkan berdampingan.
+- **Akses layanan di dalam server.** Gunakan port forwarding untuk mengakses layanan seperti database yang berjalan di server langsung dari komputermu.
+- **Simpan perintah yang sering digunakan.** Buat kumpulan perintah yang bisa dijalankan di satu atau beberapa server sekaligus. shelm meminta konfirmasi sebelum menjalankan perintah berisiko seperti `reboot`.
+- **Pantau kondisi server secara langsung.** Lihat penggunaan CPU, RAM, dan disk selama kamu terhubung ke server.
+- **Lindungi kredensial login.** Simpan password dan SSH key dalam vault terenkripsi yang dilindungi master password.
 
-## Tampilan
+## Jelajahi shelm
 
-**Dua terminal dalam satu tab**
+**Beberapa terminal dalam satu tab**
 
-![Dua terminal berdampingan](docs/screenshots/terminal-split.png)
+![Dua terminal ditampilkan berdampingan dalam satu tab](docs/screenshots/terminal-split.png)
 
-**Pindah file antara komputermu dan server**
+**Transfer file antara komputer dan server**
 
-![File komputer dan file server berdampingan](docs/screenshots/sftp.png)
+![File lokal dan file server ditampilkan berdampingan](docs/screenshots/sftp.png)
 
-Tampilan lainnya ada di [situs shelm](https://sukundev.github.io/shelm/#screens).
+Lihat tampilan dan fitur lainnya di [situs shelm](https://sukundev.github.io/shelm/#screens).
 
 ## Instalasi
 
-shelm dipasang di komputermu, bukan di server. Kamu butuh Linux 64-bit dengan prosesor Intel atau AMD (x86_64).
+shelm dipasang di komputermu, bukan di server. Kamu membutuhkan Linux 64-bit dengan prosesor Intel atau AMD (x86_64).
 
-Unduh paket untuk distro kamu dari [halaman Releases](https://github.com/SukunDev/shelm/releases/latest). Buka terminal di folder tempat file itu disimpan, lalu jalankan perintah yang sesuai:
+Unduh paket yang sesuai dengan distro Linux kamu dari [halaman Releases](https://github.com/SukunDev/shelm/releases/latest). Buka terminal di folder tempat file disimpan, lalu jalankan perintah yang sesuai:
 
 ```bash
 # Arch Linux / CachyOS
@@ -50,16 +50,16 @@ sudo dnf install ./shelm-*.x86_64.rpm
 sudo zypper install --allow-unsigned-rpm ./shelm-*.x86_64.rpm
 ```
 
-**Distro lain:** ekstrak `shelm-*-x86_64-linux-musl.tar.gz`, lalu salin file `shelm` ke folder yang ada di `PATH`, misalnya `/usr/local/bin`. Detailnya ada di [Rilis paket](docs/21-rilis-paket.md).
+**Distro lainnya:** Ekstrak `shelm-*-x86_64-linux-musl.tar.gz`, lalu salin file `shelm` ke folder yang terdaftar di `PATH`, misalnya `/usr/local/bin`. Lihat [Rilis paket](docs/21-rilis-paket.md) untuk detailnya.
 
-**Windows:** pakai shelm lewat WSL. Pasang Ubuntu atau Debian di WSL, lalu pasang paket `.deb` di atas. Belum ada versi khusus Windows.
+**Windows:** Jalankan shelm melalui WSL. Pasang Ubuntu atau Debian di WSL, lalu gunakan paket `.deb` yang tersedia. Versi native Windows belum tersedia.
 
-shelm mengecek versi baru sekali sehari. Kalau ada, tekan `U` di daftar server untuk memperbarui.
+shelm memeriksa pembaruan sekali sehari. Jika versi baru tersedia, tekan `U` di daftar server untuk memperbarui.
 
 <details>
 <summary>Build dari source</summary>
 
-Kebutuhan: Rust 1.99+, `cmake`, dan compiler C.
+Persyaratan: Rust 1.99+, `cmake`, dan compiler C.
 
 ```bash
 git clone https://github.com/SukunDev/shelm.git
@@ -70,21 +70,21 @@ shelm
 
 </details>
 
-## Mulai cepat
+## Mulai menggunakan shelm
 
 Siapkan alamat IP, username, dan password server dari penyedia VPS kamu.
 
 1. Jalankan `shelm` di terminal.
-2. Tekan `n` untuk menambah server, lalu ikuti 5 langkahnya. Kalau servermu sudah ada di `~/.ssh/config`, tekan `I` untuk mengimpornya.
-3. Pilih server dengan tombol panah, lalu tekan `Enter`.
-4. Saat pertama kali tersambung, shelm menampilkan fingerprint, yaitu tanda pengenal server. Kalau kamu yakin itu servermu, tekan `y`.
-5. Untuk kembali ke daftar server, tekan `Ctrl+a`, lepas, lalu tekan `w`. Servermu tetap tersambung.
+2. Tekan `n` untuk menambahkan server baru, lalu ikuti lima langkah konfigurasi. Sudah punya konfigurasi SSH? Tekan `I` untuk mengimpornya dari `~/.ssh/config`.
+3. Pilih server menggunakan tombol panah, lalu tekan `Enter` untuk terhubung.
+4. Saat pertama kali terhubung, periksa fingerprint server. Jika sesuai dengan server tujuanmu, tekan `y` untuk melanjutkan.
+5. Untuk kembali ke daftar server tanpa memutus koneksi, tekan `Ctrl+a`, lepaskan, lalu tekan `w`.
 
-Lupa tombolnya? Tekan `?` di daftar server, atau `Ctrl+a` lalu `?` saat berada di dalam server.
+Butuh daftar shortcut? Tekan `?` di daftar server, atau `Ctrl+a` lalu `?` saat berada di dalam server.
 
-> **Penting:** master password vault tidak bisa dipulihkan kalau kamu lupa. Simpan di tempat yang aman.
+> **Penting:** Master password vault tidak dapat dipulihkan jika kamu lupa. Simpan di tempat yang aman.
 
-Tampilan aplikasi berbahasa Inggris. Penjelasan lengkap dalam bahasa Indonesia ada di [Panduan pengguna](docs/10-panduan-pengguna.md).
+Antarmuka aplikasi menggunakan bahasa Inggris. Panduan pengguna tersedia dalam bahasa Indonesia di [Panduan pengguna](docs/10-panduan-pengguna.md).
 
 ## Lisensi
 
