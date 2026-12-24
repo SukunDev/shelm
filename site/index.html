@@ -96,8 +96,12 @@
       <h3>Debian, Ubuntu</h3>
       <pre><code>sudo apt install ./shelm_*_amd64.deb</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the Debian and Ubuntu command">Copy</button></pre>
 
-      <h3>Fedora, openSUSE</h3>
-      <pre><code>sudo dnf install ./shelm-*.x86_64.rpm</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the Fedora and openSUSE command">Copy</button></pre>
+      <h3>Fedora</h3>
+      <pre><code>sudo dnf install ./shelm-*.x86_64.rpm</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the Fedora command">Copy</button></pre>
+
+      <h3>openSUSE</h3>
+      <pre><code>sudo zypper install --allow-unsigned-rpm ./shelm-*.x86_64.rpm</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the openSUSE command">Copy</button></pre>
+      <p>The rpm itself isn't signed, so zypper needs the flag. To check it first, see "Verify the download" below.</p>
 
       <h3>Arch Linux, CachyOS</h3>
       <pre><code>sudo pacman -U shelm-*-x86_64.pkg.tar.zst</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the Arch Linux and CachyOS command">Copy</button></pre>
