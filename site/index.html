@@ -115,7 +115,7 @@ sudo install shelm-*-x86_64-linux-musl/shelm /usr/local/bin/</code><button class
 
     <details class="more">
       <summary>Verify the download</summary>
-      <p>Every release has a <code>SHA256SUMS</code> file signed with the release key from <a href="https://github.com/SukunDev/shelm/blob/main/packaging/release-key.pub"><code>packaging/release-key.pub</code></a>.</p>
+      <p>Every release has a <code>SHA256SUMS</code> file signed with the shelm release key. Download <code>SHA256SUMS</code> and <code>SHA256SUMS.sig</code> from the <a href="https://github.com/SukunDev/shelm/releases/latest">release page</a>, and <a href="https://raw.githubusercontent.com/SukunDev/shelm/main/packaging/release-key.pub"><code>release-key.pub</code></a> from the repository into the same folder as the package, then run these commands there:</p>
       <pre><code>echo "shelm-release $(cat release-key.pub)" &gt; allowed_signers
 ssh-keygen -Y verify -f allowed_signers -I shelm-release \
   -n shelm-release -s SHA256SUMS.sig &lt; SHA256SUMS
