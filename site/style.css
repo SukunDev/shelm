@@ -315,6 +315,11 @@ pre code { font-size: inherit; }
   pre { padding-right: 1.1rem; padding-top: 2.6rem; }
 }
 
+/* "your terminal." tidak boleh patah, jadi hurufnya mengikuti lebar layar. */
+@media (max-width: 480px) {
+  .hero h1 { font-size: min(2.3rem, calc((100vw - 3rem) / 10.9)); }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .shot img.swap { animation: swap 160ms ease-out; }
   @keyframes swap { from { opacity: 0.35; } to { opacity: 1; } }
