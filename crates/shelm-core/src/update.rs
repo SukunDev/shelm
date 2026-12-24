@@ -167,7 +167,11 @@ impl InstallKind {
             Self::Pacman => v(&["sudo", "pacman", "-U", &f]),
             Self::Apt => v(&["sudo", "apt", "install", &f]),
             Self::Rpm { dnf: true } => v(&["sudo", "dnf", "install", &f]),
-            Self::Rpm { dnf: false } => v(&["sudo", "zypper", "install", &f]),
+            // Paket tidak ditandatangani GPG; tanpa opsi ini zypper bertanya
+            // dengan bawaan abort. Tanda tangan rilis sudah diverifikasi shelm.
+            Self::Rpm { dnf: false } => {
+                v(&["sudo", "zypper", "install", "--allow-unsigned-rpm", &f])
+            }
             Self::Tarball | Self::Manual(_) => return None,
         })
     }
@@ -300,8 +304,14 @@ mod tests {
             ["sudo", "apt", "install", "/tmp/u/shelm.deb"]
         );
         assert_eq!(
-            InstallKind::Rpm { dnf: false }.install_command(f).unwrap()[1],
-            "zypper"
+            InstallKind::Rpm { dnf: false }.install_command(f).unwrap(),
+            [
+                "sudo",
+                "zypper",
+                "install",
+                "--allow-unsigned-rpm",
+                "/tmp/u/shelm.deb"
+            ]
         );
         assert_eq!(InstallKind::Tarball.install_command(f), None);
     }

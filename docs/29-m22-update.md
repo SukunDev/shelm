@@ -17,7 +17,7 @@
   |---|---|---|
   | paket Arch | `pacman -Qqo <binary>` | unduh `.pkg.tar.zst`, lalu `sudo pacman -U` di terminal |
   | paket Debian/Ubuntu | `dpkg -S` | `.deb`, lalu `sudo apt install` |
-  | paket RPM | `rpm -qf` | `.rpm`, lalu `sudo dnf install` (atau `sudo zypper install` bila tidak ada `dnf`) |
+  | paket RPM | `rpm -qf` | `.rpm`, lalu `sudo dnf install` (atau `sudo zypper install --allow-unsigned-rpm` bila tidak ada `dnf`) |
   | tar.gz (binary di folder yang bisa ditulis, mis. `~/.local/bin`) | folder bisa ditulis | binary diganti langsung (rename atomik), tanpa sudo |
   | lainnya | | `Can't update automatically: <alasan>` + link rilis |
 
@@ -60,7 +60,11 @@
   - **pacman (container `archlinux`, shelm dipasang sebagai paket 0.2.0):**
     - `Enter` menampilkan banner, lalu `sudo pacman -U` dan prompt pacman di terminal; setelah `y`, dialog menunjukkan `Updated to 9.9.9`, `pacman -Q` = `9.9.9-1`, dan restart menjalankan binary dari paket baru
     - menjawab `n`: shelm menunggu Enter, lalu dialog menampilkan `pacman exited with code 1` dan `Enter update now`
-  - **Belum diuji:** jalur `apt`/`dnf`/`zypper` (logika perintahnya tertutup unit test) dan update nyata dari GitHub. Versi 0.2.0 belum punya updater, jadi update nyata pertama baru bisa diuji dari v0.3.0 ke rilis sesudahnya.
+  - **`apt`, `dnf`, `zypper` (2026-12-25, 44/44 lulus):** container Debian 13, Ubuntu 24.04, Fedora 45, dan openSUSE Leap 15.6, masing-masing dengan paket resmi 0.6.0 yang diperbarui ke 0.7.0 dari GitHub (binary rilis, tanpa server palsu):
+    - badge, dialog, unduh dan verifikasi, lalu `sudo` dengan password;
+    - batal di prompt sudo: `<tool> exited with code 1`, versi tetap 0.6.0, dan `Enter` mencoba lagi;
+    - setelah terpasang: database paket 0.7.0, restart menjalankan `/usr/bin/shelm` yang baru, badge hilang;
+    - **temuan:** di openSUSE, zypper menampilkan `Package header is not signed!` dan `Abort, retry, ignore?` dengan bawaan abort, jadi user harus menjawab `i`; menekan Enter saja membatalkan update (kode 8, tetap 0.6.0). Dengan `zypper install --allow-unsigned-rpm`, prompt itu hilang dan Enter saja cukup (kode 0, menjadi 0.7.0). Opsi itu diterapkan setelah 0.7.0 (keputusan #100).
 
 ## Batasan
 - ~~Cek otomatis hanya saat start~~: sejak M23 juga tiap jam selama shelm terbuka (tetap maks 1 request per 24 jam), lihat [`30-m23-polish.md`](30-m23-polish.md).
