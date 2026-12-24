@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>shelm: manage your servers from your terminal</title>
-<meta name="description" content="shelm is a free terminal app for Linux. Connect to your servers, move files, run saved commands and check CPU and RAM in one place.">
-<meta property="og:title" content="shelm: manage your servers from your terminal">
-<meta property="og:description" content="Connect to your servers, move files and run saved commands in one free terminal app for Linux.">
+<title>shelm — Manage your servers from one terminal</title>
+<meta name="description" content="A free and open-source terminal app for Linux. Connect to servers over SSH, transfer files, run saved commands, and monitor server health in one place.">
+<meta property="og:title" content="shelm — Manage your servers from one terminal">
+<meta property="og:description" content="Connect over SSH, manage files, run commands, and monitor your servers from one free terminal app.">
 <meta property="og:image" content="https://sukundev.github.io/shelm/img/hosts.webp">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23142233'/%3E%3Ctext x='7' y='22' font-family='monospace' font-size='16' fill='%2322c7d6'%3E%3E_%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -19,7 +19,7 @@
 
 <header class="top">
   <a class="mark" href="#" aria-label="shelm home">shelm</a>
-  <nav aria-label="Sections">
+  <nav aria-label="Main navigation">
     <a href="#screens">Screens</a>
     <a href="#features">Features</a>
     <a href="#install">Install</a>
@@ -29,19 +29,19 @@
 
 <main id="main">
   <section class="hero">
-    <h1>Manage your servers from your&nbsp;terminal.</h1>
-    <p class="lede">shelm is a free app for anyone with a VPS (a rented server) or another server they reach over SSH, the standard way to log in securely from a distance. It runs in the terminal on your Linux computer and keeps your servers, files and saved commands in one place.</p>
+    <h1>Your&nbsp;servers. One&nbsp;terminal.</h1>
+    <p class="lede">shelm brings your server management workflow into one place. Connect over SSH, work across terminals, transfer files, run saved commands, and monitor server health — all from your Linux terminal.</p>
     <div class="hero-actions">
-      <a class="button" href="https://github.com/SukunDev/shelm/releases/latest">Download the latest release</a>
-      <a class="quiet" href="#install">See install commands</a>
+      <a class="button" href="https://github.com/SukunDev/shelm/releases/latest">Download shelm</a>
+      <a class="quiet" href="#install">View installation options</a>
     </div>
-    <p class="meta">64-bit Linux on Intel or AMD · Windows through WSL · Free and open source</p>
+    <p class="meta">Free and open source · Linux x86_64 · Windows via WSL</p>
   </section>
 
   <section id="screens" class="screens" aria-labelledby="screens-title">
-    <h2 id="screens-title" class="visually-hidden">Screens</h2>
+    <h2 id="screens-title">Take a look around</h2>
     <div class="window">
-      <div class="tabbar" role="tablist" aria-label="shelm screens">
+      <div class="tabbar" role="tablist" aria-label="Explore shelm features">
         <span class="tabbar-name" aria-hidden="true">shelm</span>
         <button role="tab" id="tab-hosts" aria-selected="true" aria-controls="shot" data-shot="hosts" data-key="1"><kbd>1</kbd>Hosts</button>
         <button role="tab" id="tab-terminal" aria-selected="false" aria-controls="shot" data-shot="terminal-split" data-key="2" tabindex="-1"><kbd>2</kbd>Terminal</button>
@@ -51,87 +51,87 @@
         <button role="tab" id="tab-wizard" aria-selected="false" aria-controls="shot" data-shot="wizard" data-key="6" tabindex="-1"><kbd>6</kbd>New host</button>
       </div>
       <figure class="shot" id="shot" role="tabpanel" aria-labelledby="tab-hosts">
-        <img src="img/hosts.webp" width="1600" height="1280" alt="The shelm host list: hosts as cards grouped by project, with live CPU and RAM for connected servers and a details panel below." data-alt-hosts="The shelm host list: hosts as cards grouped by project, with live CPU and RAM for connected servers and a details panel below." data-alt-terminal-split="Two terminal panes side by side in one tab, both connected to servers." data-alt-sftp="Two-panel SFTP: local files on the left, server files on the right, with a transfer in progress." data-alt-forwards="The port forwarding panel listing local, remote and SOCKS forwards with their status and live speed." data-alt-snippets="The snippets panel with saved commands, folders and variables." data-alt-wizard="The new-host wizard on its login step, with the option to generate a new key selected.">
-        <figcaption id="caption">All your servers in one list. The ones you're connected to show live CPU and RAM use.</figcaption>
+        <img src="img/hosts.webp" width="1600" height="1280" alt="The shelm host list showing servers grouped by project, live CPU and RAM usage, and a server details panel." data-alt-hosts="The shelm host list showing servers grouped by project, live CPU and RAM usage, and a server details panel." data-alt-terminal-split="Two terminal panes displayed side by side in one tab." data-alt-sftp="Two-panel SFTP interface showing local files on the left and remote server files on the right." data-alt-forwards="The port forwarding panel showing local, remote, and SOCKS forwards with their status and transfer speed." data-alt-snippets="The snippets panel displaying saved commands, folders, and variables." data-alt-wizard="The new-host setup wizard showing the login configuration step and SSH key generation option.">
+        <figcaption id="caption">All your servers, organized in one place. See live CPU and RAM usage for connected hosts.</figcaption>
       </figure>
     </div>
   </section>
 
   <section id="features" class="features" aria-labelledby="features-title">
-    <h2 id="features-title">What you can do</h2>
+    <h2 id="features-title">Everything you need to manage your servers</h2>
     <div class="groups">
       <dl>
-        <dt>Your servers</dt>
-        <dd>Keep every server in one list, grouped the way you like. Press <kbd>Enter</kbd> to connect.</dd>
+        <dt>All your servers, one list</dt>
+        <dd>Keep your servers organized in one place. Group them however you like and connect with a single keypress.</dd>
 
-        <dt>Terminals</dt>
-        <dd>Work in several terminals at once, in tabs or side by side. Your tabs come back when you reopen shelm.</dd>
+        <dt>Multiple terminals, one workspace</dt>
+        <dd>Work across several terminals using tabs or split panes. Your tabs are restored when you reopen shelm.</dd>
 
-        <dt>Files</dt>
-        <dd>Upload, download and edit files on your server, with your computer's files and the server's side by side.</dd>
+        <dt>File transfers made simple</dt>
+        <dd>Upload, download, and edit remote files through SFTP. Browse local and remote files side by side.</dd>
 
-        <dt>Port forwarding</dt>
-        <dd>Open a service that runs inside your server, such as a database, from your own computer.</dd>
+        <dt>Access remote services</dt>
+        <dd>Use port forwarding to access databases and other services running inside your servers directly from your computer.</dd>
 
-        <dt>Saved commands</dt>
-        <dd>Save the commands you use often and run them on one server or many. shelm asks before it runs a risky one, such as <code>reboot</code>.</dd>
+        <dt>Your commands, ready when you need them</dt>
+        <dd>Save frequently used commands and run them on one server or across multiple hosts. shelm asks for confirmation before executing risky commands, such as <code>reboot</code>.</dd>
 
-        <dt>Server health</dt>
-        <dd>See how much CPU, memory and disk a server is using while you're connected.</dd>
+        <dt>Keep an eye on server health</dt>
+        <dd>Monitor CPU, memory, and disk usage while you're connected to your servers.</dd>
 
-        <dt>Passwords</dt>
-        <dd>Save passwords and login keys in an encrypted vault that opens with one master password. A forgotten master password can't be recovered, so keep it somewhere safe.</dd>
+        <dt>Keep your credentials protected</dt>
+        <dd>Store passwords and SSH keys in an encrypted vault protected by a master password. If you forget the master password, it can't be recovered.</dd>
       </dl>
     </div>
   </section>
 
   <section id="install" class="install" aria-labelledby="install-title">
-    <h2 id="install-title">Install</h2>
-    <p>Install shelm on your own computer, not on the server. Download the package for your Linux distro from the <a href="https://github.com/SukunDev/shelm/releases/latest">latest release</a>, open a terminal in the folder you saved it in, and run the matching command.</p>
+    <h2 id="install-title">Get started with shelm</h2>
+    <p>Install shelm on your Linux computer, not on your server. Download the package for your distribution from the <a href="https://github.com/SukunDev/shelm/releases/latest">latest release</a>, open a terminal in the download folder, and run the matching command.</p>
 
     <div class="commands">
-      <h3>Debian, Ubuntu</h3>
-      <pre><code>sudo apt install ./shelm_*_amd64.deb</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the Debian and Ubuntu command">Copy</button></pre>
+      <h3>Debian / Ubuntu</h3>
+      <pre><code>sudo apt install ./shelm_*_amd64.deb</code><button class="copy" type="button" aria-live="polite" aria-label="Copy Debian / Ubuntu install command">Copy</button></pre>
 
       <h3>Fedora</h3>
-      <pre><code>sudo dnf install ./shelm-*.x86_64.rpm</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the Fedora command">Copy</button></pre>
+      <pre><code>sudo dnf install ./shelm-*.x86_64.rpm</code><button class="copy" type="button" aria-live="polite" aria-label="Copy Fedora install command">Copy</button></pre>
 
       <h3>openSUSE</h3>
-      <pre><code>sudo zypper install --allow-unsigned-rpm ./shelm-*.x86_64.rpm</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the openSUSE command">Copy</button></pre>
-      <p>The package itself isn't signed, so zypper needs the extra option. To check your download first, see "Verify the download" below.</p>
+      <pre><code>sudo zypper install --allow-unsigned-rpm ./shelm-*.x86_64.rpm</code><button class="copy" type="button" aria-live="polite" aria-label="Copy openSUSE install command">Copy</button></pre>
+      <p>The package is not signed, so zypper requires an additional option. See "Verify your download" below for instructions on checking your package first.</p>
 
-      <h3>Arch Linux, CachyOS</h3>
-      <pre><code>sudo pacman -U shelm-*-x86_64.pkg.tar.zst</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the Arch Linux and CachyOS command">Copy</button></pre>
+      <h3>Arch Linux / CachyOS</h3>
+      <pre><code>sudo pacman -U shelm-*-x86_64.pkg.tar.zst</code><button class="copy" type="button" aria-live="polite" aria-label="Copy Arch Linux / CachyOS install command">Copy</button></pre>
 
-      <h3>Any other distro</h3>
+      <h3>Other Linux distributions</h3>
       <pre><code>tar xzf shelm-*-x86_64-linux-musl.tar.gz
-sudo install shelm-*-x86_64-linux-musl/shelm /usr/local/bin/</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the static binary commands">Copy</button></pre>
+sudo install shelm-*-x86_64-linux-musl/shelm /usr/local/bin/</code><button class="copy" type="button" aria-live="polite" aria-label="Copy static binary install commands">Copy</button></pre>
     </div>
 
-    <p>Then run <code>shelm</code>. Press <kbd>n</kbd> to add your first server, select it in the list and press <kbd>Enter</kbd> to connect. Press <kbd>?</kbd> on the server list to see all the keys.</p>
-    <p>shelm checks for new versions once a day. Press <kbd>U</kbd> on the server list to update. On Windows, install Ubuntu or Debian in WSL and use the .deb package.</p>
+    <p>Once installed, run <code>shelm</code> in your terminal. Press <kbd>n</kbd> to add your first server, select it from the list, and press <kbd>Enter</kbd> to connect. Press <kbd>?</kbd> to explore all available keyboard shortcuts.</p>
+    <p>shelm checks for updates once a day. Press <kbd>U</kbd> from the server list to install an available update. On Windows, install Ubuntu or Debian through WSL and use the <code>.deb</code> package.</p>
 
     <details class="more">
-      <summary>Verify the download</summary>
-      <p>Every release has a <code>SHA256SUMS</code> file signed with the shelm release key. Download <code>SHA256SUMS</code> and <code>SHA256SUMS.sig</code> from the <a href="https://github.com/SukunDev/shelm/releases/latest">release page</a>, and <a href="https://raw.githubusercontent.com/SukunDev/shelm/main/packaging/release-key.pub"><code>release-key.pub</code></a> from the repository into the same folder as the package, then run these commands there:</p>
+      <summary>Verify your download</summary>
+      <p>Every release includes a <code>SHA256SUMS</code> file signed with the shelm release key. Download <code>SHA256SUMS</code> and <code>SHA256SUMS.sig</code> from the <a href="https://github.com/SukunDev/shelm/releases/latest">release page</a>, along with <a href="https://raw.githubusercontent.com/SukunDev/shelm/main/packaging/release-key.pub"><code>release-key.pub</code></a> from the repository. Place all three files in the same folder as your package, then run these commands:</p>
       <pre><code>echo "shelm-release $(cat release-key.pub)" &gt; allowed_signers
 ssh-keygen -Y verify -f allowed_signers -I shelm-release \
   -n shelm-release -s SHA256SUMS.sig &lt; SHA256SUMS
-sha256sum -c SHA256SUMS --ignore-missing</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the verify commands">Copy</button></pre>
+sha256sum -c SHA256SUMS --ignore-missing</code><button class="copy" type="button" aria-live="polite" aria-label="Copy verification commands">Copy</button></pre>
     </details>
 
     <details class="more">
       <summary>Build from source</summary>
-      <p>You need Rust 1.99 or newer, <code>cmake</code> and a C compiler.</p>
+      <p>Want to build shelm yourself? You'll need Rust 1.99 or newer, <code>cmake</code>, and a C compiler.</p>
       <pre><code>git clone https://github.com/SukunDev/shelm.git
 cd shelm
-cargo install --path .</code><button class="copy" type="button" aria-live="polite" aria-label="Copy the build commands">Copy</button></pre>
+cargo install --path .</code><button class="copy" type="button" aria-live="polite" aria-label="Copy build commands">Copy</button></pre>
     </details>
   </section>
 </main>
 
 <footer class="foot">
-  <p>shelm is free software under the MIT license. Read the <a href="https://github.com/SukunDev/shelm/blob/main/docs/10-panduan-pengguna.md">user guide</a> (in Indonesian), browse the <a href="https://github.com/SukunDev/shelm">source</a> or report an <a href="https://github.com/SukunDev/shelm/issues">issue</a>.</p>
+  <p>shelm is free and open-source software licensed under MIT. Read the <a href="https://github.com/SukunDev/shelm/blob/main/docs/10-panduan-pengguna.md">user guide</a> (in Indonesian), explore the <a href="https://github.com/SukunDev/shelm">source code</a>, or report an <a href="https://github.com/SukunDev/shelm/issues">issue</a>.</p>
 </footer>
 
 <div class="hintbar" aria-hidden="true">
