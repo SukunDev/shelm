@@ -76,7 +76,7 @@
 - [ ] Host dengan `log = true`: terekam otomatis sejak connect, dan berlanjut di file yang sama setelah koneksi putus lalu tersambung lagi
 
 ## Update (M22)
-- [ ] Setelah rilis baru (≥ 0.3.1) terbit, buka shelm 0.3.0: muncul `↑ update …`; `U` `Enter` memasang lewat package manager distromu (password sudo diminta di terminal), lalu `Enter` restart dan tab kembali
+- [ ] (`apt`, `dnf`, dan `zypper` sudah diuji otomatis di container, lihat `29-m22-update.md`; tersisa: tab kembali setelah restart) Setelah rilis baru terbit, buka shelm versi sebelumnya: muncul `↑ update …`; `U` `Enter` memasang lewat package manager distromu (password sudo diminta di terminal), lalu `Enter` restart dan tab kembali
 - [ ] Instalasi tar.gz di `~/.local/bin`: update mengganti binary tanpa sudo
 - [ ] `a` mematikan cek otomatis; tidak ada lagi badge saat dibuka
 

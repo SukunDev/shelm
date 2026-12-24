@@ -22,7 +22,7 @@ Kebutuhan: Linux, Rust 1.99+, serta cmake dan compiler C (untuk `aws-lc-rs`). Te
 | `~/.config/shelm/identities.toml` | identitas (user + key) |
 | `~/.config/shelm/forwards.toml` | rule port forwarding |
 | `~/.config/shelm/snippets.toml` | snippet |
-| `~/.config/shelm/settings.toml` | setelan umum (`update_check`, `snippet_parallel`, `log_retention_days`, `[keys]`) |
+| `~/.config/shelm/settings.toml` | setelan umum (`update_check`, `snippet_parallel`, `log_retention_days`, `log_fullscreen`, `risky_commands`, `vault_keyring`, `theme`, `accent`, `[keys]`) |
 | `~/.local/state/shelm/update.json` | hasil cek update terakhir |
 | `~/.config/shelm/workspaces.toml` | workspace: susunan tab dan split bernama |
 | `~/.config/shelm/keys.toml` | keychain: nama, fingerprint, public key (tanpa private key) |
@@ -179,7 +179,7 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 ### Sesi dipulihkan saat dibuka lagi
 - Saat keluar (`^a q`), crash, terminal ditutup, atau koneksi putus, shelm menyimpan tab, split, isi layar, dan folder kerja tiap pane.
 - Saat dibuka lagi, sesi itu **langsung dipulihkan**:
-  - isi layar lama terlihat, dengan garis `── sesi dipulihkan ──`
+  - isi layar lama terlihat, dengan garis `── session restored · saved … ──`
   - tiap pane login ulang (sekali per host) dan membuka shell di folder terakhir
 - Proses yang sedang berjalan (build, `htop`, `tail -f`) **tidak** berlanjut. Yang kembali adalah tampilan dan foldernya.
 - Pane yang diakhiri dengan `exit`, atau yang ditutup dengan `^a x` / `^a &`, tidak dipulihkan.
@@ -243,12 +243,12 @@ Transfer menyalin hingga 4 file bersamaan. Bila nama file sudah ada di tujuan, p
 `e` membuka file di editor kamu (`$VISUAL`/`$EDITOR`, default `vi`). Setelah editor ditutup, file remote diunggah kembali. Bila file di server berubah sementara kamu mengedit, shelm bertanya dulu, dan salinan lokal tidak pernah dibuang tanpa pemberitahuan.
 
 ## Port forwarding
-Jenis **L** (lokal ke server), **R** (server ke lokal), dan **D** (proxy SOCKS5 dan SOCKS4/4a). `Enter` start/stop, `a` auto-start saat shelm dibuka. Beberapa rule auto-start ke host yang sama memakai satu koneksi, jadi host key dan password cukup ditanya sekali. Bila login itu dibatalkan, rule lain untuk host itu ditandai gagal dan bisa dimulai manual. Forward aktif ditampilkan sebagai `⇄ N forward` di tab bar.
+Jenis **L** (lokal ke server), **R** (server ke lokal), dan **D** (proxy SOCKS5 dan SOCKS4/4a). `Enter` start/stop, `a` auto-start saat shelm dibuka. Beberapa rule auto-start ke host yang sama memakai satu koneksi, jadi host key dan password cukup ditanya sekali. Bila login itu dibatalkan, rule lain untuk host itu ditandai gagal dan bisa dimulai manual. Forward aktif ditampilkan sebagai `⇄ N forwards` di tab bar.
 
 - **Unix socket:** Bind atau Target L/R boleh berupa path socket, misalnya L dengan Bind `/tmp/docker.sock` dan Target `/var/run/docker.sock`, lalu `DOCKER_HOST=unix:///tmp/docker.sock docker ps` di komputer ini. Socket lokal dibuat dengan permission 0600 dan dihapus saat forward berhenti. Server perlu `AllowStreamLocalForwarding yes` (default OpenSSH).
-- **SOCKS dengan login:** isi **User SOCKS** dan **Password SOCKS** di form rule D. Password disimpan di vault. Klien (browser, `curl --socks5 user:pass@…`) wajib login. SOCKS4 tidak punya password, jadi ditolak untuk rule dengan login. Rule D tanpa user yang dibuka di alamat selain `127.0.0.1` memunculkan peringatan.
+- **SOCKS dengan login:** isi **SOCKS user** dan **SOCKS pass** di form rule D. Password disimpan di vault. Klien (browser, `curl --socks5 user:pass@…`) wajib login. SOCKS4 tidak punya password, jadi ditolak untuk rule dengan login. Rule D tanpa user yang dibuka di alamat selain `127.0.0.1` memunculkan peringatan.
 - **Kecepatan:** selama ada trafik, kolom STATUS menampilkan kecepatan live (`1 conn ↓1.8M/s ↑40K/s`). Baris detail rule terpilih menampilkan total byte dan kecepatan saat ini (`Transferred ↓ 8.1 MB ↑ 0 B · now ↓ 1.8 MB/s ↑ 0 B/s`).
-- **Koneksi putus:** forward disambung ulang otomatis di background (`↻ ulang Ns`), dengan satu login per host. Bila butuh input (password tidak tersimpan, passphrase, atau vault terkunci), rule berhenti dengan status "perlu login manual". Tekan `Enter` untuk start lagi. `Enter` pada rule yang sedang menunggu akan menghentikannya.
+- **Koneksi putus:** forward disambung ulang otomatis di background (`↻ retry Ns`), dengan satu login per host. Bila butuh input (password tidak tersimpan, passphrase, atau vault terkunci), rule berhenti dengan status `manual login required`. Tekan `Enter` untuk start lagi. `Enter` pada rule yang sedang menunggu akan menghentikannya.
 
 ## Snippet
 `Enter` jalankan di pane · `p` tempel · `a` semua pane · `m` banyak host (paralel, maksimal `snippet_parallel` host bersamaan, default 8; host PROD meminta konfirmasi) · `R` di tab hasil untuk menjalankan ulang yang gagal · `s` di tab hasil untuk menyimpan output semua host ke `~/.local/state/shelm/snippet-runs/`.
@@ -262,19 +262,18 @@ Jenis **L** (lokal ke server), **R** (server ke lokal), dan **D** (proxy SOCKS5 
 ## Contoh `hosts.toml`
 ```toml
 [defaults]
-identity = "personal"
+user = "deploy"
 
 [groups.production]
 name = "Production"
 jump = "bastion"
 color = "red"         # aksen merah di kartu, tab, dan pane; dianggap production
-tags = ["prod"]
 
 [hosts.bastion]
 name = "Bastion"
 address = "bastion.example.com"
 group = "production"
-jump = "-"            # bastion tidak lewat dirinya sendiri
+jump = ""             # bastion tidak lewat dirinya sendiri (di form: "-")
 
 [hosts.web-prod]
 name = "Web Prod"
