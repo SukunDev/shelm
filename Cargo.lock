@@ -2956,7 +2956,7 @@ dependencies = [
 
 [[package]]
 name = "shelm"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "crossterm",
@@ -2971,7 +2971,7 @@ dependencies = [
 
 [[package]]
 name = "shelm-core"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "argon2",
@@ -2989,7 +2989,7 @@ dependencies = [
 
 [[package]]
 name = "shelm-ssh"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "futures",
@@ -3006,7 +3006,7 @@ dependencies = [
 
 [[package]]
 name = "shelm-term"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "alacritty_terminal",
  "crossterm",
@@ -3016,7 +3016,7 @@ dependencies = [
 
 [[package]]
 name = "shelm-tui"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "bytes",
