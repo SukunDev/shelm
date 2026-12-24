@@ -2,9 +2,9 @@
 # Bawa perubahan dari `development` ke `main` tanpa file internal.
 #
 # `main` dikonsumsi publik: hanya kode, packaging, README, LICENSE, panduan
-# pengguna, panduan rilis paket, dan screenshot. Dokumen milestone,
-# keputusan, spec, checklist, aturan AI (CLAUDE.md, .claude/), sumber situs
-# (site/, dipublikasikan lewat workflow Pages), dan skrip ini
+# pengguna, panduan rilis paket, screenshot, dan sumber situs (site/,
+# dipublikasikan workflow Pages saat main di-push). Dokumen milestone,
+# keputusan, spec, checklist, aturan AI (CLAUDE.md, .claude/), dan skrip ini
 # hanya ada di `development`.
 #
 # Pemakaian (dari checkout mana pun, working tree bersih):
@@ -22,7 +22,7 @@ KEEP_DOCS=(
   docs/screenshots
 )
 # Path internal di luar `docs/`.
-INTERNAL=(CLAUDE.md .claude scripts site)
+INTERNAL=(CLAUDE.md .claude scripts)
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"

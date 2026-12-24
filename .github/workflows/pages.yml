@@ -1,11 +1,10 @@
-# Situs GitHub Pages: folder `site/` di `development` dipublikasikan apa adanya
-# (tanpa build). `site/` tidak ada di `main`, jadi hanya `development` yang
-# memicu deploy.
+# Situs GitHub Pages: folder `site/` di `main` dipublikasikan apa adanya (tanpa
+# build) setiap kali berubah, yaitu setelah sinkron dari `development`.
 name: Pages
 
 on:
   push:
-    branches: [development]
+    branches: [main]
     paths: ["site/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
@@ -19,7 +18,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/development'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
