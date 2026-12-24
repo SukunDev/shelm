@@ -4,7 +4,7 @@
 - **Semua pekerjaan di branch `development`** (kode, docs, perencanaan). Jangan commit langsung ke `main`.
 - `main` dikonsumsi publik dan hanya berisi kode, packaging, README, LICENSE, `docs/10-panduan-pengguna.md`, `docs/21-rilis-paket.md`, dan `docs/screenshots/`. Dokumen milestone, keputusan, spec, checklist, `CLAUDE.md`, `.claude/`, dan `scripts/` hanya ada di `development`.
 - Membawa perubahan ke `main`: `scripts/sync-main.sh` (merge lalu membuang file internal), periksa, lalu push. Tag rilis dibuat di `main` setelah sinkron.
-- Situs GitHub Pages: sumbernya `site/` (hanya di `development`), dipublikasikan ke branch `gh-pages` lewat `scripts/deploy-site.sh`, periksa, lalu push. Teks situs berbahasa Inggris dan lewat copywriter.
+- Situs GitHub Pages: sumbernya `site/` (hanya di `development`), dipublikasikan otomatis oleh `.github/workflows/pages.yml` setiap push ke `development` yang mengubah `site/`. Periksa sebelum push. Teks situs berbahasa Inggris dan lewat copywriter.
 - Panduan pengguna dan README tidak boleh me-link dokumen internal (link itu putus di `main`).
 
 ## Bahasa

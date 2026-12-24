@@ -4,7 +4,7 @@
 # `main` dikonsumsi publik: hanya kode, packaging, README, LICENSE, panduan
 # pengguna, panduan rilis paket, dan screenshot. Dokumen milestone,
 # keputusan, spec, checklist, aturan AI (CLAUDE.md, .claude/), sumber situs
-# (site/, dipublikasikan lewat branch gh-pages), dan skrip ini
+# (site/, dipublikasikan lewat workflow Pages), dan skrip ini
 # hanya ada di `development`.
 #
 # Pemakaian (dari checkout mana pun, working tree bersih):
