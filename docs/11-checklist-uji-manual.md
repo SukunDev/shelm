@@ -64,6 +64,7 @@
 - [ ] Copy mode `^a [`, lalu `y`: teks masuk ke clipboard komputer
 - [ ] Copy dari vim atau tmux di server (OSC 52) masuk ke clipboard komputer
 - [ ] Klik mouse untuk memindah fokus pane
+- [ ] Klik tab, klik tengah untuk menutup tab, roda di tab bar, klik badge vault, dan klik petunjuk di status bar (M53)
 - [ ] Resize pane (M6): `^a H` lalu `H H` tanpa prefix, `^a Shift+panah`, `^a =`, dan drag garis pemisah. vim/htop di pane ikut menyesuaikan ukuran
 - [ ] Koneksi putus (matikan wifi sebentar): muncul kotak hitungan mundur, lalu tersambung lagi sendiri dan scrollback masih ada (M7)
 - [ ] Saat kotak hitungan mundur tampil: `Enter` mencoba sekarang, `Esc` membatalkan, lalu `r` untuk sambung ulang manual

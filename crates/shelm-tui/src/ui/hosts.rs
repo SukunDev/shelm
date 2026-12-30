@@ -394,7 +394,7 @@ impl App {
             if !self.list.query().is_empty() {
                 keys_line.extend([key("Esc"), Span::raw(" clear search   ")]);
             }
-            if let Some((k, d)) = self.hint(
+            if let Some((k, d, _)) = self.hint(
                 crate::actions::Scope::Hosts,
                 &[
                     crate::actions::Action::FilterPrev,

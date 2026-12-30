@@ -18,6 +18,7 @@ mod workspaces;
 use crate::session_log::is_logging;
 use dialogs::{draw_form, draw_prompt, draw_vault_modal};
 
+use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -26,6 +27,7 @@ use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
 use crate::actions::{Action, Scope};
 use crate::app::{App, Modal, View};
+use crate::hits::{Hit, HitLine};
 use crate::tabs::TabStatus;
 use crate::textinput::LineInput;
 
@@ -42,6 +44,7 @@ impl App {
     }
 
     pub(crate) fn draw(&self, f: &mut Frame) {
+        self.hits.borrow_mut().clear();
         let area = f.area();
         let [top, body, bottom] = Layout::vertical([
             Constraint::Length(1),
@@ -67,10 +70,11 @@ impl App {
     }
 
     fn draw_tabs(&self, f: &mut Frame, area: Rect) {
-        let mut spans = vec![Span::styled(
+        let mut line = HitLine::default();
+        line.push(Span::styled(
             " shelm ",
             Style::new().fg(theme::on_accent()).bg(accent()).bold(),
-        )];
+        ));
         let hosts_style = if self.view == View::Hosts {
             Style::new()
                 .fg(theme::inverse_fg())
@@ -79,8 +83,11 @@ impl App {
         } else {
             Style::new()
         };
-        spans.push(Span::raw(" "));
-        spans.push(Span::styled(" ≡ Hosts ", hosts_style));
+        line.push(Span::raw(" "));
+        line.push_hit(
+            [Span::styled(" ≡ Hosts ", hosts_style)],
+            Some(Hit::Run(Action::Hosts)),
+        );
         for (i, t) in self.tabs.iter().enumerate() {
             let (sym, color) = match t.status() {
                 TabStatus::Connecting => ("◐", theme::warn()),
@@ -96,7 +103,8 @@ impl App {
             } else {
                 Style::new()
             };
-            spans.push(Span::raw(" "));
+            line.push(Span::raw(" "));
+            let mut spans = Vec::new();
             // Warna host (M25): strip di depan nomor tab, lebar tetap sama.
             match t.focused().and_then(|p| self.pane_color(p)) {
                 Some(c) => {
@@ -113,20 +121,27 @@ impl App {
                 if t.activity { "* " } else { " " },
                 base.fg(theme::warn()),
             ));
+            line.push_hit(spans, Some(Hit::Tab(i)));
         }
-        let mut right: Vec<Span> = Vec::new();
+        let mut right = HitLine::default();
         if let Some(r) = self.newer_release() {
-            right.push(Span::styled(
-                format!(" ↑ update {} ", r.version),
-                Style::new().fg(accent()).bold(),
-            ));
+            right.push_hit(
+                [Span::styled(
+                    format!(" ↑ update {} ", r.version),
+                    Style::new().fg(accent()).bold(),
+                )],
+                Some(Hit::Run(Action::Update)),
+            );
         }
         let running = self.running_forwards();
         if running > 0 {
-            right.push(Span::styled(
-                format!(" ⇄ {} ", crate::plural(running, "forward", "")),
-                Style::new().fg(theme::tag()),
-            ));
+            right.push_hit(
+                [Span::styled(
+                    format!(" ⇄ {} ", crate::plural(running, "forward", "")),
+                    Style::new().fg(theme::tag()),
+                )],
+                Some(Hit::Run(Action::Forwards)),
+            );
         }
         if self.vault.exists() {
             let (text, color) = if self.vault.is_unlocked() {
@@ -134,18 +149,19 @@ impl App {
             } else {
                 (" vault: locked ", theme::muted())
             };
-            right.push(Span::styled(text, Style::new().fg(color)));
+            right.push_hit(
+                [Span::styled(text, Style::new().fg(color))],
+                Some(Hit::Run(Action::ToggleVault)),
+            );
         }
-        if !right.is_empty() {
-            let used: usize = spans.iter().map(|s| s.width()).sum();
-            let rw: usize = right.iter().map(|s| s.width()).sum();
-            spans.push(Span::raw(
-                " ".repeat((area.width as usize).saturating_sub(used + rw)),
-            ));
-            spans.extend(right);
-        }
+        let used = line.width() + right.width();
+        line.push(Span::raw(
+            " ".repeat((area.width as usize).saturating_sub(used)),
+        ));
+        line.append(right);
+        let line = line.register(area, &mut self.hits.borrow_mut());
         f.render_widget(
-            Paragraph::new(Line::from(spans)).style(Style::new().bg(theme::bar_bg())),
+            Paragraph::new(line).style(Style::new().bg(theme::bar_bg())),
             area,
         );
     }
@@ -163,79 +179,89 @@ impl App {
             );
             return;
         }
-        let line = if self.prefix.is_armed() {
-            let mut s = vec![Span::styled(
+        let mut s = HitLine::default();
+        if self.prefix.is_armed() {
+            s.push(Span::styled(
                 " PREFIX ",
                 Style::new().fg(theme::on_warn()).bg(theme::warn()).bold(),
-            )];
+            ));
             let p = self.prefix.keymap().prefix_label();
             let send = format!("send {p}");
-            s.extend(hints_owned(vec![
-                self.hint(Scope::Session, &[Action::Hosts], "hosts", false),
-                Some(("1-9".into(), "tab".into())),
-                self.hint(
-                    Scope::Session,
-                    &[Action::NextTab, Action::PrevTab],
-                    "switch tab",
-                    false,
-                ),
-                self.hint(Scope::Session, &[Action::ClosePane], "close pane", false),
-                self.hint(Scope::Session, &[Action::CopyMode], "copy mode", false),
-                self.hint(
-                    Scope::Session,
-                    &[Action::ScrollUp, Action::ScrollDown],
-                    "scroll",
-                    false,
-                ),
-                self.hint(Scope::Session, &[Action::Quit], "quit", false),
-                Some((p, send)),
-            ]));
-            Line::from(s)
+            push_hints(
+                &mut s,
+                [
+                    self.hint(Scope::Session, &[Action::Hosts], "hosts", false),
+                    key_hint("1-9", "tab", None),
+                    self.hint(
+                        Scope::Session,
+                        &[Action::NextTab, Action::PrevTab],
+                        "switch tab",
+                        false,
+                    ),
+                    self.hint(Scope::Session, &[Action::ClosePane], "close pane", false),
+                    self.hint(Scope::Session, &[Action::CopyMode], "copy mode", false),
+                    self.hint(
+                        Scope::Session,
+                        &[Action::ScrollUp, Action::ScrollDown],
+                        "scroll",
+                        false,
+                    ),
+                    self.hint(Scope::Session, &[Action::Quit], "quit", false),
+                    Some((p, send, None)),
+                ],
+            );
         } else {
             match self.view {
-                View::Hosts if self.searching => Line::from(hints(&[
-                    ("type", "search"),
-                    ("↑↓", "move"),
-                    ("⏎", "connect"),
-                    ("Esc", "cancel"),
-                ])),
+                View::Hosts if self.searching => push_hints(
+                    &mut s,
+                    [
+                        key_hint("type", "search", None),
+                        key_hint("↑↓", "move", None),
+                        key_hint("⏎", "connect", Some(KeyCode::Enter)),
+                        key_hint("Esc", "cancel", Some(KeyCode::Esc)),
+                    ],
+                ),
                 // Urutan: yang paling sering dipakai plus ? / q tetap terlihat
                 // di 80 kolom; fit_hints membuang dari kanan.
                 View::Hosts => {
                     let h = |a: &[Action], d: &'static str| self.hint(Scope::Hosts, a, d, false);
-                    Line::from(hints_owned(vec![
-                        h(&[Action::Connect], "connect"),
-                        h(&[Action::SftpTab], "SFTP"),
-                        h(&[Action::Forwards], "forward"),
-                        h(&[Action::Search], "search"),
-                        h(&[Action::NewHost], "new"),
-                        h(&[Action::EditHost], "edit"),
-                        h(&[Action::Help], "help"),
-                        h(&[Action::Quit], "quit"),
-                        h(&[Action::Snippets], "snippets"),
-                        h(&[Action::Workspaces], "workspaces"),
-                        h(&[Action::Update], "update"),
-                        h(&[Action::FilterPrev, Action::FilterNext], "filter"),
-                        h(&[Action::ToggleSort], "sort"),
-                    ]))
+                    push_hints(
+                        &mut s,
+                        [
+                            h(&[Action::Connect], "connect"),
+                            h(&[Action::SftpTab], "SFTP"),
+                            h(&[Action::Forwards], "forward"),
+                            h(&[Action::Search], "search"),
+                            h(&[Action::NewHost], "new"),
+                            h(&[Action::EditHost], "edit"),
+                            h(&[Action::Help], "help"),
+                            h(&[Action::Quit], "quit"),
+                            h(&[Action::Snippets], "snippets"),
+                            h(&[Action::Workspaces], "workspaces"),
+                            h(&[Action::Update], "update"),
+                            h(&[Action::FilterPrev, Action::FilterNext], "filter"),
+                            h(&[Action::ToggleSort], "sort"),
+                        ],
+                    );
                 }
                 View::Tab(_) if self.copy.is_some() => {
-                    let mut s = vec![Span::styled(
+                    s.push(Span::styled(
                         " COPY ",
                         Style::new().fg(theme::on_tag()).bg(theme::tag()).bold(),
-                    )];
-                    s.extend(hints(&[
-                        ("hjkl", "move"),
-                        ("v/V", "select"),
-                        ("y", "copy"),
-                        ("^u/^d g/G", "scroll"),
-                        ("q", "exit"),
-                    ]));
-                    Line::from(s)
+                    ));
+                    push_hints(
+                        &mut s,
+                        [
+                            key_hint("hjkl", "move", None),
+                            key_hint("v/V", "select", None),
+                            key_hint("y", "copy", Some(KeyCode::Char('y'))),
+                            key_hint("^u/^d g/G", "scroll", None),
+                            key_hint("q", "exit", Some(KeyCode::Char('q'))),
+                        ],
+                    );
                 }
                 View::Tab(i) => {
                     let t = &self.tabs[i];
-                    let mut s = Vec::new();
                     if t.broadcast {
                         s.push(Span::styled(
                             " BROADCAST ",
@@ -284,18 +310,22 @@ impl App {
                             dim(),
                         ));
                     }
-                    s.extend(hints_owned(vec![
-                        self.hint(Scope::Session, &[Action::Hosts], "hosts", true),
-                        self.hint(Scope::Session, &[Action::SplitVertical], "split", true),
-                        self.hint(Scope::Session, &[Action::ClosePane], "close pane", true),
-                        self.hint(Scope::Session, &[Action::Help], "help", true),
-                        self.hint(Scope::Session, &[Action::Palette], "commands", true),
-                    ]));
-                    Line::from(s)
+                    push_hints(
+                        &mut s,
+                        [
+                            self.hint(Scope::Session, &[Action::Hosts], "hosts", true),
+                            self.hint(Scope::Session, &[Action::SplitVertical], "split", true),
+                            self.hint(Scope::Session, &[Action::ClosePane], "close pane", true),
+                            self.hint(Scope::Session, &[Action::Help], "help", true),
+                            self.hint(Scope::Session, &[Action::Palette], "commands", true),
+                        ],
+                    );
                 }
             }
-        };
-        f.render_widget(Paragraph::new(fit_hints(line, area.width)), area);
+        }
+        s.spans = fit_hints(Line::from(s.spans), area.width).spans;
+        let line = s.register(area, &mut self.hits.borrow_mut());
+        f.render_widget(Paragraph::new(line), area);
     }
 
     fn draw_modal(&self, f: &mut Frame, m: &Modal, area: Rect) {
@@ -460,7 +490,7 @@ impl App {
         actions: &[Action],
         desc: &'static str,
         with_prefix: bool,
-    ) -> Option<(String, String)> {
+    ) -> Option<Hint> {
         let km = self.prefix.keymap();
         let keys: Option<Vec<String>> = actions
             .iter()
@@ -476,11 +506,17 @@ impl App {
             "/"
         };
         let text = keys.join(sep);
-        Some(if with_prefix {
-            (format!("{} {text}", km.prefix_label()), desc.to_string())
+        // Hint gabungan (mis. `n/p`) tidak punya satu aksi yang jelas.
+        let hit = match actions {
+            [a] => Some(Hit::Run(*a)),
+            _ => None,
+        };
+        let text = if with_prefix {
+            format!("{} {text}", km.prefix_label())
         } else {
-            (text, desc.to_string())
-        })
+            text
+        };
+        Some((text, desc.to_string(), hit))
     }
 
     /// Isi bantuan `?` sesuai tombol aktif. Baris tanpa tombol dibuang.
@@ -671,19 +707,28 @@ impl App {
     }
 }
 
-fn hints_owned(items: Vec<Option<(String, String)>>) -> Vec<Span<'static>> {
-    let mut out = vec![Span::raw(" ")];
-    for (i, (k, d)) in items.into_iter().flatten().enumerate() {
+/// Teks tombol, keterangan, dan aksinya bila hint diklik.
+type Hint = (String, String, Option<Hit>);
+
+/// Hint dengan tombol tetap; `code` = tombol yang dikirim saat diklik.
+fn key_hint(k: &str, d: &str, code: Option<KeyCode>) -> Option<Hint> {
+    let hit = code.map(|c| Hit::Key(KeyEvent::from(c)));
+    Some((k.to_string(), d.to_string(), hit))
+}
+
+/// Seperti [`hints`], dengan area klik per item. `None` dibuang.
+fn push_hints(line: &mut HitLine, items: impl IntoIterator<Item = Option<Hint>>) {
+    line.push(Span::raw(" "));
+    for (i, (k, d, hit)) in items.into_iter().flatten().enumerate() {
         if i > 0 {
-            out.push(Span::styled(" · ", dim()));
+            line.push(Span::styled(" · ", dim()));
         }
-        out.push(Span::styled(
-            k,
-            Style::new().fg(accent()).add_modifier(Modifier::BOLD),
-        ));
-        out.push(Span::styled(format!(" {d}"), dim()));
+        let key = Style::new().fg(accent()).add_modifier(Modifier::BOLD);
+        line.push_hit(
+            [Span::styled(k, key), Span::styled(format!(" {d}"), dim())],
+            hit,
+        );
     }
-    out
 }
 
 fn key(k: &str) -> Span<'_> {

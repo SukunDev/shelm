@@ -122,10 +122,17 @@ Masalah arsitektur yang ditemukan:
 - **M51:** info jaringan di ringkasan server (interface, laju rx/tx dari `/proc/net/dev`), bila tidak sudah digabung ke M47.
 - **M52:** satu putaran review konsistensi navigasi dan teks. Termasuk temuan M40: label wizard "Direct (no jump host)" sebenarnya ikut jump host grup. Temuan M42: `(import manually in Keychain)` memakai huruf K besar. Temuan M46: label palette `Scroll history up/down` (scrollback) muncul bersama `Connection history` saat mencari "history"; `No matches.` di panel snippet memakai titik. Temuan M50: dua jalur pesan berbeda untuk `settings.toml` rusak (theme vs keyring) dan dua kalimat untuk error yang sama di `keyring_ui.rs`. Temuan M48: konfirmasi hapus snippet menerima Enter sebagai "ya", sedangkan konfirmasi berisiko/PROD hanya `y`.
 
+### Phase 5: TUI yang bisa diklik (disetujui user 2026-12-30)
+- **M53 ✔:** peta klik, tab bar, dan status bar; klik tidak tembus wizard.
+- **M54:** daftar, form, wizard, dialog, dan prompt. Konfirmasi yang baru terbuka (<400 ms) mengabaikan klik.
+- **M55:** menu klik kanan di kartu host, tab, dan baris SFTP.
+- **M56:** sorotan hover, tanpa gambar ulang bila target tidak berubah.
+
 ## Ketergantungan
 - M41 harus selesai sebelum M42.
 - M49 harus selesai sebelum M50.
 - M51 bisa digabung ke M47.
+- M53 harus selesai sebelum M54–M56.
 - Milestone lain bisa dikerjakan terpisah, tetapi tetap berurutan sesuai daftar.
 
 ## Kompatibilitas

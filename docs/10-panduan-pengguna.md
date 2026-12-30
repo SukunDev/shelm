@@ -163,6 +163,11 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 - Host berwarna **merah** dianggap production: snippet multi-host menampilkan badge PROD dan meminta konfirmasi, sama seperti host bertag `prod`.
 - Wizard host baru punya pilihan warna di langkah 4.
 
+### Mouse di tab bar dan status bar
+- **Klik tab** untuk pindah, **klik tengah** untuk menutupnya, dan putar **roda** di tab bar untuk berpindah tab. `≡ Hosts` membuka daftar host.
+- Klik badge di kanan atas (update, forward, vault) untuk membuka panelnya atau mengunci vault.
+- Klik petunjuk di baris bawah (mis. `^a v split`) sama dengan menekan tombolnya.
+
 ### Copy teks
 - **Drag mouse** untuk memilih teks. Teks langsung disalin saat tombol dilepas.
 - **Klik 2×** memilih satu kata (path, IP, dan `user@host` utuh). **Klik 3×** memilih satu baris.
