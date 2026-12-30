@@ -349,6 +349,18 @@ impl App {
             }
             hit
         };
+        if button == MouseButton::Right
+            && let Hit::Tab(i) = hit
+        {
+            self.open_tab_menu(i, (x, y));
+            return true;
+        }
+        // Tombol mouse apa pun di luar menu klik kanan menutupnya.
+        if let (Some(Modal::Menu(_)), Hit::Key(k)) = (&self.modal, &hit) {
+            let k = *k;
+            self.on_key(k);
+            return true;
+        }
         match (button, &hit) {
             (MouseButton::Left, _) | (MouseButton::Middle, Hit::Tab(_)) => {}
             _ => return true,
@@ -414,13 +426,17 @@ impl App {
     }
 
     /// Klik baris daftar di dialog teratas: pilih; klik ganda = `Enter`.
-    /// Palette langsung menjalankan, daftar bercentang mengubah centangnya.
+    /// Palette dan menu langsung menjalankan, daftar bercentang mengubah centangnya.
     fn click_row(&mut self, i: usize, double: bool, now: Instant) {
         let enter = KeyEvent::from(KeyCode::Enter);
         let space = KeyEvent::from(KeyCode::Char(' '));
         match &mut self.modal {
             Some(Modal::Palette(p)) => {
                 p.selected = i;
+                return self.on_key(enter);
+            }
+            Some(Modal::Menu(m)) => {
+                m.selected = i;
                 return self.on_key(enter);
             }
             Some(Modal::Import(d)) => {
@@ -932,5 +948,68 @@ mod tests {
         let text = std::fs::read_to_string(ui.app.paths.history_file()).unwrap();
         assert_eq!(text.lines().count(), 2, "{text}");
         assert!(ui.app.history_open.is_empty());
+    }
+
+    const RIGHT: MouseEventKind = MouseEventKind::Down(MouseButton::Right);
+
+    fn menu(ui: &Ui) -> Option<&crate::menu::Menu> {
+        match &ui.app.modal {
+            Some(Modal::Menu(m)) => Some(m),
+            _ => None,
+        }
+    }
+
+    #[tokio::test]
+    async fn host_menu_acts_on_the_clicked_card() {
+        let mut ui = Ui::new("[keys.hosts]\nedit-host = \"F4\"\n", 0);
+        let (i, r) = ui.app.host_grid.borrow().cards[1];
+        ui.mouse(RIGHT, r.x + 3, r.y + 1);
+        assert_eq!(ui.app.list.selected_index(), i);
+        let name = ui.app.list.selected_entry().unwrap().host.name.clone();
+        let m = menu(&ui).unwrap();
+        assert_eq!(m.title, name);
+        // Tombol yang tampil mengikuti `[keys]`; tanpa tab tidak ada split.
+        assert!(m.items.iter().any(|i| i.key == "F4"));
+        assert_eq!(m.items.len(), 4);
+        ui.key(KeyCode::Down);
+        ui.key(KeyCode::Down);
+        ui.key(KeyCode::Enter);
+        assert!(matches!(ui.app.modal, Some(Modal::Form(_))));
+        ui.key(KeyCode::Esc);
+        // Klik di luar (tombol mana pun) menutup tanpa menjalankan apa pun.
+        for kind in [LEFT, RIGHT] {
+            ui.mouse(RIGHT, r.x + 3, r.y + 1);
+            assert!(menu(&ui).is_some());
+            ui.mouse(kind, W - 1, H - 2);
+            assert!(ui.app.modal.is_none());
+        }
+        assert!(ui.app.tabs.is_empty());
+    }
+
+    #[tokio::test]
+    async fn host_menu_survives_a_vanished_host() {
+        let mut ui = Ui::new("", 0);
+        let (_, r) = ui.app.host_grid.borrow().cards[1];
+        ui.mouse(RIGHT, r.x + 3, r.y + 1);
+        let src = ui.app.list.selected_entry().unwrap().source.clone();
+        ui.app.file.hosts.remove(src.id());
+        ui.app.reload_entries(None);
+        ui.press("Edit");
+        assert!(ui.app.modal.is_none());
+        assert!(ui.app.flash.as_ref().is_some_and(|f| f.error));
+    }
+
+    #[tokio::test]
+    async fn tab_menu_follows_its_tab() {
+        let mut ui = Ui::new("", 3);
+        let x = ui.find("2:", 0);
+        ui.mouse(RIGHT, x, 0);
+        assert_eq!(ui.app.view, View::Tab(1));
+        // Tab 1 tertutup selagi menu terbuka: yang ditutup tetap tab tadi.
+        ui.app.close_tab(0);
+        ui.draw();
+        ui.press("Close tab");
+        let ids: Vec<_> = ui.app.tabs.iter().map(|t| t.focus).collect();
+        assert_eq!(ids, [3]);
     }
 }

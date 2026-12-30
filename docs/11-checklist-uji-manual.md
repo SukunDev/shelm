@@ -66,6 +66,7 @@
 - [ ] Klik mouse untuk memindah fokus pane
 - [ ] Klik tab, klik tengah untuk menutup tab, roda di tab bar, klik badge vault, dan klik petunjuk di status bar (M53)
 - [ ] Klik di dialog: pilih dan klik 2× di daftar, field form, pilihan wizard, tombol yes / cancel, dan roda di daftar panjang (M54)
+- [ ] Klik kanan di kartu host, tab, dan baris SFTP (dengan dan tanpa item bertanda). Pastikan terminalmu tidak memakai klik kanan untuk menunya sendiri (M55)
 - [ ] Resize pane (M6): `^a H` lalu `H H` tanpa prefix, `^a Shift+panah`, `^a =`, dan drag garis pemisah. vim/htop di pane ikut menyesuaikan ukuran
 - [ ] Koneksi putus (matikan wifi sebentar): muncul kotak hitungan mundur, lalu tersambung lagi sendiri dan scrollback masih ada (M7)
 - [ ] Saat kotak hitungan mundur tampil: `Enter` mencoba sekarang, `Esc` membatalkan, lalu `r` untuk sambung ulang manual

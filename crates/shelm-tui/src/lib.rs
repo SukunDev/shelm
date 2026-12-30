@@ -15,6 +15,7 @@ mod keychain;
 mod keyring_ui;
 mod layout;
 mod manage;
+mod menu;
 mod os_keyring;
 mod palette;
 mod prefix;

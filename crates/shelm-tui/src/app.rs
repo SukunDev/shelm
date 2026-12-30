@@ -80,6 +80,7 @@ pub enum Modal {
     Update(crate::update_ui::UpdatePanel),
     Palette(crate::palette::PalettePanel),
     History(crate::history_ui::HistoryPanel),
+    Menu(crate::menu::Menu),
 }
 
 /// Cara `App::run` berakhir.
@@ -723,7 +724,11 @@ impl App {
                         .and_then(|t| t.pane(id))
                         .is_some_and(|p| matches!(p.state, PaneState::Sftp(_)));
                     if is_sftp {
-                        self.sftp_mouse(id, &m);
+                        if m.kind == MouseEventKind::Down(MouseButton::Right) {
+                            self.open_sftp_menu(id, (m.column, m.row));
+                        } else {
+                            self.sftp_mouse(id, &m);
+                        }
                         self.schedule();
                         return;
                     }
@@ -918,6 +923,7 @@ impl App {
             Some(Modal::Import(_)) => self.import_key(k),
             Some(Modal::Palette(_)) => self.palette_key(k),
             Some(Modal::History(_)) => self.history_key(k),
+            Some(Modal::Menu(_)) => self.menu_key(k),
             None => {}
         }
     }
@@ -1301,7 +1307,7 @@ impl App {
     }
 
     /// Mouse di layar host: klik kartu memilih, klik ganda connect, klik chip
-    /// mengganti filter, roda menggeser baris. `true` bila perlu gambar ulang.
+    /// mengganti filter, klik kanan membuka menu, roda menggeser baris. `true` bila perlu gambar ulang.
     fn host_mouse(&mut self, m: &crossterm::event::MouseEvent) -> bool {
         use crate::host_grid::Nav;
         match m.kind {
@@ -1332,6 +1338,12 @@ impl App {
                 } else {
                     return false;
                 }
+            }
+            MouseEventKind::Down(MouseButton::Right) => {
+                let card = self.host_grid.borrow().card_at(m.column, m.row);
+                let Some(i) = card else { return false };
+                self.list.select_index(i);
+                self.open_host_menu((m.column, m.row));
             }
             _ => return false,
         }

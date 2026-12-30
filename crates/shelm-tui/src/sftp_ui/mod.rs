@@ -5,6 +5,7 @@ mod keys;
 mod mouse;
 
 pub(crate) use jobs::Job;
+pub(crate) use mouse::MenuTarget;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

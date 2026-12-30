@@ -125,7 +125,7 @@ Masalah arsitektur yang ditemukan:
 ### Phase 5: TUI yang bisa diklik (disetujui user 2026-12-30)
 - **M53 ✔:** peta klik, tab bar, dan status bar; klik tidak tembus wizard.
 - **M54 ✔:** daftar, form, wizard, dialog, dan prompt. Konfirmasi yang baru terbuka (<400 ms) mengabaikan klik.
-- **M55:** menu klik kanan di kartu host, tab, dan baris SFTP.
+- **M55 ✔:** menu klik kanan di kartu host, tab, dan baris SFTP.
 - **M56:** sorotan hover, tanpa gambar ulang bila target tidak berubah.
 
 ## Ketergantungan

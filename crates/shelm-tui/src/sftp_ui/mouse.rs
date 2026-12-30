@@ -41,7 +41,62 @@ fn hit_panels(
     })
 }
 
+/// Baris yang diklik kanan.
+pub(crate) struct MenuTarget {
+    pub side: usize,
+    /// `None` = baris `..`.
+    pub name: Option<String>,
+    pub is_dir: bool,
+    /// Jumlah item yang ditandai di panel itu.
+    pub marked: usize,
+}
+
+/// Pilih baris bernama `name` (`None` = `..`) dan aktifkan panelnya; `false`
+/// bila baris itu sudah tidak ada.
+fn select_named(v: &mut SftpView, side: usize, name: Option<&str>) -> bool {
+    let p = &v.panels[side];
+    let pos = p.rows(v.show_hidden).iter().position(|r| match r {
+        Row::Up => name.is_none(),
+        Row::Entry(i) => name == Some(p.entries[*i].name.as_str()),
+    });
+    let Some(pos) = pos else { return false };
+    v.panels[side].selected = pos;
+    v.active = side;
+    true
+}
+
 impl App {
+    /// Pilih baris di `(x, y)` untuk menu klik kanan. `None` di luar baris,
+    /// atau selama viewer, isian, atau konfirmasi terbuka.
+    pub(crate) fn sftp_menu_target(&mut self, id: PaneId, x: u16, y: u16) -> Option<MenuTarget> {
+        let v = self.sftp_view_mut(id)?;
+        if v.viewer.is_some() || v.input.is_some() {
+            return None;
+        }
+        let (side, row) = hit(v, x, y)?;
+        let row = row?;
+        v.active = side;
+        v.drag_from = None;
+        let p = &mut v.panels[side];
+        p.selected = row;
+        let (name, is_dir) = match p.rows(v.show_hidden).get(row)? {
+            Row::Up => (None, true),
+            Row::Entry(i) => (Some(p.entries[*i].name.clone()), p.entries[*i].is_dir),
+        };
+        Some(MenuTarget {
+            side,
+            name,
+            is_dir,
+            marked: p.marked.len(),
+        })
+    }
+
+    pub(crate) fn sftp_select(&mut self, id: PaneId, side: usize, name: Option<&str>) -> bool {
+        self.sftp_view_mut(id)
+            .filter(|v| v.input.is_none() && v.viewer.is_none())
+            .is_some_and(|v| select_named(v, side, name))
+    }
+
     pub(crate) fn sftp_mouse(&mut self, id: PaneId, m: &MouseEvent) {
         let mut jobs = Vec::new();
         let mut flash: Option<(String, bool)> = None;

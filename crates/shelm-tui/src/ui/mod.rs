@@ -6,6 +6,7 @@ mod history;
 pub(crate) mod hosts;
 mod import;
 mod manager;
+mod menu;
 mod palette;
 mod pane;
 mod sftp;
@@ -361,6 +362,7 @@ impl App {
             Modal::Import(d) => self.draw_import(f, d, area),
             Modal::Palette(p) => self.draw_palette(f, p, area),
             Modal::History(p) => self.draw_history(f, p, area),
+            Modal::Menu(m) => self.draw_menu(f, m, area),
             Modal::Help => {
                 // Klik di mana pun menutup bantuan, sama dengan tombol apa pun.
                 let any = Hit::Key(KeyEvent::from(KeyCode::Esc));
