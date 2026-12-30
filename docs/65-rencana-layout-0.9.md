@@ -1,6 +1,6 @@
 # Rencana 0.9.0: workspace hidup dan panel samping
 
-> Tanggal: 2026-12-30 · Status: **menunggu review user, belum ada kode.** Arah dan tiga keputusan dasarnya sudah disetujui; detail di bawah belum.
+> Tanggal: 2026-12-30 · Status: **disetujui user.**
 
 ## Latar
 User menyukai workspace, tab, dan panel samping di Herdr. Herdr 0.9.5 diamati lewat salinan terisolasi: panel 26 kolom berisi workspace (atas) dan agent (bawah), bisa diciutkan menjadi rel 3 kolom, dan berganti ke satu kolom di terminal ≤64 kolom. Tab bar-nya hanya berisi tab workspace aktif.
@@ -79,7 +79,7 @@ Setiap milestone memakai aturan roadmap: satu commit, dokumen, unit test, E2E, d
 ## Di luar cakupan
 Drag untuk mengubah lebar panel, mengurutkan workspace dengan drag, memindahkan tab antar workspace, dan sesi yang tetap hidup setelah shelm ditutup.
 
-## Yang perlu direview
+## Sudah direview dan disetujui
 1. Klik host yang belum tersambung **langsung connect**, sesuai sketsa yang disetujui. Alternatif: klik memilih, klik 2× connect, seperti di grid.
 2. Perubahan workspace tersimpan **tidak** disimpan otomatis.
 3. Batas lebar 110 dan 64 kolom, serta tombol `^a B`, `^a (`, `^a )`.

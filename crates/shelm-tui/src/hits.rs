@@ -18,7 +18,7 @@ use ratatui::widgets::{List, ListState, Paragraph, Wrap};
 use tokio::time::Instant;
 
 use crate::actions::Action;
-use crate::app::{App, Modal, View};
+use crate::app::{App, Modal};
 use crate::form::Form;
 use crate::layout::PaneId;
 use crate::manage::{ManageKind, Manager};
@@ -33,7 +33,7 @@ const WHEEL: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hit {
-    /// Tab sesi (indeks 0-based).
+    /// Tab sesi (indeks global di `App.tabs`).
     Tab(usize),
     /// Aksi dari tabel aksi; tidak bergantung pada tombol yang diatur user.
     Run(Action),
@@ -352,7 +352,7 @@ impl App {
                     w.scroll_choice(field, down, &c);
                 }
             }
-            _ if y == 0 && !self.tabs.is_empty() && !self.hits.borrow().layered() => {
+            _ if y == 0 && self.last_tab < self.tabs.len() && !self.hits.borrow().layered() => {
                 self.copy = None;
                 self.cycle(if down { 1 } else { -1 });
             }
@@ -412,10 +412,13 @@ impl App {
         }
         self.prefix.disarm();
         match hit {
-            Hit::Tab(i) if button == MouseButton::Middle => self.close_clicked_tab(i),
+            Hit::Tab(i) if button == MouseButton::Middle => {
+                self.copy = None;
+                self.close_tab(i);
+            }
             Hit::Tab(i) => {
                 self.copy = None;
-                self.goto_tab(i + 1);
+                self.show_tab(i);
             }
             Hit::Run(a) => {
                 self.copy = None;
@@ -527,31 +530,12 @@ impl App {
             _ => {}
         }
     }
-
-    /// Tutup tab ke-`i` tanpa meninggalkan tab yang sedang dilihat.
-    fn close_clicked_tab(&mut self, i: usize) {
-        if i >= self.tabs.len() {
-            return;
-        }
-        let before = self.view;
-        self.copy = None;
-        self.close_tab(i);
-        match before {
-            View::Hosts => self.view = View::Hosts,
-            View::Tab(j) if j != i => {
-                let j = if j > i { j - 1 } else { j };
-                self.view = View::Tab(j);
-                self.last_tab = j;
-            }
-            View::Tab(_) => {}
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::Modal;
+    use crate::app::View;
     use crate::tabs::{Pane, PaneKind, Tab};
     use crossterm::event::{Event, KeyCode, KeyModifiers};
     use ratatui::Terminal;
@@ -619,8 +603,9 @@ mod tests {
             app.flash = None;
             for i in 0..tabs {
                 let e = app.list.entries[i % 2].clone();
-                app.tabs
-                    .push(Tab::new(Pane::new(i as u64 + 1, &e, PaneKind::Terminal)));
+                app.last_tab = 0;
+                app.next_id = tabs as u64 + 1;
+                app.add_tab(Tab::new(Pane::new(i as u64 + 1, &e, PaneKind::Terminal)));
             }
             let term = Terminal::new(TestBackend::new(W, H)).unwrap();
             let mut ui = Self {
@@ -1081,5 +1066,146 @@ mod tests {
         assert_eq!(ui.app.hover, None);
         // Bantuan menutup dengan klik di mana pun, tetapi bukan target hover.
         assert!(!ui.app.hover_to(5, 5));
+    }
+
+    fn tab_ids(ui: &Ui) -> Vec<u64> {
+        let app = &ui.app;
+        app.space_tabs()
+            .iter()
+            .map(|i| app.tabs[*i].focus)
+            .collect()
+    }
+
+    fn new_tab(ui: &mut Ui, id: u64) {
+        let e = ui.app.list.entries[0].clone();
+        let i = ui
+            .app
+            .add_tab(Tab::new(Pane::new(id, &e, PaneKind::Terminal)));
+        ui.app.show_tab(i);
+        ui.draw();
+    }
+
+    #[tokio::test]
+    async fn workspaces_group_tabs() {
+        let mut ui = Ui::new("", 2);
+        ui.app.show_tab(1);
+        assert!(!ui.shows("Main 1/1"));
+        // Buat workspace kedua lewat form; langsung aktif dan kosong.
+        ui.app.run_action(Action::NewWorkspace);
+        ui.draw();
+        assert!(ui.shows("New workspace"));
+        ui.key(KeyCode::Enter);
+        assert_eq!(ui.app.spaces.len(), 2);
+        assert_eq!((ui.app.view, tab_ids(&ui)), (View::Hosts, vec![]));
+        new_tab(&mut ui, 11);
+        new_tab(&mut ui, 12);
+        assert!(ui.shows("Workspace 2 2/2"));
+        // Nomor, `next`, dan roda hanya di workspace aktif.
+        ui.app.goto_tab(1);
+        assert_eq!(ui.app.tabs[ui.app.last_tab].focus, 11);
+        ui.app.goto_tab(3);
+        assert_eq!(ui.app.tabs[ui.app.last_tab].focus, 11);
+        ui.app.cycle(-1);
+        assert_eq!(ui.app.view, View::Hosts);
+        ui.app.cycle(-1);
+        assert_eq!(ui.app.tabs[ui.app.last_tab].focus, 12);
+        // Pindah bolak-balik kembali ke tab yang terakhir dilihat.
+        ui.app.cycle_space(1);
+        assert_eq!(ui.app.view, View::Tab(1));
+        ui.app.cycle_space(1);
+        assert_eq!(ui.app.tabs[ui.app.last_tab].focus, 12);
+        // Menutup tab tidak pernah pindah ke workspace lain.
+        ui.app.run_action(Action::CloseTab);
+        assert_eq!(ui.app.tabs[ui.app.last_tab].focus, 11);
+        ui.app.run_action(Action::CloseTab);
+        assert_eq!(ui.app.view, View::Hosts);
+        assert_eq!(ui.app.last_tab, crate::spaces::NO_TAB);
+        // Ditinggalkan dalam keadaan kosong: hilang.
+        ui.app.cycle_space(-1);
+        assert_eq!((ui.app.spaces.len(), tab_ids(&ui)), (1, vec![1, 2]));
+        ui.app.cycle_space(1);
+        assert!(ui.app.flash.as_ref().is_some_and(|f| f.error));
+    }
+
+    #[tokio::test]
+    async fn closing_a_tab_keeps_indices_of_other_workspaces() {
+        let mut ui = Ui::new("", 2);
+        let other = ui.app.add_space("Other", None);
+        new_tab(&mut ui, 11);
+        // Tab milik workspace lain tertutup: yang dilihat tetap sama.
+        ui.app.close_tab(0);
+        assert_eq!(ui.app.view, View::Tab(1));
+        assert_eq!(ui.app.tabs[ui.app.last_tab].focus, 11);
+        ui.app.close_tab(0);
+        assert_eq!(ui.app.view, View::Tab(0));
+        assert_eq!(ui.app.space, other);
+        assert_eq!(ui.app.spaces.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn snapshot_restores_workspaces_and_reads_old_files() {
+        let mut ui = Ui::new("", 1);
+        ui.app.add_space("Prod", Some("prod".into()));
+        new_tab(&mut ui, 11);
+        new_tab(&mut ui, 12);
+        ui.app.goto_tab(1);
+        ui.app.save_snapshot();
+        let path = ui.app.paths.session_file();
+        let reload = |ui: &mut Ui| {
+            ui.app.tabs.clear();
+            ui.app.spaces = vec![crate::spaces::Space::main()];
+            ui.app.space = 0;
+            ui.app.last_tab = crate::spaces::NO_TAB;
+            ui.app.restore_session();
+        };
+        let json = std::fs::read_to_string(&path).unwrap();
+        reload(&mut ui);
+        let names: Vec<_> = ui.app.spaces.iter().map(|s| s.name.clone()).collect();
+        assert_eq!(names, ["Main", "Prod"]);
+        assert_eq!(ui.app.spaces[1].saved.as_deref(), Some("prod"));
+        assert_eq!(
+            (ui.app.space_tabs(), ui.app.view),
+            (vec![1, 2], View::Tab(1))
+        );
+        // File dari 0.8: tanpa field workspace, semua tab di satu workspace.
+        let mut old: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let o = old.as_object_mut().unwrap();
+        o.remove("spaces");
+        o.remove("active_space");
+        for t in o["tabs"].as_array_mut().unwrap() {
+            t.as_object_mut().unwrap().remove("space");
+        }
+        std::fs::write(&path, old.to_string()).unwrap();
+        reload(&mut ui);
+        assert_eq!(ui.app.spaces, [crate::spaces::Space::main()]);
+        assert_eq!(
+            (ui.app.space_tabs(), ui.app.view),
+            (vec![0, 1, 2], View::Tab(1))
+        );
+    }
+
+    #[tokio::test]
+    async fn saved_workspace_opens_once() {
+        let mut ui = Ui::new("", 1);
+        ui.app.workspaces.workspaces.insert(
+            "w".into(),
+            shelm_core::workspaces::Workspace {
+                name: "Web".into(),
+                tabs: vec![shelm_core::workspaces::WsTab {
+                    layout: "0".into(),
+                    panes: vec![shelm_core::workspaces::WsPane {
+                        host: "web".into(),
+                        ..Default::default()
+                    }],
+                }],
+            },
+        );
+        ui.app.open_workspace("w");
+        assert_eq!((ui.app.spaces.len(), ui.app.tabs.len()), (2, 2));
+        ui.app.cycle_space(1);
+        ui.app.open_workspace("w");
+        assert_eq!((ui.app.spaces.len(), ui.app.tabs.len()), (2, 2));
+        assert_eq!(ui.app.spaces[ui.app.space_index()].name, "Web");
+        assert_eq!(ui.app.view, View::Tab(1));
     }
 }

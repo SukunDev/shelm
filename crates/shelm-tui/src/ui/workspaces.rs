@@ -47,7 +47,7 @@ impl App {
         if ids.is_empty() {
             let text = Text::from(vec![
                 Line::raw(""),
-                Line::raw("No workspaces yet."),
+                Line::raw("No saved workspaces yet."),
                 Line::from(vec![
                     Span::raw("Open the tabs you need, then press "),
                     key("n"),
@@ -135,7 +135,7 @@ impl App {
                         theme::warn(),
                     ),
                     WsConfirm::Overwrite(id) => (
-                        format!("Replace workspace \"{}\" with the open tabs? ", short(id)),
+                        format!("Replace \"{}\" with active workspace tabs? ", short(id)),
                         theme::warn(),
                     ),
                 };
@@ -143,7 +143,7 @@ impl App {
             }
             None => hints(&[
                 ("Enter", "open"),
-                ("n", "save open tabs"),
+                ("n", "save as new"),
                 ("s", "save over"),
                 ("e", "rename"),
                 ("d", "delete"),

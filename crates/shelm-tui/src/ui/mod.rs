@@ -116,7 +116,23 @@ impl App {
             [Span::styled(" ≡ Hosts ", hosts_style)],
             Some(Hit::Run(Action::Hosts)),
         );
-        for (i, t) in self.tabs.iter().enumerate() {
+        // Nama workspace aktif, hanya bila ada lebih dari satu.
+        if self.spaces.len() > 1 {
+            let at = self.space_index();
+            let text = format!(
+                " {} {}/{} ",
+                hosts::ellipsize(&self.spaces[at].name, 20),
+                at + 1,
+                self.spaces.len()
+            );
+            line.push(Span::raw(" "));
+            line.push_hit(
+                [Span::styled(text, Style::new().fg(accent()).bold())],
+                Some(Hit::Run(Action::Workspaces)),
+            );
+        }
+        for (n, i) in self.space_tabs().into_iter().enumerate() {
+            let t = &self.tabs[i];
             let (sym, color) = match t.status() {
                 TabStatus::Connecting => ("◐", theme::warn()),
                 TabStatus::Live => ("●", theme::ok()),
@@ -137,9 +153,9 @@ impl App {
             match t.focused().and_then(|p| self.pane_color(p)) {
                 Some(c) => {
                     spans.push(Span::styled("▌", base.fg(theme::host_accent(c))));
-                    spans.push(Span::styled(format!("{}:{} ", i + 1, t.name()), base));
+                    spans.push(Span::styled(format!("{}:{} ", n + 1, t.name()), base));
                 }
-                None => spans.push(Span::styled(format!(" {}:{} ", i + 1, t.name()), base)),
+                None => spans.push(Span::styled(format!(" {}:{} ", n + 1, t.name()), base)),
             }
             spans.push(Span::styled(sym, base.fg(color)));
             if t.panes.iter().any(|p| is_logging(&p.log)) {
@@ -617,6 +633,11 @@ impl App {
             (Keys(S, &[A::SftpBeside]), "SFTP side by side, no re-login"),
             (Keys(S, &[A::Forwards]), "port forwarding"),
             (Keys(S, &[A::Workspaces]), "workspaces"),
+            (
+                Keys(S, &[A::PrevWorkspace, A::NextWorkspace]),
+                "previous / next workspace",
+            ),
+            (Keys(S, &[A::NewWorkspace]), "new workspace"),
             (Keys(S, &[A::Update]), "update shelm"),
             (
                 Keys(S, &[A::Snippets]),

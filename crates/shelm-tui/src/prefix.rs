@@ -41,6 +41,10 @@ pub enum KeyOutcome {
     Forwards,
     /// Panel workspace.
     Workspaces,
+    /// Pindah atau buat workspace hidup (M57).
+    NextWorkspace,
+    PrevWorkspace,
+    NewWorkspace,
     /// Dialog update shelm.
     Update,
     /// Palette snippet.
@@ -221,6 +225,9 @@ mod tests {
             (KeyCode::Char('b'), KeyOutcome::Broadcast),
             (KeyCode::Char('g'), KeyOutcome::ToggleLog),
             (KeyCode::Char('W'), KeyOutcome::Workspaces),
+            (KeyCode::Char(')'), KeyOutcome::NextWorkspace),
+            (KeyCode::Char('('), KeyOutcome::PrevWorkspace),
+            (KeyCode::Char('N'), KeyOutcome::NewWorkspace),
             (KeyCode::Char('['), KeyOutcome::CopyMode),
             (KeyCode::PageUp, KeyOutcome::ScrollPageUp),
             (KeyCode::Char('Q'), KeyOutcome::Consumed),

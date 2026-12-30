@@ -56,6 +56,7 @@
 - [ ] Komentar di `hosts.toml` tetap ada setelah mengedit dari aplikasi
 
 ## Multi-sesi (M2)
+- [ ] Workspace (M57): `^a N` membuat, `^a (` `^a )` berpindah, nomor tab dihitung per workspace, dan semuanya kembali setelah shelm dibuka lagi
 - [ ] Jump host / ProxyJump ke server di jaringan privat
 - [ ] Split `^a v` (kiri-kanan) dan `^a -` (atas-bawah), pindah pane, zoom, tutup pane
 - [ ] Broadcast `^a b` ke beberapa server

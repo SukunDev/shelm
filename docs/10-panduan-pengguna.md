@@ -82,6 +82,8 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 |---|---|
 | `^a w` / `^a 0` | daftar host (sesi tetap hidup) |
 | `^a 1-9`, `^a n` / `^a p` | pindah tab |
+| `^a N` | workspace baru |
+| `^a (` / `^a )` | workspace sebelumnya / berikutnya |
 | `^a v` / `^a -` | split kiri-kanan / atas-bawah, koneksi sama tanpa login ulang. `^a \|` juga kiri-kanan |
 | `^a h j k l` / panah | pindah pane |
 | `^a H J K L` / Shift+panah | ubah ukuran pane, 5% per tekan. Dalam 1 detik bisa diulang tanpa `^a`. Garis pemisah juga bisa di-drag dengan mouse |
@@ -114,8 +116,9 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 - `a` di dialog mematikan/menyalakan cek otomatis (`update_check` di `~/.config/shelm/settings.toml`).
 
 ### Workspace
-- `w` atau `W` di daftar host (atau `^a W` di sesi) membuka panel workspace. `n` menyimpan tab yang sedang terbuka (host tiap pane, split, SFTP, folder) dengan nama; `Enter` membukanya lagi sebagai tab baru. Host yang sudah tersambung tidak login ulang, dan host lain cukup login sekali.
-- `s` menimpa workspace terpilih dengan tab sekarang, `e` ganti nama, `d` hapus.
+- **Workspace** mengelompokkan tab. shelm mulai dengan satu workspace (`Main`); `^a N` membuat yang baru, dan `^a (` / `^a )` berpindah. Tab bar dan `^a 1-9` hanya berisi tab workspace aktif. Workspace yang kosong hilang saat ditinggalkan, dan semuanya kembali saat shelm dibuka lagi.
+- `w` atau `W` di daftar host (atau `^a W` di sesi) membuka panel workspace. `n` menyimpan tab di workspace aktif (host tiap pane, split, SFTP, folder) dengan nama; `Enter` membukanya lagi sebagai workspace sendiri (atau berpindah bila sudah terbuka). Host yang sudah tersambung tidak login ulang, dan host lain cukup login sekali.
+- `s` menimpa workspace terpilih dengan tab di workspace aktif, `e` ganti nama, `d` hapus.
 - Disimpan di `~/.config/shelm/workspaces.toml` dan bisa diedit tangan; layout ditulis ringkas seperti `v(0, h(1, 2))@60`. Pane SFTP ikut menyimpan folder kedua panelnya (`local` / `remote`).
 
 ### Session log

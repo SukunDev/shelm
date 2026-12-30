@@ -8,7 +8,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 
 use crate::actions::{Action, Scope};
-use crate::app::{App, Modal, View};
+use crate::app::{App, Modal};
 use crate::hostlist::Source;
 use crate::layout::PaneId;
 use crate::session_log::is_logging;
@@ -96,7 +96,7 @@ impl App {
             act: Act::Host(src.clone(), a),
         };
         let mut items = vec![item("Connect in new tab", Action::Connect)];
-        if !self.tabs.is_empty() {
+        if self.last_tab < self.tabs.len() {
             items.push(item("Connect in split", Action::ConnectSplit));
         }
         items.extend([
@@ -110,7 +110,7 @@ impl App {
     /// Pindah ke tab `i`, lalu buka menunya. Split, zoom, dan log berlaku
     /// untuk pane yang fokus di tab itu.
     pub(crate) fn open_tab_menu(&mut self, i: usize, at: (u16, u16)) {
-        self.goto_tab(i + 1);
+        self.show_tab(i);
         let Some(tab) = self.tabs.get(i) else { return };
         let Some(p) = tab.focused() else { return };
         let (id, name) = (p.id, tab.name());
@@ -225,8 +225,7 @@ impl App {
                 let Some((ti, _)) = self.locate(id) else {
                     return;
                 };
-                self.view = View::Tab(ti);
-                self.last_tab = ti;
+                self.show_tab(ti);
                 self.focus_pane(id);
                 self.run_action(action);
             }
@@ -239,7 +238,7 @@ impl App {
                 let Some((ti, _)) = self.locate(pane) else {
                     return;
                 };
-                self.view = View::Tab(ti);
+                self.show_tab(ti);
                 self.focus_pane(pane);
                 if !self.sftp_select(pane, side, name.as_deref()) {
                     self.flash(format!("\"{title}\" is no longer in this directory"), true);

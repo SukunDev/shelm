@@ -187,6 +187,8 @@ pub struct Tab {
     pub broadcast: bool,
     /// Ada output baru saat tab tidak aktif.
     pub activity: bool,
+    /// Workspace pemilik tab (M57).
+    pub space: crate::spaces::SpaceId,
 }
 
 impl Tab {
@@ -199,6 +201,7 @@ impl Tab {
             zoom: false,
             broadcast: false,
             activity: false,
+            space: 0,
         }
     }
 
@@ -355,17 +358,15 @@ impl App {
             log_resume: None,
             sftp_start: None,
         };
-        self.tabs.push(Tab::new(pane));
-        self.view = View::Tab(self.tabs.len() - 1);
-        self.last_tab = self.tabs.len() - 1;
+        let i = self.add_tab(Tab::new(pane));
+        self.show_tab(i);
         id
     }
 
     fn open_in_new_tab(&mut self, entry: &Entry, kind: PaneKind) {
         let id = self.new_pane_id();
-        self.tabs.push(Tab::new(Pane::new(id, entry, kind)));
-        self.view = View::Tab(self.tabs.len() - 1);
-        self.last_tab = self.tabs.len() - 1;
+        let i = self.add_tab(Tab::new(Pane::new(id, entry, kind)));
+        self.show_tab(i);
         self.start_connect(id, entry.target.clone());
     }
 
@@ -573,24 +574,12 @@ impl App {
         }
     }
 
-    pub(crate) fn close_tab(&mut self, ti: usize) {
-        if ti >= self.tabs.len() {
-            return;
-        }
-        let tab = self.tabs.remove(ti);
-        for p in tab.panes {
+    /// Buang tab beserta panenya, tanpa mengatur tampilan (lihat `close_tab`).
+    pub(crate) fn drop_tab(&mut self, ti: usize) {
+        for p in self.tabs.remove(ti).panes {
             release(p.state);
             self.history_end(p.id, shelm_core::history::EndStatus::Closed);
         }
-        self.view = if self.tabs.is_empty() {
-            View::Hosts
-        } else {
-            View::Tab(ti.min(self.tabs.len() - 1))
-        };
-        self.last_tab = match self.view {
-            View::Tab(i) => i,
-            View::Hosts => 0,
-        };
     }
 
     pub(crate) fn reconnect(&mut self, id: PaneId) {

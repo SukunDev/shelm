@@ -27,6 +27,7 @@ mod session_log;
 mod sftp_ui;
 mod snapshot;
 mod snip_ui;
+mod spaces;
 mod specs_ui;
 mod tabs;
 pub mod termmode;

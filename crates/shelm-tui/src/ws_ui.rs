@@ -19,7 +19,8 @@ use crate::layout::{Node, PaneId, SplitDir};
 use crate::reconnect::{Lost, Resume};
 use crate::tabs::{CwdSource, Pane, PaneKind, PaneState, Tab};
 
-const NOTHING_TO_SAVE: &str = "Nothing to save: open a terminal or SFTP tab first";
+const NOTHING_TO_SAVE: &str =
+    "Nothing to save in this workspace: open a terminal or SFTP tab first";
 
 pub enum WsConfirm {
     Delete(String),
@@ -92,10 +93,11 @@ impl App {
         }));
     }
 
-    /// Tab yang terbuka sebagai daftar tab workspace (kosong bila tidak ada).
+    /// Tab di workspace aktif sebagai daftar tab tersimpan (kosong bila
+    /// tidak ada).
     fn capture_tabs(&self) -> Vec<WsTab> {
         let mut out = Vec::new();
-        for tab in &self.tabs {
+        for tab in self.tabs.iter().filter(|t| t.space == self.space) {
             let keep: Vec<&Pane> = tab.panes.iter().filter(|p| savable(p)).collect();
             if keep.is_empty() {
                 continue;
@@ -149,6 +151,13 @@ impl App {
         out
     }
 
+    /// Workspace hidup yang berasal dari workspace tersimpan `id`.
+    fn space_saved_as(&mut self, id: &str) -> Option<&mut crate::spaces::Space> {
+        self.spaces
+            .iter_mut()
+            .find(|s| s.saved.as_deref() == Some(id))
+    }
+
     fn save_workspaces(&mut self, file: shelm_core::WorkspacesFile, msg: String) -> bool {
         match file.save(&self.paths.workspaces_file()) {
             Ok(()) => {
@@ -181,8 +190,13 @@ impl App {
                 match c {
                     WsConfirm::Delete(id) => {
                         let mut file = self.workspaces.clone();
+                        let saved = id.clone();
                         let name = file.workspaces.remove(&id).map(|w| w.name).unwrap_or(id);
-                        self.save_workspaces(file, format!("Workspace \"{name}\" deleted"));
+                        if self.save_workspaces(file, format!("Workspace \"{name}\" deleted"))
+                            && let Some(s) = self.space_saved_as(&saved)
+                        {
+                            s.saved = None;
+                        }
                     }
                     WsConfirm::Overwrite(id) => {
                         let tabs = self.capture_tabs();
@@ -258,11 +272,15 @@ impl App {
             return;
         };
         let mode = form.mode.clone();
+        let new = mode == FormMode::New;
         let mut file = self.workspaces.clone();
         let (id, msg) = match mode {
             FormMode::Edit(id) => {
                 if let Some(w) = file.workspaces.get_mut(&id) {
                     w.name = name.clone();
+                }
+                if let Some(s) = self.space_saved_as(&id) {
+                    s.name = name.clone();
                 }
                 (id, format!("Workspace renamed to \"{name}\""))
             }
@@ -287,6 +305,12 @@ impl App {
             }
         };
         if self.save_workspaces(file, msg) {
+            // Workspace aktif kini punya nama dan salinan tersimpan itu.
+            if new {
+                let active = self.space_index();
+                self.spaces[active].name = name;
+                self.spaces[active].saved = Some(id.clone());
+            }
             let pos = self.workspace_ids().iter().position(|i| *i == id);
             if let Some(Modal::Workspaces(p)) = &mut self.modal {
                 p.form = None;
@@ -300,8 +324,22 @@ impl App {
         let Some(ws) = self.workspaces.workspaces.get(id).cloned() else {
             return;
         };
+        // Sudah terbuka: pindah ke sana, bukan menggandakannya.
+        if let Some(open) = self
+            .spaces
+            .iter()
+            .find(|s| s.saved.as_deref() == Some(id))
+            .map(|s| s.id)
+        {
+            self.modal = None;
+            self.switch_space(open);
+            if self.view == View::Hosts && self.last_tab < self.tabs.len() {
+                self.show_tab(self.last_tab);
+            }
+            return;
+        }
         let now = Instant::now();
-        let first_new = self.tabs.len();
+        let mut opened: Vec<Tab> = Vec::new();
         let mut skipped = 0;
         let mut bad_layout = 0;
         // Pane yang langsung memakai koneksi yang sudah hidup.
@@ -379,7 +417,7 @@ impl App {
             tab.panes.extend(panes);
             tab.layout = node;
             tab.focus = focus;
-            self.tabs.push(tab);
+            opened.push(tab);
         }
         self.modal = None;
         let mut why = String::new();
@@ -395,7 +433,7 @@ impl App {
                 crate::plural(bad_layout, "tab", "")
             ));
         }
-        if self.tabs.len() == first_new {
+        if opened.is_empty() {
             let msg = if why.is_empty() {
                 format!("Workspace \"{}\" is empty", ws.name)
             } else {
@@ -403,17 +441,21 @@ impl App {
             };
             return self.flash(msg, true);
         }
-        self.view = View::Tab(first_new);
-        self.last_tab = first_new;
+        let count = opened.len();
+        self.add_space(&ws.name, Some(id.to_string()));
+        let first = self.tabs.len();
+        for tab in opened {
+            self.add_tab(tab);
+        }
+        self.show_tab(first);
         self.relayout();
         for (pid, conn, target) in on_conn {
             self.start_on_conn(pid, conn, target);
         }
-        let opened = self.tabs.len() - first_new;
         let msg = format!(
             "Workspace \"{}\" opened ({}){why}",
             ws.name,
-            crate::plural(opened, "tab", "")
+            crate::plural(count, "tab", "")
         );
         self.flash(msg, !why.is_empty());
     }
