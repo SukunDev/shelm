@@ -8,13 +8,12 @@ use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 
 use crate::actions::{Action, Scope};
-use crate::app::{App, Modal};
+use crate::app::{App, Modal, View};
 use crate::hostlist::Source;
 use crate::layout::PaneId;
 use crate::session_log::is_logging;
 use crate::sftp_ui::MenuTarget;
 use crate::tabs::{PaneKind, PaneState};
-use crate::ws_ui::WsRow;
 
 /// Lebar maksimum judul (nama target).
 const TITLE_W: usize = 28;
@@ -24,8 +23,6 @@ enum Act {
     Host(Source, Action),
     /// Aksi pada tab yang memuat pane ini.
     Tab(PaneId, Action),
-    /// Tombol dialog workspace pada baris ini (M59).
-    Space(WsRow, KeyCode),
     /// Tombol SFTP pada baris bernama `name` (`None` = `..`) di panel `side`.
     Sftp {
         pane: PaneId,
@@ -99,7 +96,7 @@ impl App {
             act: Act::Host(src.clone(), a),
         };
         let mut items = vec![item("Connect in new tab", Action::Connect)];
-        if self.last_tab < self.tabs.len() {
+        if !self.tabs.is_empty() {
             items.push(item("Connect in split", Action::ConnectSplit));
         }
         items.extend([
@@ -110,51 +107,10 @@ impl App {
         self.open_menu(&name, items, at);
     }
 
-    /// Menu workspace di panel samping. Aksinya memakai dialog `^a W`,
-    /// termasuk konfirmasi dan form ganti namanya.
-    pub(crate) fn open_space_menu(&mut self, row: WsRow, at: (u16, u16)) {
-        let c = KeyCode::Char;
-        let (name, items) = match &row {
-            WsRow::Live(id) => {
-                let mut v = Vec::new();
-                if *id != self.space {
-                    v.push(("Switch to workspace", KeyCode::Enter));
-                }
-                v.extend([
-                    ("Save", c('s')),
-                    ("Rename", c('e')),
-                    ("Close workspace", c('x')),
-                ]);
-                if self.saved_copy(*id).is_some() {
-                    v.push(("Delete saved copy", c('d')));
-                }
-                (self.space_name(*id), v)
-            }
-            WsRow::Saved(id) => (
-                self.saved_name(id),
-                vec![
-                    ("Open", KeyCode::Enter),
-                    ("Rename", c('e')),
-                    ("Delete", c('d')),
-                ],
-            ),
-        };
-        let name = name.to_string();
-        let items = items
-            .into_iter()
-            .map(|(label, code)| Item {
-                label: label.into(),
-                key: String::new(),
-                act: Act::Space(row.clone(), code),
-            })
-            .collect();
-        self.open_menu(&name, items, at);
-    }
-
     /// Pindah ke tab `i`, lalu buka menunya. Split, zoom, dan log berlaku
     /// untuk pane yang fokus di tab itu.
     pub(crate) fn open_tab_menu(&mut self, i: usize, at: (u16, u16)) {
-        self.show_tab(i);
+        self.goto_tab(i + 1);
         let Some(tab) = self.tabs.get(i) else { return };
         let Some(p) = tab.focused() else { return };
         let (id, name) = (p.id, tab.name());
@@ -264,30 +220,13 @@ impl App {
                     self.flash(format!("Host \"{title}\" no longer exists"), true);
                 }
             }
-            Act::Space(row, code) => {
-                // Workspace bisa sudah hilang selagi menu terbuka.
-                let Some(i) = self.workspace_rows().iter().position(|r| *r == row) else {
-                    return;
-                };
-                self.open_workspaces();
-                if let Some(Modal::Workspaces(p)) = &mut self.modal {
-                    p.selected = i;
-                }
-                self.workspaces_key(KeyEvent::from(code));
-                // Dialognya hanya perlu tampil bila menunggu jawaban.
-                if let Some(Modal::Workspaces(p)) = &self.modal
-                    && p.form.is_none()
-                    && p.confirm.is_none()
-                {
-                    self.modal = None;
-                }
-            }
             Act::Tab(id, action) => {
                 // Tab bisa sudah tertutup sendiri; tidak ada yang perlu dilakukan.
                 let Some((ti, _)) = self.locate(id) else {
                     return;
                 };
-                self.show_tab(ti);
+                self.view = View::Tab(ti);
+                self.last_tab = ti;
                 self.focus_pane(id);
                 self.run_action(action);
             }
@@ -300,7 +239,7 @@ impl App {
                 let Some((ti, _)) = self.locate(pane) else {
                     return;
                 };
-                self.show_tab(ti);
+                self.view = View::Tab(ti);
                 self.focus_pane(pane);
                 if !self.sftp_select(pane, side, name.as_deref()) {
                     self.flash(format!("\"{title}\" is no longer in this directory"), true);

@@ -1,5 +1,7 @@
 # M59–M60: panel samping
 
+> **Dibatalkan 2026-12-30** (keputusan #111): tidak ada di shelm. Dokumen ini disimpan sebagai catatan.
+
 > Tanggal: 2026-12-30 · Bagian terakhir dari [rencana 0.9.0](65-rencana-layout-0.9.md). Dikerjakan dan di-commit bersama: setelan `sidebar` dari M60 dibutuhkan untuk menguji ulang skenario lama di M59.
 
 ```

@@ -151,14 +151,8 @@ pub struct App {
     pub(crate) search: LineInput,
     pub(crate) tabs: Vec<Tab>,
     pub(crate) view: View,
-    /// Tab terakhir yang dilihat di workspace aktif (tujuan "buka di
-    /// split"), atau `spaces::NO_TAB`.
+    /// Tab terakhir yang dilihat (tujuan "buka di split").
     pub(crate) last_tab: usize,
-    /// Workspace yang terbuka (minimal satu) dan yang aktif (M57).
-    pub(crate) spaces: Vec<crate::spaces::Space>,
-    pub(crate) space: crate::spaces::SpaceId,
-    /// Bentuk panel samping: dari `settings.toml`, diubah `^a B` (M60).
-    pub(crate) side_mode: crate::side::SideMode,
     pub(crate) next_id: PaneId,
     pub(crate) prompts: VecDeque<ActivePrompt>,
     pub(crate) modal: Option<Modal>,
@@ -222,6 +216,11 @@ pub struct App {
     pub(crate) next_frame: Option<Instant>,
     last_draw: Instant,
     pub(crate) quit: bool,
+}
+
+/// Area pane terminal: baris 0 = tab bar, baris terakhir = status.
+pub fn pane_area(cols: u16, rows: u16) -> Rect {
+    Rect::new(0, 1, cols, rows.saturating_sub(2).max(1))
 }
 
 /// Hapus session log dan hasil snippet yang lebih tua dari `age` di thread
@@ -288,9 +287,6 @@ impl App {
             crate::ui::theme::from_settings(settings.theme.as_deref(), settings.accent.as_deref());
         crate::ui::theme::set(theme);
         startup_warn.extend(theme_warn);
-        let (side_mode, side_warn) =
-            crate::side::SideMode::from_settings(settings.sidebar.as_deref());
-        startup_warn.extend(side_warn);
         let update_cache = shelm_core::update::UpdateCache::load(&paths.update_file());
         let snippet_vars = shelm_core::SnippetVarsFile::load(&paths.snippet_vars_file());
         let specs = shelm_core::SpecsFile::load(&paths.specs_file());
@@ -329,10 +325,7 @@ impl App {
             search: LineInput::default(),
             tabs: Vec::new(),
             view: View::Hosts,
-            last_tab: crate::spaces::NO_TAB,
-            spaces: vec![crate::spaces::Space::main()],
-            space: 0,
-            side_mode,
+            last_tab: 0,
             next_id: 1,
             prompts: VecDeque::new(),
             modal: None,
@@ -400,10 +393,8 @@ impl App {
         self.list.set_entries(entries, keep);
     }
 
-    /// Area isi: di bawah tab bar, di kanan panel samping.
     pub(crate) fn pane(&self) -> Rect {
-        let m = self.main_area();
-        Rect::new(m.x, m.y + 1, m.width, m.height - 1)
+        pane_area(self.screen.0, self.screen.1)
     }
 
     pub(crate) fn schedule(&mut self) {
@@ -997,8 +988,9 @@ impl App {
             KeyCode::PageUp => return self.grid_nav(Nav::Up, self.grid_page()),
             KeyCode::Char('g') | KeyCode::Home => return self.list.select_first(),
             KeyCode::Char('G') | KeyCode::End => return self.list.select_last(),
-            KeyCode::Tab if self.last_tab < self.tabs.len() => {
-                return self.show_tab(self.last_tab);
+            KeyCode::Tab if !self.tabs.is_empty() => {
+                let t = self.last_tab.min(self.tabs.len() - 1);
+                return self.goto_tab(t + 1);
             }
             KeyCode::Char(c @ '1'..='9') => return self.goto_tab(c as usize - '0' as usize),
             KeyCode::Esc if !self.list.query().is_empty() => {
@@ -1076,10 +1068,6 @@ impl App {
             KeyOutcome::Sftp => self.sftp_beside(),
             KeyOutcome::Forwards => self.open_forwards(),
             KeyOutcome::Workspaces => self.open_workspaces(),
-            KeyOutcome::NextWorkspace => self.cycle_space(1),
-            KeyOutcome::PrevWorkspace => self.cycle_space(-1),
-            KeyOutcome::NewWorkspace => self.open_new_space(),
-            KeyOutcome::Sidebar => self.cycle_sidebar(),
             KeyOutcome::Update => self.open_update(),
             KeyOutcome::Snippets => self.open_snippets(),
             KeyOutcome::Help => self.modal = Some(Modal::Help),
@@ -1158,6 +1146,29 @@ impl App {
         }
     }
 
+    pub(crate) fn goto_tab(&mut self, n: usize) {
+        if (1..=self.tabs.len()).contains(&n) {
+            self.view = View::Tab(n - 1);
+            self.last_tab = n - 1;
+            self.tabs[n - 1].activity = false;
+        }
+    }
+
+    /// Putar antar [Hosts, tab1, tab2, ...].
+    pub(crate) fn cycle(&mut self, delta: i32) {
+        let len = self.tabs.len() as i32 + 1;
+        let cur = match self.view {
+            View::Hosts => 0,
+            View::Tab(i) => i as i32 + 1,
+        };
+        let next = (cur + delta).rem_euclid(len);
+        if next == 0 {
+            self.view = View::Hosts;
+        } else {
+            self.goto_tab(next as usize);
+        }
+    }
+
     fn request_quit(&mut self) {
         let open = self.open_pane_count();
         let fwd = self.running_forwards();
@@ -1226,9 +1237,6 @@ impl App {
         let Some(Modal::Form(form)) = &mut self.modal else {
             return;
         };
-        if form.kind == crate::form::FormKind::NewSpace {
-            return self.submit_new_space();
-        }
         if let Err(e) = form.normalize_key(&self.keys) {
             form.error = Some(e);
             return;

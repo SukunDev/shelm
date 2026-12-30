@@ -19,7 +19,6 @@ use crate::app::{App, View};
 use crate::layout::{Node, PaneId, SplitDir};
 use crate::reconnect::{Lost, Resume};
 use crate::session::{AppEvent, Leftover};
-use crate::spaces::{Space, SpaceId};
 use crate::specs_ui::{ago, now_secs};
 use crate::tabs::{CwdSource, Pane, PaneKind, PaneState, Tab};
 
@@ -33,21 +32,6 @@ pub struct Snapshot {
     pub saved_at: u64,
     pub active_tab: Option<usize>,
     pub tabs: Vec<TabSnap>,
-    /// Workspace yang terbuka (M57). Kosong di file dari shelm < 0.9: semua
-    /// tab masuk ke satu workspace.
-    #[serde(default)]
-    pub spaces: Vec<SpaceSnap>,
-    /// Indeks workspace aktif di `spaces`.
-    #[serde(default)]
-    pub active_space: usize,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct SpaceSnap {
-    pub name: String,
-    /// Id di `workspaces.toml`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub saved: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -56,9 +40,6 @@ pub struct TabSnap {
     /// Indeks pane yang difokus.
     pub focus: usize,
     pub panes: Vec<PaneSnap>,
-    /// Indeks workspace di `Snapshot::spaces`.
-    #[serde(default)]
-    pub space: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -286,11 +267,6 @@ impl App {
                 layout,
                 focus,
                 panes,
-                space: self
-                    .spaces
-                    .iter()
-                    .position(|s| s.id == tab.space)
-                    .unwrap_or(0),
             });
         }
         // Cache layar pane yang sudah tidak ada dibuang.
@@ -306,15 +282,6 @@ impl App {
             saved_at: now_secs(),
             active_tab: active,
             tabs,
-            spaces: self
-                .spaces
-                .iter()
-                .map(|s| SpaceSnap {
-                    name: s.name.clone(),
-                    saved: s.saved.clone(),
-                })
-                .collect(),
-            active_space: self.space_index(),
         }
     }
 
@@ -373,15 +340,6 @@ impl App {
         let age = now_secs().saturating_sub(snap.saved_at);
         let mut skipped = 0;
         let mut active = None;
-        if !snap.spaces.is_empty() {
-            self.spaces = snap
-                .spaces
-                .iter()
-                .zip(0..)
-                .map(|(s, id)| Space::new(id, &s.name, s.saved.clone()))
-                .collect();
-        }
-        let active_space = snap.active_space.min(self.spaces.len() - 1) as SpaceId;
         for (si, ts) in snap.tabs.iter().enumerate() {
             let mut ids: Vec<Option<PaneId>> = Vec::new();
             let mut panes = Vec::new();
@@ -452,19 +410,14 @@ impl App {
             tab.panes.extend(panes);
             tab.layout = layout;
             tab.focus = focus;
-            tab.space = ts.space.min(self.spaces.len() - 1) as SpaceId;
             self.tabs.push(tab);
         }
         if self.tabs.is_empty() {
-            self.spaces = vec![Space::main()];
             return;
         }
-        // Tab yang dilihat terakhir, atau tab pertama workspace aktif (saat
-        // shelm ditutup dari daftar host).
-        let ti = active
-            .or_else(|| self.tabs.iter().position(|t| t.space == active_space))
-            .unwrap_or(0);
-        self.show_tab(ti);
+        let ti = active.unwrap_or(0);
+        self.view = View::Tab(ti);
+        self.last_tab = ti;
         self.relayout();
         if skipped > 0 {
             self.flash(

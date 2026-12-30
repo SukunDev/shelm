@@ -1,5 +1,7 @@
 # M58: satu daftar workspace
 
+> **Dibatalkan 2026-12-30** (keputusan #111): tidak ada di shelm. Dokumen ini disimpan sebagai catatan.
+
 > Tanggal: 2026-12-30 · Lanjutan [M57](66-m57-workspace-hidup.md), bagian dari [rencana 0.9.0](65-rencana-layout-0.9.md).
 
 ## Perilaku

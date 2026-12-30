@@ -128,10 +128,8 @@ Masalah arsitektur yang ditemukan:
 - **M55 ✔:** menu klik kanan di kartu host, tab, dan baris SFTP.
 - **M56:** sorotan hover; dirilis di 0.8.0, lalu dihapus atas permintaan user (#110). Gerakan mouse tetap tidak memicu gambar ulang.
 
-### Phase 6: workspace hidup dan panel samping (0.9.0, disetujui user 2026-12-30)
-- **M57 ✔:** workspace hidup.
-- **M58 ✔:** satu daftar workspace.
-- **M59–M60 ✔:** panel samping penuh, rel, dan otomatis. Rencana lengkap: lihat [`65-rencana-layout-0.9.md`](65-rencana-layout-0.9.md).
+### Phase 6: workspace hidup dan panel samping (dibatalkan 2026-12-30)
+- **M57–M60** selesai dibuat, lalu dibatalkan setelah dicoba user (#111). Tidak pernah dirilis. Kodenya ada di riwayat git: `2982cba`, `21579bc`, `e57580b`.
 
 ## Ketergantungan
 - M41 harus selesai sebelum M42.

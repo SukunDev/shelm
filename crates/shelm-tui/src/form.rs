@@ -27,8 +27,6 @@ pub enum FormKind {
     KeyImport,
     /// Nama workspace (M21).
     Workspace,
-    /// Nama workspace hidup yang baru (M57).
-    NewSpace,
 }
 
 pub enum FormAction {
@@ -244,7 +242,7 @@ impl Form {
             FormKind::Snippet => (SNIPPET_LABELS, SNIPPET_HINTS),
             FormKind::KeyName => (KEYNAME_LABELS, KEYNAME_HINTS),
             FormKind::KeyImport => (KEYIMPORT_LABELS, KEYIMPORT_HINTS),
-            FormKind::Workspace | FormKind::NewSpace => (WORKSPACE_LABELS, WORKSPACE_HINTS),
+            FormKind::Workspace => (WORKSPACE_LABELS, WORKSPACE_HINTS),
         };
         debug_assert_eq!(values.len(), labels.len());
         Self {
@@ -474,13 +472,8 @@ impl Form {
         Self::new(FormKind::KeyName, mode, vec![name.to_string()])
     }
 
-    pub fn workspace_name(name: &str) -> Self {
-        let mode = FormMode::Edit(String::new());
+    pub fn workspace_name(name: &str, mode: FormMode) -> Self {
         Self::new(FormKind::Workspace, mode, vec![name.to_string()])
-    }
-
-    pub fn new_space(name: &str) -> Self {
-        Self::new(FormKind::NewSpace, FormMode::New, vec![name.to_string()])
     }
 
     pub fn key_import() -> Self {
@@ -557,8 +550,8 @@ impl Form {
             (FormKind::KeyName, FormMode::Edit(_)) => " Rename key ",
             (FormKind::KeyName, _) => " New ed25519 key ",
             (FormKind::KeyImport, _) => " Import private key ",
-            (FormKind::Workspace, _) => " Rename workspace ",
-            (FormKind::NewSpace, _) => " New workspace ",
+            (FormKind::Workspace, FormMode::Edit(_)) => " Rename workspace ",
+            (FormKind::Workspace, _) => " Save as workspace ",
         }
     }
 

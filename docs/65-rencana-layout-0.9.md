@@ -1,5 +1,7 @@
 # Rencana 0.9.0: workspace hidup dan panel samping
 
+> **Dibatalkan 2026-12-30** (keputusan #111): tidak ada di shelm. Dokumen ini disimpan sebagai catatan.
+
 > Tanggal: 2026-12-30 · Status: **disetujui user.**
 
 ## Latar

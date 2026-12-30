@@ -10,7 +10,6 @@ mod menu;
 mod palette;
 mod pane;
 mod sftp;
-mod side;
 mod snippets;
 pub(crate) mod theme;
 mod update;
@@ -48,15 +47,12 @@ impl App {
     pub(crate) fn draw(&self, f: &mut Frame) {
         self.hits.borrow_mut().begin();
         let area = f.area();
-        let [main, bottom] =
-            Layout::vertical([Constraint::Min(2), Constraint::Length(1)]).areas(area);
-        let [side, main] = Layout::horizontal([
-            Constraint::Length(self.side_form().width()),
+        let [top, body, bottom] = Layout::vertical([
+            Constraint::Length(1),
             Constraint::Min(1),
+            Constraint::Length(1),
         ])
-        .areas(main);
-        self.draw_side(f, side);
-        let [top, body] = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(main);
+        .areas(area);
         self.draw_tabs(f, top);
         match self.view {
             View::Hosts => self.draw_hosts(f, body),
@@ -97,24 +93,7 @@ impl App {
             [Span::styled(" ≡ Hosts ", hosts_style)],
             Some(Hit::Run(Action::Hosts)),
         );
-        // Nama workspace aktif, bila ada lebih dari satu dan panel samping
-        // tidak menampilkannya.
-        if self.spaces.len() > 1 && self.side_form() != crate::side::SideForm::Full {
-            let at = self.space_index();
-            let text = format!(
-                " {} {}/{} ",
-                hosts::ellipsize(&self.spaces[at].name, 20),
-                at + 1,
-                self.spaces.len()
-            );
-            line.push(Span::raw(" "));
-            line.push_hit(
-                [Span::styled(text, Style::new().fg(accent()).bold())],
-                Some(Hit::Run(Action::Workspaces)),
-            );
-        }
-        for (n, i) in self.space_tabs().into_iter().enumerate() {
-            let t = &self.tabs[i];
+        for (i, t) in self.tabs.iter().enumerate() {
             let (sym, color) = match t.status() {
                 TabStatus::Connecting => ("◐", theme::warn()),
                 TabStatus::Live => ("●", theme::ok()),
@@ -135,9 +114,9 @@ impl App {
             match t.focused().and_then(|p| self.pane_color(p)) {
                 Some(c) => {
                     spans.push(Span::styled("▌", base.fg(theme::host_accent(c))));
-                    spans.push(Span::styled(format!("{}:{} ", n + 1, t.name()), base));
+                    spans.push(Span::styled(format!("{}:{} ", i + 1, t.name()), base));
                 }
-                None => spans.push(Span::styled(format!(" {}:{} ", n + 1, t.name()), base)),
+                None => spans.push(Span::styled(format!(" {}:{} ", i + 1, t.name()), base)),
             }
             spans.push(Span::styled(sym, base.fg(color)));
             if t.panes.iter().any(|p| is_logging(&p.log)) {
@@ -615,12 +594,6 @@ impl App {
             (Keys(S, &[A::SftpBeside]), "SFTP side by side, no re-login"),
             (Keys(S, &[A::Forwards]), "port forwarding"),
             (Keys(S, &[A::Workspaces]), "workspaces"),
-            (
-                Keys(S, &[A::PrevWorkspace, A::NextWorkspace]),
-                "previous / next workspace",
-            ),
-            (Keys(S, &[A::NewWorkspace]), "new workspace"),
-            (Keys(S, &[A::Sidebar]), "sidebar (full / compact / hidden)"),
             (Keys(S, &[A::Update]), "update shelm"),
             (
                 Keys(S, &[A::Snippets]),

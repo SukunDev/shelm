@@ -18,11 +18,10 @@ use ratatui::widgets::{List, ListState, Paragraph, Wrap};
 use tokio::time::Instant;
 
 use crate::actions::Action;
-use crate::app::{App, Modal};
+use crate::app::{App, Modal, View};
 use crate::form::Form;
 use crate::layout::PaneId;
 use crate::manage::{ManageKind, Manager};
-use crate::side::{SideForm, SideHit};
 use crate::ui::fit_hints;
 use crate::wizard::Field;
 
@@ -34,7 +33,7 @@ const WHEEL: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hit {
-    /// Tab sesi (indeks global di `App.tabs`).
+    /// Tab sesi (indeks 0-based).
     Tab(usize),
     /// Aksi dari tabel aksi; tidak bergantung pada tombol yang diatur user.
     Run(Action),
@@ -54,8 +53,6 @@ pub enum Hit {
     WizField(Field),
     /// Satu pilihan di wizard.
     WizPick(Field, usize),
-    /// Baris atau tombol di panel samping.
-    Side(SideHit),
     /// Bukan target: menahan klik agar tidak tembus ke lapisan di bawahnya.
     Block,
 }
@@ -83,8 +80,6 @@ pub struct HitMap {
     /// Offset gulir tiap daftar dari frame sebelumnya, agar daftar tidak
     /// melompat saat baris dipilih dengan mouse.
     offsets: HashMap<&'static str, usize>,
-    /// Baris yang terakhir dibawa ke tampilan, per daftar.
-    kept: HashMap<&'static str, usize>,
 }
 
 impl HitMap {
@@ -100,35 +95,6 @@ impl HitMap {
         if !self.confirm_seen {
             self.confirm = None;
         }
-    }
-
-    /// Offset gulir daftar tanpa pilihan (panel samping). `keep` dibawa ke
-    /// tampilan hanya saat berubah, sehingga roda tetap bisa menggulir.
-    pub fn list_offset(
-        &mut self,
-        name: &'static str,
-        len: usize,
-        height: usize,
-        keep: Option<usize>,
-    ) -> usize {
-        let mut off = self.offsets.get(name).copied().unwrap_or(0);
-        if let Some(k) = keep
-            && self.kept.insert(name, k) != Some(k)
-        {
-            off = off.clamp((k + 1).saturating_sub(height), k);
-        }
-        let off = off.min(len.saturating_sub(height));
-        self.offsets.insert(name, off);
-        off
-    }
-
-    fn scroll_list(&mut self, name: &'static str, down: bool) {
-        let off = self.offsets.entry(name).or_default();
-        *off = if down {
-            *off + WHEEL
-        } else {
-            off.saturating_sub(WHEEL)
-        };
     }
 
     /// Mulai lapisan baru: yang sudah terdaftar tidak bisa diklik lagi.
@@ -356,25 +322,13 @@ impl App {
                 }
             }
             Some(Hit::PaneRow(id, _)) => self.pane_hit_key(id, KeyEvent::from(code)),
-            Some(Hit::Side(h)) => {
-                let name = match h {
-                    SideHit::Host(_) => "side-hosts",
-                    _ if self.side_form() == SideForm::Rail => "side-rail",
-                    _ => "side-ws",
-                };
-                self.hits.borrow_mut().scroll_list(name, down);
-            }
             Some(Hit::WizPick(field, _)) => {
                 let c = self.wizard_choices();
                 if let Some(w) = &mut self.wizard {
                     w.scroll_choice(field, down, &c);
                 }
             }
-            _ if y == 0
-                && x >= self.main_area().x
-                && self.last_tab < self.tabs.len()
-                && !self.hits.borrow().layered() =>
-            {
+            _ if y == 0 && !self.tabs.is_empty() && !self.hits.borrow().layered() => {
                 self.copy = None;
                 self.cycle(if down { 1 } else { -1 });
             }
@@ -399,13 +353,6 @@ impl App {
             && let Hit::Tab(i) = hit
         {
             self.open_tab_menu(i, (x, y));
-            return true;
-        }
-        if button == MouseButton::Right
-            && let Hit::Side(h) = hit
-        {
-            self.prefix.disarm();
-            self.side_menu(h, (x, y));
             return true;
         }
         // Tombol mouse apa pun di luar menu klik kanan menutupnya.
@@ -438,13 +385,10 @@ impl App {
         }
         self.prefix.disarm();
         match hit {
-            Hit::Tab(i) if button == MouseButton::Middle => {
-                self.copy = None;
-                self.close_tab(i);
-            }
+            Hit::Tab(i) if button == MouseButton::Middle => self.close_clicked_tab(i),
             Hit::Tab(i) => {
                 self.copy = None;
-                self.show_tab(i);
+                self.goto_tab(i + 1);
             }
             Hit::Run(a) => {
                 self.copy = None;
@@ -469,7 +413,6 @@ impl App {
                     w.pick(field, i, &c);
                 }
             }
-            Hit::Side(h) => self.side_click(h),
             Hit::Row(_) | Hit::Block => {}
         }
         true
@@ -557,12 +500,31 @@ impl App {
             _ => {}
         }
     }
+
+    /// Tutup tab ke-`i` tanpa meninggalkan tab yang sedang dilihat.
+    fn close_clicked_tab(&mut self, i: usize) {
+        if i >= self.tabs.len() {
+            return;
+        }
+        let before = self.view;
+        self.copy = None;
+        self.close_tab(i);
+        match before {
+            View::Hosts => self.view = View::Hosts,
+            View::Tab(j) if j != i => {
+                let j = if j > i { j - 1 } else { j };
+                self.view = View::Tab(j);
+                self.last_tab = j;
+            }
+            View::Tab(_) => {}
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::View;
+    use crate::app::Modal;
     use crate::tabs::{Pane, PaneKind, Tab};
     use crossterm::event::{Event, KeyCode, KeyModifiers};
     use ratatui::Terminal;
@@ -630,9 +592,8 @@ mod tests {
             app.flash = None;
             for i in 0..tabs {
                 let e = app.list.entries[i % 2].clone();
-                app.last_tab = 0;
-                app.next_id = tabs as u64 + 1;
-                app.add_tab(Tab::new(Pane::new(i as u64 + 1, &e, PaneKind::Terminal)));
+                app.tabs
+                    .push(Tab::new(Pane::new(i as u64 + 1, &e, PaneKind::Terminal)));
             }
             let term = Terminal::new(TestBackend::new(W, H)).unwrap();
             let mut ui = Self {
@@ -1069,342 +1030,5 @@ mod tests {
             }
             assert!(ui.app.next_frame.is_none(), "{view:?}");
         }
-    }
-
-    fn tab_ids(ui: &Ui) -> Vec<u64> {
-        let app = &ui.app;
-        app.space_tabs()
-            .iter()
-            .map(|i| app.tabs[*i].focus)
-            .collect()
-    }
-
-    fn new_tab(ui: &mut Ui, id: u64) {
-        let e = ui.app.list.entries[0].clone();
-        let i = ui
-            .app
-            .add_tab(Tab::new(Pane::new(id, &e, PaneKind::Terminal)));
-        ui.app.show_tab(i);
-        ui.draw();
-    }
-
-    #[tokio::test]
-    async fn workspaces_group_tabs() {
-        let mut ui = Ui::new("sidebar = \"hidden\"\n", 2);
-        ui.app.show_tab(1);
-        assert!(!ui.shows("Main 1/1"));
-        // Buat workspace kedua lewat form; langsung aktif dan kosong.
-        ui.app.run_action(Action::NewWorkspace);
-        ui.draw();
-        assert!(ui.shows("New workspace"));
-        ui.key(KeyCode::Enter);
-        assert_eq!(ui.app.spaces.len(), 2);
-        assert_eq!((ui.app.view, tab_ids(&ui)), (View::Hosts, vec![]));
-        new_tab(&mut ui, 11);
-        new_tab(&mut ui, 12);
-        assert!(ui.shows("Workspace 2 2/2"));
-        // Nomor, `next`, dan roda hanya di workspace aktif.
-        ui.app.goto_tab(1);
-        assert_eq!(ui.app.tabs[ui.app.last_tab].focus, 11);
-        ui.app.goto_tab(3);
-        assert_eq!(ui.app.tabs[ui.app.last_tab].focus, 11);
-        ui.app.cycle(-1);
-        assert_eq!(ui.app.view, View::Hosts);
-        ui.app.cycle(-1);
-        assert_eq!(ui.app.tabs[ui.app.last_tab].focus, 12);
-        // Pindah bolak-balik kembali ke tab yang terakhir dilihat.
-        ui.app.cycle_space(1);
-        assert_eq!(ui.app.view, View::Tab(1));
-        ui.app.cycle_space(1);
-        assert_eq!(ui.app.tabs[ui.app.last_tab].focus, 12);
-        // Menutup tab tidak pernah pindah ke workspace lain.
-        ui.app.run_action(Action::CloseTab);
-        assert_eq!(ui.app.tabs[ui.app.last_tab].focus, 11);
-        ui.app.run_action(Action::CloseTab);
-        assert_eq!(ui.app.view, View::Hosts);
-        assert_eq!(ui.app.last_tab, crate::spaces::NO_TAB);
-        // Ditinggalkan dalam keadaan kosong: hilang.
-        ui.app.cycle_space(-1);
-        assert_eq!((ui.app.spaces.len(), tab_ids(&ui)), (1, vec![1, 2]));
-        ui.app.cycle_space(1);
-        assert!(ui.app.flash.as_ref().is_some_and(|f| f.error));
-    }
-
-    #[tokio::test]
-    async fn closing_a_tab_keeps_indices_of_other_workspaces() {
-        let mut ui = Ui::new("", 2);
-        let other = ui.app.add_space("Other", None);
-        new_tab(&mut ui, 11);
-        // Tab milik workspace lain tertutup: yang dilihat tetap sama.
-        ui.app.close_tab(0);
-        assert_eq!(ui.app.view, View::Tab(1));
-        assert_eq!(ui.app.tabs[ui.app.last_tab].focus, 11);
-        ui.app.close_tab(0);
-        assert_eq!(ui.app.view, View::Tab(0));
-        assert_eq!(ui.app.space, other);
-        assert_eq!(ui.app.spaces.len(), 1);
-    }
-
-    #[tokio::test]
-    async fn snapshot_restores_workspaces_and_reads_old_files() {
-        let mut ui = Ui::new("", 1);
-        ui.app.add_space("Prod", Some("prod".into()));
-        new_tab(&mut ui, 11);
-        new_tab(&mut ui, 12);
-        ui.app.goto_tab(1);
-        ui.app.save_snapshot();
-        let path = ui.app.paths.session_file();
-        let reload = |ui: &mut Ui| {
-            ui.app.tabs.clear();
-            ui.app.spaces = vec![crate::spaces::Space::main()];
-            ui.app.space = 0;
-            ui.app.last_tab = crate::spaces::NO_TAB;
-            ui.app.restore_session();
-        };
-        let json = std::fs::read_to_string(&path).unwrap();
-        reload(&mut ui);
-        let names: Vec<_> = ui.app.spaces.iter().map(|s| s.name.clone()).collect();
-        assert_eq!(names, ["Main", "Prod"]);
-        assert_eq!(ui.app.spaces[1].saved.as_deref(), Some("prod"));
-        assert_eq!(
-            (ui.app.space_tabs(), ui.app.view),
-            (vec![1, 2], View::Tab(1))
-        );
-        // File dari 0.8: tanpa field workspace, semua tab di satu workspace.
-        let mut old: serde_json::Value = serde_json::from_str(&json).unwrap();
-        let o = old.as_object_mut().unwrap();
-        o.remove("spaces");
-        o.remove("active_space");
-        for t in o["tabs"].as_array_mut().unwrap() {
-            t.as_object_mut().unwrap().remove("space");
-        }
-        std::fs::write(&path, old.to_string()).unwrap();
-        reload(&mut ui);
-        assert_eq!(ui.app.spaces, [crate::spaces::Space::main()]);
-        assert_eq!(
-            (ui.app.space_tabs(), ui.app.view),
-            (vec![0, 1, 2], View::Tab(1))
-        );
-    }
-
-    #[tokio::test]
-    async fn saved_workspace_opens_once() {
-        let mut ui = Ui::new("", 1);
-        ui.app.workspaces.workspaces.insert(
-            "w".into(),
-            shelm_core::workspaces::Workspace {
-                name: "Web".into(),
-                tabs: vec![shelm_core::workspaces::WsTab {
-                    layout: "0".into(),
-                    panes: vec![shelm_core::workspaces::WsPane {
-                        host: "web".into(),
-                        ..Default::default()
-                    }],
-                }],
-            },
-        );
-        ui.app.open_workspace("w");
-        assert_eq!((ui.app.spaces.len(), ui.app.tabs.len()), (2, 2));
-        ui.app.cycle_space(1);
-        ui.app.open_workspace("w");
-        assert_eq!((ui.app.spaces.len(), ui.app.tabs.len()), (2, 2));
-        assert_eq!(ui.app.spaces[ui.app.space_index()].name, "Web");
-        assert_eq!(ui.app.view, View::Tab(1));
-    }
-
-    fn ws_panel(ui: &Ui) -> &crate::ws_ui::WsPanel {
-        match &ui.app.modal {
-            Some(Modal::Workspaces(p)) => p,
-            _ => panic!("dialog workspace tidak terbuka"),
-        }
-    }
-
-    #[tokio::test]
-    async fn workspace_dialog_lists_live_and_saved() {
-        use crate::ws_ui::WsRow;
-        let mut ui = Ui::new("sidebar = \"hidden\"\n", 2);
-        let other = ui.app.add_space("Other", None);
-        new_tab(&mut ui, 11);
-        ui.app.run_action(Action::Workspaces);
-        ui.draw();
-        assert_eq!(ws_panel(&ui).selected, 1);
-        // Belum tersimpan: `s` langsung menyimpan, lalu bertanda `saved`.
-        ui.key(KeyCode::Char('s'));
-        assert!(ui.shows("saved"));
-        assert_eq!(ui.app.workspaces.workspaces["other"].tabs.len(), 1);
-        // Menyimpan workspace lain mengambil tab miliknya, bukan yang aktif.
-        ui.key(KeyCode::Up);
-        ui.key(KeyCode::Char('s'));
-        assert_eq!(ui.app.workspaces.workspaces["main"].tabs.len(), 2);
-        // Sekarang ada salinannya: menimpa harus dikonfirmasi.
-        ui.key(KeyCode::Char('s'));
-        assert!(ui.shows("Replace the saved copy of \"Main\"?"));
-        ui.key(KeyCode::Char('n'));
-        // Ganti nama berlaku untuk keduanya.
-        ui.key(KeyCode::Char('e'));
-        ui.key(KeyCode::Char('2'));
-        ui.key(KeyCode::Enter);
-        assert_eq!(ui.app.spaces[0].name, "Main2");
-        assert_eq!(ui.app.workspaces.workspaces["main"].name, "Main2");
-        // Menutup yang punya sesi minta konfirmasi, lalu kembali jadi tersimpan.
-        ui.key(KeyCode::Down);
-        ui.key(KeyCode::Char('x'));
-        assert!(ui.shows("Close \"Other\" and its 1 session?"));
-        ui.key(KeyCode::Char('y'));
-        assert_eq!(ui.app.space, 0);
-        assert_eq!(tab_ids(&ui), [1, 2]);
-        assert!(ui.app.spaces.iter().all(|s| s.id != other));
-        assert_eq!(
-            ui.app.workspace_rows(),
-            [WsRow::Live(0), WsRow::Saved("other".into())]
-        );
-        assert!(ui.shows("not open"));
-        // Klik 2x membukanya.
-        ui.press("Other");
-        ui.press("Other");
-        assert_eq!(ui.app.spaces[ui.app.space_index()].name, "Other");
-    }
-
-    #[tokio::test]
-    async fn deleting_a_saved_copy_keeps_tabs() {
-        let mut ui = Ui::new("", 1);
-        ui.app.run_action(Action::Workspaces);
-        ui.draw();
-        ui.key(KeyCode::Char('d'));
-        assert!(ui.app.flash.as_ref().is_some_and(|f| f.error));
-        ui.key(KeyCode::Char('s'));
-        ui.key(KeyCode::Char('d'));
-        ui.key(KeyCode::Char('y'));
-        assert!(ui.app.workspaces.workspaces.is_empty());
-        assert_eq!((ui.app.tabs.len(), &ui.app.spaces[0].saved), (1, &None));
-    }
-
-    #[tokio::test]
-    async fn closing_the_only_workspace_starts_over() {
-        let mut ui = Ui::new("", 2);
-        ui.app.spaces[0].name = "Prod".into();
-        ui.app.close_space(0);
-        assert!(ui.app.tabs.is_empty());
-        assert_eq!(ui.app.view, View::Hosts);
-        assert_eq!(ui.app.spaces.len(), 1);
-        assert_eq!(ui.app.spaces[0].name, crate::spaces::MAIN);
-        assert_eq!(ui.app.space, ui.app.spaces[0].id);
-    }
-
-    #[tokio::test]
-    async fn workspace_status_shows_what_needs_attention() {
-        use crate::spaces::SpaceStatus as S;
-        use crate::tabs::PaneState;
-        let mut ui = Ui::new("", 2);
-        assert_eq!(ui.app.space_status(0), S::Connecting);
-        ui.app.tabs[1].panes[0].state = PaneState::Ended {
-            msg: "x".into(),
-            restorable: false,
-        };
-        assert_eq!(ui.app.space_status(0), S::Ended);
-        assert_eq!(ui.app.space_sessions(0), 1);
-        assert_eq!(ui.app.space_status(99), S::Empty);
-        assert!(S::Activity > S::Live && S::Connecting > S::Activity);
-    }
-
-    #[tokio::test]
-    async fn sidebar_switches_workspaces_and_hosts() {
-        let mut ui = Ui::new("sidebar = \"full\"\n", 1);
-        // Isi bergeser ke kanan panel, sampai ke ukuran PTY.
-        assert_eq!(ui.app.pane(), Rect::new(26, 1, W - 26, H - 2));
-        assert!(ui.shows("WORKSPACES") && ui.shows("HOSTS"));
-        ui.click("+", 0);
-        assert!(ui.shows("New workspace"));
-        ui.key(KeyCode::Enter);
-        new_tab(&mut ui, 11);
-        assert_eq!(ui.app.space_index(), 1);
-        let y = ui.row_of(" Main");
-        ui.mouse(LEFT, 5, y);
-        assert_eq!((ui.app.space_index(), ui.app.view), (0, View::Tab(0)));
-        // Host yang punya pane: pindah ke sana, klik lagi ke pane berikutnya
-        // di workspace lain. Tidak ada koneksi baru.
-        let name = ui.app.list.entries[0].host.name.clone();
-        let hosts = ui.row_of("HOSTS");
-        let y = (hosts..H)
-            .find(|y| {
-                (0..20)
-                    .map(|x| ui.term.backend().buffer()[(x, *y)].symbol())
-                    .collect::<String>()
-                    .contains(&name)
-            })
-            .unwrap();
-        ui.mouse(LEFT, 5, y);
-        assert_eq!((ui.app.tabs.len(), ui.app.space_index()), (2, 1));
-        // Klik kanan memakai konfirmasi dialog workspace.
-        let y = ui.row_of(" Main");
-        ui.mouse(RIGHT, 5, y);
-        ui.press("Close workspace");
-        assert!(ui.shows("Close \"Main\" and its 1 session?"));
-        ui.key(KeyCode::Esc);
-        ui.key(KeyCode::Esc);
-        // Ciutkan ke rel, lalu lebarkan lagi.
-        ui.click("«", H - 2);
-        assert_eq!(ui.app.pane().x, 3);
-        assert!(!ui.shows("HOSTS"));
-        ui.click("1", 0);
-        assert_eq!(ui.app.space_index(), 0);
-        ui.click("»", H - 2);
-        assert_eq!(ui.app.pane().x, 26);
-    }
-
-    #[tokio::test]
-    async fn sidebar_menu_reveals_a_filtered_host() {
-        let mut ui = Ui::new("sidebar = \"full\"\n", 0);
-        ui.app.list.set_query("db");
-        ui.draw();
-        let y = (ui.row_of("HOSTS")..H)
-            .find(|y| {
-                (0..20)
-                    .map(|x| ui.term.backend().buffer()[(x, *y)].symbol())
-                    .collect::<String>()
-                    .contains("web")
-            })
-            .unwrap();
-        ui.mouse(RIGHT, 5, y);
-        assert_eq!(menu(&ui).unwrap().title, "web");
-        assert_eq!(ui.app.list.selected_entry().unwrap().host.name, "web");
-    }
-
-    #[tokio::test]
-    async fn sidebar_key_cycles_and_respects_width() {
-        let mut ui = Ui::new("", 0);
-        let widths = |ui: &mut Ui| {
-            (0..3)
-                .map(|_| {
-                    ui.app.run_action(Action::Sidebar);
-                    ui.app.side_form().width()
-                })
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(ui.app.side_form().width(), 26);
-        assert_eq!(widths(&mut ui), [3, 0, 26]);
-        ui.app.on_event(Event::Resize(60, 24));
-        assert_eq!(widths(&mut ui)[..2], [0, 3]);
-        ui.app.on_event(Event::Resize(38, 24));
-        ui.app.flash = None;
-        ui.app.run_action(Action::Sidebar);
-        assert_eq!(ui.app.side_form().width(), 0);
-        assert!(ui.app.flash.is_some());
-    }
-
-    #[test]
-    fn side_list_scrolls_and_follows_the_active_row() {
-        let mut m = HitMap::default();
-        assert_eq!(m.list_offset("x", 20, 5, Some(7)), 3);
-        m.scroll_list("x", true);
-        assert_eq!(m.list_offset("x", 20, 5, Some(7)), 6);
-        m.scroll_list("x", true);
-        m.scroll_list("x", true);
-        m.scroll_list("x", true);
-        m.scroll_list("x", true);
-        assert_eq!(m.list_offset("x", 20, 5, Some(7)), 15);
-        // Baris aktif berubah: dibawa ke tampilan lagi.
-        assert_eq!(m.list_offset("x", 20, 5, Some(2)), 2);
-        assert_eq!(m.list_offset("x", 3, 5, Some(2)), 0);
     }
 }
