@@ -128,6 +128,9 @@ Masalah arsitektur yang ditemukan:
 - **M55 ✔:** menu klik kanan di kartu host, tab, dan baris SFTP.
 - **M56 ✔:** sorotan hover, tanpa gambar ulang bila target tidak berubah.
 
+### Phase 6: workspace hidup dan panel samping (0.9.0, menunggu review)
+- **M57–M60:** lihat [`65-rencana-layout-0.9.md`](65-rencana-layout-0.9.md). Belum dikerjakan sebelum rencananya disetujui user.
+
 ## Ketergantungan
 - M41 harus selesai sebelum M42.
 - M49 harus selesai sebelum M50.
