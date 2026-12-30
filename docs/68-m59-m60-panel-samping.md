@@ -19,7 +19,7 @@
   - belum tersambung: langsung connect di workspace aktif;
   - sudah tersambung: ke panenya, diutamakan yang di workspace aktif. Klik lagi untuk pane berikutnya ke host itu.
 - **Klik kanan:** menu host yang sama dengan kartu, atau menu workspace (pindah, simpan, ganti nama, tutup, hapus salinan) dengan konfirmasi dialog `^a W`.
-- **Roda** menggulir tiap bagian; `▲` `▼` menandai isi yang tidak terlihat. Hover seperti elemen lain.
+- **Roda** menggulir tiap bagian; `▲` `▼` menandai isi yang tidak terlihat.
 - Panel tampil di daftar host dan di dalam tab. Grid kartu tetap layar untuk mengelola host.
 
 | Bentuk | Lebar | Otomatis di |

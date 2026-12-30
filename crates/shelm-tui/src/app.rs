@@ -127,8 +127,6 @@ pub struct App {
     pub(crate) hits: crate::hits::Hits,
     /// Klik terakhir pada area itu (waktu, posisi).
     pub(crate) hit_click: Option<(Instant, (u16, u16))>,
-    /// Posisi kursor mouse untuk sorotan hover (M56); `None` setelah mengetik.
-    pub(crate) hover: Option<(u16, u16)>,
     /// Baris daftar yang terakhir diklik, untuk klik ganda (M54).
     pub(crate) row_click: Option<(Instant, usize)>,
     /// Klik kartu terakhir (waktu, indeks) untuk klik ganda.
@@ -221,7 +219,7 @@ pub struct App {
     prompt_rx: mpsc::Receiver<PromptRequest>,
     pub(crate) prompter: Prompter,
     pub(crate) screen: (u16, u16),
-    next_frame: Option<Instant>,
+    pub(crate) next_frame: Option<Instant>,
     last_draw: Instant,
     pub(crate) quit: bool,
 }
@@ -318,7 +316,6 @@ impl App {
             hits: Default::default(),
             hit_click: None,
             row_click: None,
-            hover: None,
             host_click: None,
             screen_cache: HashMap::new(),
             snapshot_hash: None,
@@ -676,19 +673,13 @@ impl App {
 
     pub(crate) fn on_event(&mut self, ev: Event) {
         match ev {
-            Event::Key(k) if k.kind != KeyEventKind::Release => {
-                self.hover = None;
-                self.on_key(k)
-            }
+            Event::Key(k) if k.kind != KeyEventKind::Release => self.on_key(k),
             Event::Key(_) => return,
             Event::Paste(text) => self.on_paste(&text),
             Event::Mouse(m) => {
-                // Gerakan tanpa tombol hanya menggambar ulang bila sorotan
-                // berubah, tetapi tetap diteruskan ke aplikasi di server.
+                // Gerakan tanpa tombol tidak mengubah tampilan, tetapi tetap
+                // diteruskan ke aplikasi di server yang memintanya.
                 let moved = m.kind == MouseEventKind::Moved;
-                if moved && self.hover_to(m.column, m.row) {
-                    self.schedule();
-                }
                 if self.overlay_open() {
                     // Klik tidak boleh tembus ke bawah dialog, dan drag yang
                     // terpotong dialog tidak dilanjutkan.
@@ -782,9 +773,6 @@ impl App {
             }
             Event::FocusGained | Event::FocusLost => {
                 let gained = matches!(ev, Event::FocusGained);
-                if !gained && self.hover.take().is_some() {
-                    self.schedule();
-                }
                 if let Some(s) = self.live_session()
                     && let Some(b) = input::encode_focus(gained, &s.backend.input_mode())
                 {
@@ -794,7 +782,6 @@ impl App {
             }
             Event::Resize(w, h) => {
                 self.screen = (w, h);
-                self.hover = None;
                 self.relayout();
             }
         }

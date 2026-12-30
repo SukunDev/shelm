@@ -1,5 +1,7 @@
 # M56: sorotan hover
 
+> **Dihapus 2026-12-30** atas permintaan user (keputusan #110). Yang tersisa: gerakan mouse tidak memicu gambar ulang.
+
 > Tanggal: 2026-12-30 · Milestone terakhir dari M53–M56. Lanjutan [M55](63-m55-menu-klik-kanan.md).
 
 ## Perilaku

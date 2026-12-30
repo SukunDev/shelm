@@ -126,7 +126,7 @@ Masalah arsitektur yang ditemukan:
 - **M53 ✔:** peta klik, tab bar, dan status bar; klik tidak tembus wizard.
 - **M54 ✔:** daftar, form, wizard, dialog, dan prompt. Konfirmasi yang baru terbuka (<400 ms) mengabaikan klik.
 - **M55 ✔:** menu klik kanan di kartu host, tab, dan baris SFTP.
-- **M56 ✔:** sorotan hover, tanpa gambar ulang bila target tidak berubah.
+- **M56:** sorotan hover; dirilis di 0.8.0, lalu dihapus atas permintaan user (#110). Gerakan mouse tetap tidak memicu gambar ulang.
 
 ### Phase 6: workspace hidup dan panel samping (0.9.0, disetujui user 2026-12-30)
 - **M57 ✔:** workspace hidup.

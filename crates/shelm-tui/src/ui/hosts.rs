@@ -93,10 +93,6 @@ impl App {
         } else {
             self.draw_summary(f, detail, selected);
         }
-        let mut hits = self.hits.borrow_mut();
-        for (_, r) in geom.cards.iter().chain(&geom.chips) {
-            hits.push(*r, Hit::Hover);
-        }
         *self.host_grid.borrow_mut() = geom;
     }
 
