@@ -57,6 +57,7 @@
 
 ## Multi-sesi (M2)
 - [ ] Workspace (M57): `^a N` membuat, `^a (` `^a )` berpindah, nomor tab dihitung per workspace, dan semuanya kembali setelah shelm dibuka lagi
+- [ ] Dialog `^a W` (M58): simpan, tutup, dan buka lagi satu workspace; statusnya benar saat koneksi putus
 - [ ] Jump host / ProxyJump ke server di jaringan privat
 - [ ] Split `^a v` (kiri-kanan) dan `^a -` (atas-bawah), pindah pane, zoom, tutup pane
 - [ ] Broadcast `^a b` ke beberapa server

@@ -1208,4 +1208,99 @@ mod tests {
         assert_eq!(ui.app.spaces[ui.app.space_index()].name, "Web");
         assert_eq!(ui.app.view, View::Tab(1));
     }
+
+    fn ws_panel(ui: &Ui) -> &crate::ws_ui::WsPanel {
+        match &ui.app.modal {
+            Some(Modal::Workspaces(p)) => p,
+            _ => panic!("dialog workspace tidak terbuka"),
+        }
+    }
+
+    #[tokio::test]
+    async fn workspace_dialog_lists_live_and_saved() {
+        use crate::ws_ui::WsRow;
+        let mut ui = Ui::new("", 2);
+        let other = ui.app.add_space("Other", None);
+        new_tab(&mut ui, 11);
+        ui.app.run_action(Action::Workspaces);
+        ui.draw();
+        assert_eq!(ws_panel(&ui).selected, 1);
+        // Belum tersimpan: `s` langsung menyimpan, lalu bertanda `saved`.
+        ui.key(KeyCode::Char('s'));
+        assert!(ui.shows("saved"));
+        assert_eq!(ui.app.workspaces.workspaces["other"].tabs.len(), 1);
+        // Menyimpan workspace lain mengambil tab miliknya, bukan yang aktif.
+        ui.key(KeyCode::Up);
+        ui.key(KeyCode::Char('s'));
+        assert_eq!(ui.app.workspaces.workspaces["main"].tabs.len(), 2);
+        // Sekarang ada salinannya: menimpa harus dikonfirmasi.
+        ui.key(KeyCode::Char('s'));
+        assert!(ui.shows("Replace the saved copy of \"Main\"?"));
+        ui.key(KeyCode::Char('n'));
+        // Ganti nama berlaku untuk keduanya.
+        ui.key(KeyCode::Char('e'));
+        ui.key(KeyCode::Char('2'));
+        ui.key(KeyCode::Enter);
+        assert_eq!(ui.app.spaces[0].name, "Main2");
+        assert_eq!(ui.app.workspaces.workspaces["main"].name, "Main2");
+        // Menutup yang punya sesi minta konfirmasi, lalu kembali jadi tersimpan.
+        ui.key(KeyCode::Down);
+        ui.key(KeyCode::Char('x'));
+        assert!(ui.shows("Close \"Other\" and its 1 session?"));
+        ui.key(KeyCode::Char('y'));
+        assert_eq!(ui.app.space, 0);
+        assert_eq!(tab_ids(&ui), [1, 2]);
+        assert!(ui.app.spaces.iter().all(|s| s.id != other));
+        assert_eq!(
+            ui.app.workspace_rows(),
+            [WsRow::Live(0), WsRow::Saved("other".into())]
+        );
+        assert!(ui.shows("not open"));
+        // Klik 2x membukanya.
+        ui.press("Other");
+        ui.press("Other");
+        assert_eq!(ui.app.spaces[ui.app.space_index()].name, "Other");
+    }
+
+    #[tokio::test]
+    async fn deleting_a_saved_copy_keeps_tabs() {
+        let mut ui = Ui::new("", 1);
+        ui.app.run_action(Action::Workspaces);
+        ui.draw();
+        ui.key(KeyCode::Char('d'));
+        assert!(ui.app.flash.as_ref().is_some_and(|f| f.error));
+        ui.key(KeyCode::Char('s'));
+        ui.key(KeyCode::Char('d'));
+        ui.key(KeyCode::Char('y'));
+        assert!(ui.app.workspaces.workspaces.is_empty());
+        assert_eq!((ui.app.tabs.len(), &ui.app.spaces[0].saved), (1, &None));
+    }
+
+    #[tokio::test]
+    async fn closing_the_only_workspace_starts_over() {
+        let mut ui = Ui::new("", 2);
+        ui.app.spaces[0].name = "Prod".into();
+        ui.app.close_space(0);
+        assert!(ui.app.tabs.is_empty());
+        assert_eq!(ui.app.view, View::Hosts);
+        assert_eq!(ui.app.spaces.len(), 1);
+        assert_eq!(ui.app.spaces[0].name, crate::spaces::MAIN);
+        assert_eq!(ui.app.space, ui.app.spaces[0].id);
+    }
+
+    #[tokio::test]
+    async fn workspace_status_shows_what_needs_attention() {
+        use crate::spaces::SpaceStatus as S;
+        use crate::tabs::PaneState;
+        let mut ui = Ui::new("", 2);
+        assert_eq!(ui.app.space_status(0), S::Connecting);
+        ui.app.tabs[1].panes[0].state = PaneState::Ended {
+            msg: "x".into(),
+            restorable: false,
+        };
+        assert_eq!(ui.app.space_status(0), S::Ended);
+        assert_eq!(ui.app.space_sessions(0), 1);
+        assert_eq!(ui.app.space_status(99), S::Empty);
+        assert!(S::Activity > S::Live && S::Connecting > S::Activity);
+    }
 }

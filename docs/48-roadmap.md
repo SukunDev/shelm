@@ -130,7 +130,8 @@ Masalah arsitektur yang ditemukan:
 
 ### Phase 6: workspace hidup dan panel samping (0.9.0, disetujui user 2026-12-30)
 - **M57 ✔:** workspace hidup.
-- **M58–M60:** lihat [`65-rencana-layout-0.9.md`](65-rencana-layout-0.9.md).
+- **M58 ✔:** satu daftar workspace.
+- **M59–M60:** lihat [`65-rencana-layout-0.9.md`](65-rencana-layout-0.9.md).
 
 ## Ketergantungan
 - M41 harus selesai sebelum M42.

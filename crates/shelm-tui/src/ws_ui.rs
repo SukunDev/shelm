@@ -1,5 +1,5 @@
-//! Panel workspace (M21): simpan tab yang terbuka sebagai susunan bernama,
-//! lalu buka lagi sebagai tab baru. Host yang sudah tersambung memakai
+//! Dialog workspace: yang terbuka dan yang tersimpan dalam satu daftar (M58),
+//! serta membuka susunan tersimpan (M21). Host yang sudah tersambung memakai
 //! koneksinya (tanpa login ulang); host lain disambung lewat mesin sambung
 //! ulang dengan satu login per host.
 
@@ -14,23 +14,37 @@ use shelm_ssh::Connection;
 use tokio::time::Instant;
 
 use crate::app::{App, Modal, View};
-use crate::form::{Form, FormAction, FormMode};
+use crate::form::{Form, FormAction};
 use crate::layout::{Node, PaneId, SplitDir};
 use crate::reconnect::{Lost, Resume};
+use crate::spaces::SpaceId;
 use crate::tabs::{CwdSource, Pane, PaneKind, PaneState, Tab};
 
 const NOTHING_TO_SAVE: &str =
     "Nothing to save in this workspace: open a terminal or SFTP tab first";
 
+/// Satu baris di dialog: workspace yang terbuka, atau yang tersimpan dan
+/// belum dibuka (M58).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WsRow {
+    Live(SpaceId),
+    Saved(String),
+}
+
 pub enum WsConfirm {
+    /// Hapus salinan tersimpan (id di `workspaces.toml`).
     Delete(String),
-    /// Timpa workspace dengan tab yang sedang terbuka.
-    Overwrite(String),
+    /// Timpa salinan tersimpan dengan tab workspace ini.
+    Overwrite(SpaceId),
+    /// Tutup workspace yang masih punya sesi.
+    Close(SpaceId),
 }
 
 pub struct WsPanel {
     pub selected: usize,
+    /// Form ganti nama untuk baris ini.
     pub form: Option<Form>,
+    pub renaming: Option<WsRow>,
     pub confirm: Option<WsConfirm>,
 }
 
@@ -79,25 +93,60 @@ fn to_node(l: &Layout, ids: &[Option<PaneId>]) -> Option<Node> {
 }
 
 impl App {
-    pub(crate) fn workspace_ids(&self) -> Vec<String> {
-        let mut ids: Vec<String> = self.workspaces.workspaces.keys().cloned().collect();
-        ids.sort_by_key(|id| self.workspaces.workspaces[id].name.to_lowercase());
-        ids
+    /// Yang terbuka lebih dulu (urutan `^a (` `)`), lalu yang tersimpan dan
+    /// belum dibuka, menurut nama.
+    pub(crate) fn workspace_rows(&self) -> Vec<WsRow> {
+        let mut saved: Vec<&String> = self
+            .workspaces
+            .workspaces
+            .keys()
+            .filter(|id| self.spaces.iter().all(|s| s.saved.as_ref() != Some(id)))
+            .collect();
+        saved.sort_by_key(|id| self.workspaces.workspaces[*id].name.to_lowercase());
+        self.spaces
+            .iter()
+            .map(|s| WsRow::Live(s.id))
+            .chain(saved.into_iter().map(|id| WsRow::Saved(id.clone())))
+            .collect()
+    }
+
+    pub(crate) fn space_name(&self, id: SpaceId) -> &str {
+        self.spaces
+            .iter()
+            .find(|s| s.id == id)
+            .map_or("", |s| s.name.as_str())
+    }
+
+    pub(crate) fn saved_name(&self, id: &str) -> &str {
+        self.workspaces
+            .workspaces
+            .get(id)
+            .map_or("", |w| w.name.as_str())
+    }
+
+    /// Id salinan tersimpan workspace terbuka `id`, bila masih ada di file.
+    pub(crate) fn saved_copy(&self, id: SpaceId) -> Option<String> {
+        self.spaces
+            .iter()
+            .find(|s| s.id == id)
+            .and_then(|s| s.saved.clone())
+            .filter(|w| self.workspaces.workspaces.contains_key(w))
     }
 
     pub(crate) fn open_workspaces(&mut self) {
         self.modal = Some(Modal::Workspaces(WsPanel {
-            selected: 0,
+            selected: self.space_index(),
             form: None,
+            renaming: None,
             confirm: None,
         }));
     }
 
-    /// Tab di workspace aktif sebagai daftar tab tersimpan (kosong bila
-    /// tidak ada).
-    fn capture_tabs(&self) -> Vec<WsTab> {
+    /// Tab workspace `space` sebagai daftar tab tersimpan (kosong bila tidak
+    /// ada).
+    fn capture_tabs(&self, space: SpaceId) -> Vec<WsTab> {
         let mut out = Vec::new();
-        for tab in self.tabs.iter().filter(|t| t.space == self.space) {
+        for tab in self.tabs.iter().filter(|t| t.space == space) {
             let keep: Vec<&Pane> = tab.panes.iter().filter(|p| savable(p)).collect();
             if keep.is_empty() {
                 continue;
@@ -173,13 +222,13 @@ impl App {
     }
 
     pub(crate) fn workspaces_key(&mut self, k: KeyEvent) {
-        let ids = self.workspace_ids();
+        let rows = self.workspace_rows();
         let Some(Modal::Workspaces(p)) = &mut self.modal else {
             return;
         };
         if let Some(form) = &mut p.form {
             match form.handle_key(&k) {
-                FormAction::Submit => self.submit_workspace_form(),
+                FormAction::Submit => self.rename_workspace(),
                 FormAction::Cancel => p.form = None,
                 FormAction::None => {}
             }
@@ -188,138 +237,184 @@ impl App {
         if let Some(c) = p.confirm.take() {
             if matches!(k.code, KeyCode::Char('y') | KeyCode::Enter) {
                 match c {
-                    WsConfirm::Delete(id) => {
-                        let mut file = self.workspaces.clone();
-                        let saved = id.clone();
-                        let name = file.workspaces.remove(&id).map(|w| w.name).unwrap_or(id);
-                        if self.save_workspaces(file, format!("Workspace \"{name}\" deleted"))
-                            && let Some(s) = self.space_saved_as(&saved)
-                        {
-                            s.saved = None;
-                        }
-                    }
-                    WsConfirm::Overwrite(id) => {
-                        let tabs = self.capture_tabs();
-                        let mut file = self.workspaces.clone();
-                        if let Some(w) = file.workspaces.get_mut(&id) {
-                            let n = tabs.len();
-                            w.tabs = tabs;
-                            let name = w.name.clone();
-                            self.save_workspaces(
-                                file,
-                                format!(
-                                    "Workspace \"{name}\" updated ({})",
-                                    crate::plural(n, "tab", "")
-                                ),
-                            );
-                        }
-                    }
+                    WsConfirm::Delete(id) => self.delete_saved(&id),
+                    WsConfirm::Overwrite(id) => self.save_space(id),
+                    WsConfirm::Close(id) => self.close_listed(id),
                 }
             }
             return;
         }
-        let len = ids.len();
-        let sel = ids.get(p.selected).cloned();
-        match k.code {
-            KeyCode::Esc | KeyCode::Char('q') => self.modal = None,
-            KeyCode::Char('j') | KeyCode::Down if len > 0 => {
-                p.selected = (p.selected + 1).min(len - 1)
+        p.selected = p.selected.min(rows.len().saturating_sub(1));
+        let Some(row) = rows.get(p.selected).cloned() else {
+            return;
+        };
+        match (k.code, row) {
+            (KeyCode::Esc | KeyCode::Char('q'), _) => self.modal = None,
+            (KeyCode::Char('j') | KeyCode::Down, _) => {
+                p.selected = (p.selected + 1).min(rows.len() - 1)
             }
-            KeyCode::Char('k') | KeyCode::Up => p.selected = p.selected.saturating_sub(1),
-            KeyCode::Char('n') => {
-                if self.capture_tabs().is_empty() {
-                    return self.flash(NOTHING_TO_SAVE, true);
+            (KeyCode::Char('k') | KeyCode::Up, _) => p.selected = p.selected.saturating_sub(1),
+            (KeyCode::Char('n'), _) => self.open_new_space(),
+            (KeyCode::Char('e'), row) => {
+                let name = match &row {
+                    WsRow::Live(id) => self.space_name(*id),
+                    WsRow::Saved(id) => self.saved_name(id),
                 }
+                .to_string();
                 if let Some(Modal::Workspaces(p)) = &mut self.modal {
-                    p.form = Some(Form::workspace_name("", FormMode::New));
+                    p.form = Some(Form::workspace_name(&name));
+                    p.renaming = Some(row);
                 }
             }
-            KeyCode::Char('e') => {
-                if let Some(id) = sel {
-                    let name = self.workspaces.workspaces[&id].name.clone();
-                    if let Some(Modal::Workspaces(p)) = &mut self.modal {
-                        p.form = Some(Form::workspace_name(&name, FormMode::Edit(id)));
-                    }
-                }
-            }
-            KeyCode::Char('s') => {
-                if self.capture_tabs().is_empty() {
+            (KeyCode::Char('s'), WsRow::Live(id)) => {
+                if self.capture_tabs(id).is_empty() {
                     return self.flash(NOTHING_TO_SAVE, true);
                 }
-                if let (Some(id), Some(Modal::Workspaces(p))) = (sel, &mut self.modal) {
-                    p.confirm = Some(WsConfirm::Overwrite(id));
+                if self.saved_copy(id).is_some() {
+                    self.ask_workspace(WsConfirm::Overwrite(id));
+                } else {
+                    self.save_space(id);
                 }
             }
-            KeyCode::Char('d') | KeyCode::Delete => {
-                p.confirm = sel.map(WsConfirm::Delete);
-            }
-            KeyCode::Enter => {
-                if let Some(id) = sel {
-                    self.open_workspace(&id);
+            (KeyCode::Char('x'), WsRow::Live(id)) => {
+                if self.space_sessions(id) > 0 {
+                    self.ask_workspace(WsConfirm::Close(id));
+                } else {
+                    self.close_listed(id);
                 }
             }
+            (KeyCode::Char('d') | KeyCode::Delete, WsRow::Saved(id)) => {
+                self.ask_workspace(WsConfirm::Delete(id));
+            }
+            (KeyCode::Char('d') | KeyCode::Delete, WsRow::Live(id)) => match self.saved_copy(id) {
+                Some(saved) => self.ask_workspace(WsConfirm::Delete(saved)),
+                None => self.flash(
+                    format!("Workspace \"{}\" has no saved copy", self.space_name(id)),
+                    true,
+                ),
+            },
+            (KeyCode::Enter, WsRow::Live(id)) => {
+                self.modal = None;
+                self.enter_space(id);
+            }
+            (KeyCode::Enter, WsRow::Saved(id)) => self.open_workspace(&id),
             _ => {}
         }
     }
 
-    fn submit_workspace_form(&mut self) {
+    fn ask_workspace(&mut self, c: WsConfirm) {
+        if let Some(Modal::Workspaces(p)) = &mut self.modal {
+            p.confirm = Some(c);
+        }
+    }
+
+    /// Tampilkan workspace `id`; bila sudah aktif tetapi daftar host yang
+    /// terlihat, kembali ke tabnya.
+    pub(crate) fn enter_space(&mut self, id: SpaceId) {
+        self.switch_space(id);
+        if self.view == View::Hosts && self.last_tab < self.tabs.len() {
+            self.show_tab(self.last_tab);
+        }
+    }
+
+    fn close_listed(&mut self, id: SpaceId) {
+        let name = self.space_name(id).to_string();
+        self.close_space(id);
+        self.flash(format!("Workspace \"{name}\" closed"), false);
+    }
+
+    fn delete_saved(&mut self, id: &str) {
+        let mut file = self.workspaces.clone();
+        let Some(w) = file.workspaces.remove(id) else {
+            return;
+        };
+        let open = self.space_saved_as(id).is_some();
+        let msg = if open {
+            let kept = self
+                .space_saved_as(id)
+                .map(|s| s.id)
+                .is_some_and(|s| !self.tabs_of(s).is_empty());
+            let note = if kept { " · tabs stay open" } else { "" };
+            format!("Saved copy of \"{}\" deleted{note}", w.name)
+        } else {
+            format!("Workspace \"{}\" deleted", w.name)
+        };
+        if self.save_workspaces(file, msg)
+            && let Some(s) = self.space_saved_as(id)
+        {
+            s.saved = None;
+        }
+    }
+
+    /// Simpan tab workspace `id`: timpa salinannya, atau buat yang baru.
+    fn save_space(&mut self, id: SpaceId) {
+        let tabs = self.capture_tabs(id);
+        if tabs.is_empty() {
+            return self.flash(NOTHING_TO_SAVE, true);
+        }
+        let name = self.space_name(id).to_string();
+        let count = crate::plural(tabs.len(), "tab", "");
+        let mut file = self.workspaces.clone();
+        let old = self.saved_copy(id);
+        let verb = if old.is_some() { "updated" } else { "saved" };
+        let saved = old.unwrap_or_else(|| file.new_id(&name));
+        file.workspaces.insert(
+            saved.clone(),
+            Workspace {
+                name: name.clone(),
+                tabs,
+            },
+        );
+        if self.save_workspaces(file, format!("Workspace \"{name}\" {verb} ({count})"))
+            && let Some(s) = self.spaces.iter_mut().find(|s| s.id == id)
+        {
+            s.saved = Some(saved);
+        }
+    }
+
+    /// Ganti nama workspace beserta salinan tersimpannya.
+    fn rename_workspace(&mut self) {
         let Some(Modal::Workspaces(p)) = &mut self.modal else {
             return;
         };
-        let Some(form) = &mut p.form else { return };
+        let (Some(form), Some(row)) = (&mut p.form, p.renaming.clone()) else {
+            return;
+        };
         let Some(name) = form.value(0) else {
             form.error = Some("Name is required".into());
             return;
         };
-        let mode = form.mode.clone();
-        let new = mode == FormMode::New;
-        let mut file = self.workspaces.clone();
-        let (id, msg) = match mode {
-            FormMode::Edit(id) => {
-                if let Some(w) = file.workspaces.get_mut(&id) {
-                    w.name = name.clone();
-                }
-                if let Some(s) = self.space_saved_as(&id) {
-                    s.name = name.clone();
-                }
-                (id, format!("Workspace renamed to \"{name}\""))
-            }
-            FormMode::New => {
-                let id = file.new_id(&name);
-                let tabs = self.capture_tabs();
-                let n = tabs.len();
-                file.workspaces.insert(
-                    id.clone(),
-                    Workspace {
-                        name: name.clone(),
-                        tabs,
-                    },
-                );
-                (
-                    id,
-                    format!(
-                        "Workspace \"{name}\" saved ({})",
-                        crate::plural(n, "tab", "")
-                    ),
-                )
-            }
+        let msg = format!("Workspace renamed to \"{name}\"");
+        let saved = match &row {
+            WsRow::Live(id) => self.saved_copy(*id),
+            WsRow::Saved(id) => Some(id.clone()),
         };
-        if self.save_workspaces(file, msg) {
-            // Workspace aktif kini punya nama dan salinan tersimpan itu.
-            if new {
-                let active = self.space_index();
-                self.spaces[active].name = name;
-                self.spaces[active].saved = Some(id.clone());
+        if let Some(w) = saved {
+            let mut file = self.workspaces.clone();
+            if let Some(w) = file.workspaces.get_mut(&w) {
+                w.name = name.clone();
             }
-            let pos = self.workspace_ids().iter().position(|i| *i == id);
-            if let Some(Modal::Workspaces(p)) = &mut self.modal {
-                p.form = None;
-                p.selected = pos.unwrap_or(0);
+            if !self.save_workspaces(file, msg) {
+                return;
             }
+        } else {
+            self.flash(msg, false);
+        }
+        if let WsRow::Live(id) = row
+            && let Some(s) = self.spaces.iter_mut().find(|s| s.id == id)
+        {
+            s.name = name;
+        }
+        // Urutan bisa berubah: pilihan mengikuti barisnya.
+        let pos = self.workspace_rows().iter().position(|r| *r == row);
+        if let Some(Modal::Workspaces(p)) = &mut self.modal {
+            p.form = None;
+            p.renaming = None;
+            p.selected = pos.unwrap_or(0);
         }
     }
 
-    /// Buka workspace sebagai tab baru.
+    /// Buka workspace tersimpan sebagai workspace hidup.
     pub(crate) fn open_workspace(&mut self, id: &str) {
         let Some(ws) = self.workspaces.workspaces.get(id).cloned() else {
             return;
@@ -332,10 +427,7 @@ impl App {
             .map(|s| s.id)
         {
             self.modal = None;
-            self.switch_space(open);
-            if self.view == View::Hosts && self.last_tab < self.tabs.len() {
-                self.show_tab(self.last_tab);
-            }
+            self.enter_space(open);
             return;
         }
         let now = Instant::now();

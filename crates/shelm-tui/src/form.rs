@@ -474,7 +474,8 @@ impl Form {
         Self::new(FormKind::KeyName, mode, vec![name.to_string()])
     }
 
-    pub fn workspace_name(name: &str, mode: FormMode) -> Self {
+    pub fn workspace_name(name: &str) -> Self {
+        let mode = FormMode::Edit(String::new());
         Self::new(FormKind::Workspace, mode, vec![name.to_string()])
     }
 
@@ -556,8 +557,7 @@ impl Form {
             (FormKind::KeyName, FormMode::Edit(_)) => " Rename key ",
             (FormKind::KeyName, _) => " New ed25519 key ",
             (FormKind::KeyImport, _) => " Import private key ",
-            (FormKind::Workspace, FormMode::Edit(_)) => " Rename workspace ",
-            (FormKind::Workspace, _) => " Save as workspace ",
+            (FormKind::Workspace, _) => " Rename workspace ",
             (FormKind::NewSpace, _) => " New workspace ",
         }
     }

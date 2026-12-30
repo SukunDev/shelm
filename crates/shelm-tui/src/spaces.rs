@@ -8,7 +8,7 @@
 use crate::app::{App, Modal, View};
 use crate::form::Form;
 use crate::layout::PaneId;
-use crate::tabs::Tab;
+use crate::tabs::{PaneState, Tab};
 
 pub type SpaceId = u64;
 
@@ -43,6 +43,28 @@ impl Space {
     }
 }
 
+/// Ringkasan status workspace: yang paling butuh perhatian menang.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SpaceStatus {
+    /// Belum punya tab.
+    Empty,
+    Live,
+    /// Ada output baru di tab yang tidak dilihat.
+    Activity,
+    /// Menyambung atau menunggu sambung ulang.
+    Connecting,
+    /// Ada pane yang berakhir atau gagal.
+    Ended,
+}
+
+fn pane_status(state: &PaneState) -> SpaceStatus {
+    match state {
+        PaneState::Ended { .. } => SpaceStatus::Ended,
+        PaneState::Connecting | PaneState::Lost(_) => SpaceStatus::Connecting,
+        PaneState::Live { .. } | PaneState::Sftp(_) | PaneState::Snippet(_) => SpaceStatus::Live,
+    }
+}
+
 /// Indeks setelah elemen `removed` dibuang dari daftar.
 fn shifted(i: usize, removed: usize) -> usize {
     if i != NO_TAB && i > removed { i - 1 } else { i }
@@ -54,7 +76,7 @@ impl App {
         self.tabs_of(self.space)
     }
 
-    fn tabs_of(&self, id: SpaceId) -> Vec<usize> {
+    pub(crate) fn tabs_of(&self, id: SpaceId) -> Vec<usize> {
         self.tabs
             .iter()
             .enumerate()
@@ -160,6 +182,51 @@ impl App {
         }
         let next = (self.space_index() as i32 + delta).rem_euclid(self.spaces.len() as i32);
         self.switch_space(self.spaces[next as usize].id);
+    }
+
+    pub(crate) fn space_status(&self, id: SpaceId) -> SpaceStatus {
+        self.tabs
+            .iter()
+            .filter(|t| t.space == id)
+            .flat_map(|t| {
+                let seen = if t.activity {
+                    SpaceStatus::Activity
+                } else {
+                    SpaceStatus::Empty
+                };
+                t.panes.iter().map(|p| pane_status(&p.state)).chain([seen])
+            })
+            .max()
+            .unwrap_or(SpaceStatus::Empty)
+    }
+
+    /// Pane workspace `id` yang belum berakhir.
+    pub(crate) fn space_sessions(&self, id: SpaceId) -> usize {
+        self.tabs
+            .iter()
+            .filter(|t| t.space == id)
+            .flat_map(|t| &t.panes)
+            .filter(|p| !matches!(p.state, PaneState::Ended { .. }))
+            .count()
+    }
+
+    /// Tutup workspace beserta semua tabnya. Bila yang aktif, pindah ke
+    /// workspace lain; bila satu-satunya, mulai lagi dengan `Main` kosong.
+    pub(crate) fn close_space(&mut self, id: SpaceId) {
+        if id == self.space {
+            let at = self.space_index();
+            let other = self.spaces.get(at + 1).or(self.spaces[..at].last());
+            match other.map(|s| s.id) {
+                Some(o) => self.switch_space(o),
+                None => {
+                    self.add_space(MAIN, None);
+                }
+            }
+        }
+        for ti in self.tabs_of(id).into_iter().rev() {
+            self.close_tab(ti);
+        }
+        self.spaces.retain(|s| s.id != id);
     }
 
     /// Posisi workspace aktif di daftar.

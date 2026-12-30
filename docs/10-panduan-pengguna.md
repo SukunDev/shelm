@@ -117,8 +117,8 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 
 ### Workspace
 - **Workspace** mengelompokkan tab. shelm mulai dengan satu workspace (`Main`); `^a N` membuat yang baru, dan `^a (` / `^a )` berpindah. Tab bar dan `^a 1-9` hanya berisi tab workspace aktif. Workspace yang kosong hilang saat ditinggalkan, dan semuanya kembali saat shelm dibuka lagi.
-- `w` atau `W` di daftar host (atau `^a W` di sesi) membuka panel workspace. `n` menyimpan tab di workspace aktif (host tiap pane, split, SFTP, folder) dengan nama; `Enter` membukanya lagi sebagai workspace sendiri (atau berpindah bila sudah terbuka). Host yang sudah tersambung tidak login ulang, dan host lain cukup login sekali.
-- `s` menimpa workspace terpilih dengan tab di workspace aktif, `e` ganti nama, `d` hapus.
+- `w` atau `W` di daftar host (atau `^a W` di sesi) membuka daftar workspace: yang terbuka, lalu yang tersimpan (`○`). `Enter` berpindah atau membuka. Host yang sudah tersambung tidak login ulang, dan host lain cukup login sekali.
+- `s` menyimpan susunan workspace terpilih (host tiap pane, split, SFTP, folder), `e` ganti nama, `x` menutup workspace beserta tabnya, `d` menghapus salinan tersimpannya saja, dan `n` membuat workspace baru. Perubahan tidak disimpan otomatis.
 - Disimpan di `~/.config/shelm/workspaces.toml` dan bisa diedit tangan; layout ditulis ringkas seperti `v(0, h(1, 2))@60`. Pane SFTP ikut menyimpan folder kedua panelnya (`local` / `remote`).
 
 ### Session log
