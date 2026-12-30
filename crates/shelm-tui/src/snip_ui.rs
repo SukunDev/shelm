@@ -979,6 +979,16 @@ impl App {
         }
     }
 
+    /// Tampilkan output host ke-`i` (klik di daftar host).
+    pub(crate) fn select_snippet_host(&mut self, pane: PaneId, i: usize) {
+        if let Some(run) = self.snippet_run_mut(pane)
+            && i < run.hosts.len()
+        {
+            run.selected = i;
+            run.scroll = 0;
+        }
+    }
+
     pub(crate) fn snippet_pane_key(&mut self, pane: PaneId, k: KeyEvent) {
         let mut rerun = None;
         let mut save = false;

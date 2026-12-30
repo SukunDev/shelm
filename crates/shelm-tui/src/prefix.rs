@@ -120,6 +120,12 @@ impl Prefix {
         &self.keymap
     }
 
+    /// Batalkan prefix yang menunggu tombol (mis. setelah klik mouse).
+    pub fn disarm(&mut self) {
+        self.armed = false;
+        self.repeat_until = None;
+    }
+
     pub fn is_armed(&self) -> bool {
         self.armed
     }

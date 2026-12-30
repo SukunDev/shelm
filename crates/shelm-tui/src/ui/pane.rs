@@ -1,15 +1,17 @@
 //! Tab berisi pane: terminal, overlay sambung ulang, dan copy mode.
 
 use super::theme;
-use super::{accent, centered, dim, highlight, key};
+use super::{accent, centered, dim, highlight, key, push_key, wrap_text};
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 
+use crate::actions::Action;
 use crate::app::App;
+use crate::hits::{Hit, HitLine};
 use crate::reconnect::{Lost, MAX_ATTEMPTS, Resume};
 use crate::tabs::{Pane, PaneState};
 
@@ -46,7 +48,9 @@ impl App {
         for (id, r) in &rects {
             let Some(pane) = tab.pane(*id) else { continue };
             let focused = *id == tab.focus;
+            self.hits.borrow_mut().set_pane(Some(*id));
             self.draw_pane(f, pane, *r, focused && !overlay);
+            self.hits.borrow_mut().set_pane(None);
         }
 
         // Sorot pemisah di sekeliling pane aktif.
@@ -109,48 +113,35 @@ impl App {
             PaneState::Snippet(run) => self.draw_snippet_run(f, run, r),
             PaneState::Connecting => {
                 let t = &pane.target;
-                let text = Text::from(vec![
-                    Line::from(Span::styled(
-                        format!("◐ Connecting to {}@{}:{}…", t.user, t.host, t.port),
-                        Style::new().fg(theme::warn()),
-                    )),
-                    Line::raw(""),
-                    Line::from(vec![
-                        key("Esc"),
-                        Span::styled(" cancel  ·  ", dim()),
-                        key("^a w"),
-                        Span::styled(" hosts", dim()),
-                    ]),
-                ]);
-                f.render_widget(
-                    Paragraph::new(text).centered().wrap(Wrap { trim: true }),
-                    centered(r, r.width, 4),
+                let text = format!("◐ Connecting to {}@{}:{}…", t.user, t.host, t.port);
+                let mut keys = pane_keys(&[("Esc", "cancel")]);
+                keys.push(Span::styled(PANE_SEP, dim()));
+                keys.push_hit(
+                    [key("^a w"), Span::styled(" hosts", dim())],
+                    Some(Hit::Run(Action::Hosts)),
                 );
+                let style = Style::new().fg(theme::warn());
+                self.draw_pane_note(f, &text, style, keys, centered(r, r.width, 4));
             }
             PaneState::Lost(lost) => self.draw_lost(f, lost, r),
             PaneState::Ended { msg, .. } => {
-                let text = Text::from(vec![
-                    Line::from(Span::styled(
-                        format!("✖ {msg}"),
-                        Style::new().fg(theme::danger()),
-                    )),
-                    Line::raw(""),
-                    Line::from(vec![
-                        key("r"),
-                        Span::styled(" reconnect  ·  ", dim()),
-                        key("x"),
-                        Span::styled(" close  ·  ", dim()),
-                        key("Esc"),
-                        Span::styled(" hosts", dim()),
-                    ]),
-                ]);
-                let w = r.width.saturating_sub(2);
-                f.render_widget(
-                    Paragraph::new(text).centered().wrap(Wrap { trim: true }),
-                    centered(r, w, 6),
-                );
+                let keys = pane_keys(&[("r", "reconnect"), ("x", "close"), ("Esc", "hosts")]);
+                let style = Style::new().fg(theme::danger());
+                let area = centered(r, r.width.saturating_sub(2), 6);
+                self.draw_pane_note(f, &format!("✖ {msg}"), style, keys, area);
             }
         }
+    }
+
+    /// Teks status di tengah pane, satu baris kosong, lalu tombolnya. Teks
+    /// yang terlalu panjang dipotong agar tombolnya tetap terlihat.
+    fn draw_pane_note(&self, f: &mut Frame, text: &str, style: Style, keys: HitLine, area: Rect) {
+        let mut lines = wrap_text(text, area.width as usize, 0);
+        lines.truncate(area.height.saturating_sub(2).max(1) as usize);
+        let row = lines.len() as u16 + 1;
+        let lines: Vec<Line> = lines.into_iter().map(|l| Line::styled(l, style)).collect();
+        f.render_widget(Paragraph::new(lines).centered(), area);
+        keys.draw_centered(f, rows_from(area, row), &self.hits);
     }
 
     /// Pane yang koneksinya putus: layar lama (bila terminal) diredupkan,
@@ -175,59 +166,46 @@ impl App {
                 lost.attempt.max(1)
             ),
         };
-        let mut lines = vec![
-            if fresh_restore {
-                Line::from(Span::styled(
-                    format!("↻ {}", lost.reason),
-                    Style::new().fg(accent()).bold(),
-                ))
-            } else {
-                Line::from(Span::styled(
-                    format!("⚠ {}", lost.reason),
-                    Style::new().fg(theme::warn()).bold(),
-                ))
-            },
-            Line::raw(status),
+        let (sym, head) = if fresh_restore {
+            ("↻", Style::new().fg(accent()).bold())
+        } else {
+            ("⚠", Style::new().fg(theme::warn()).bold())
+        };
+        let mut texts = vec![
+            (format!("{sym} {}", lost.reason), head),
+            (status, Style::new()),
         ];
         if let Some(err) = &lost.last_error {
-            lines.push(Line::from(Span::styled(format!("Failed: {err}"), dim())));
+            texts.push((format!("Failed: {err}"), dim()));
         }
-        lines.push(Line::raw(""));
-        lines.push(Line::from(vec![
-            key("Enter"),
-            Span::styled(" now  ·  ", dim()),
-            key("Esc"),
-            Span::styled(" cancel  ·  ", dim()),
-            key("x"),
-            Span::styled(" close", dim()),
-        ]));
+        let keys = pane_keys(&[("Enter", "now"), ("Esc", "cancel"), ("x", "close")]);
         let w = r.width.saturating_sub(2).min(64);
-        // Tinggi mengikuti teks yang di-wrap, agar baris tombol tidak
-        // terpotong. Wrap per kata bisa butuh satu baris lebih dari hitungan
-        // per karakter, jadi baris yang ter-wrap diberi cadangan satu baris.
-        let inner = w.saturating_sub(2).max(1) as usize;
-        let h = lines
+        let inner_w = w.saturating_sub(2).max(1) as usize;
+        let mut lines: Vec<Line> = texts
             .iter()
-            .map(|l| {
-                let n = l.width().div_ceil(inner).max(1);
-                (if n > 1 { n + 1 } else { n }) as u16
+            .flat_map(|(t, style)| {
+                wrap_text(t, inner_w, 0)
+                    .into_iter()
+                    .map(|l| Line::styled(l, *style))
             })
-            .sum::<u16>()
-            + 2;
-        let text = Text::from(lines);
-        let area = centered(r, w, h.min(r.height));
+            .collect();
+        // Tinggi mengikuti teks yang sudah dibungkus. Di pane yang terlalu
+        // pendek, teksnya yang dipotong, bukan tombolnya. Pembungkusan per
+        // kata bisa butuh satu baris lebih dari hitungan per karakter.
+        let mut keys_h = keys.width().div_ceil(inner_w).max(1) as u16;
+        if keys_h > 1 {
+            keys_h += 1;
+        }
+        lines.truncate(r.height.saturating_sub(keys_h + 3).max(1) as usize);
+        let keys_row = lines.len() as u16 + 1;
+        let area = centered(r, w, (keys_row + keys_h + 2).min(r.height));
         f.render_widget(Clear, area);
-        f.render_widget(
-            Paragraph::new(text)
-                .centered()
-                .wrap(Wrap { trim: true })
-                .block(
-                    Block::bordered()
-                        .border_type(BorderType::Rounded)
-                        .border_style(Style::new().fg(theme::warn())),
-                ),
-            area,
-        );
+        let block = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(Style::new().fg(theme::warn()));
+        let inner = block.inner(area);
+        f.render_widget(Paragraph::new(lines).centered().block(block), area);
+        keys.draw_centered(f, rows_from(inner, keys_row), &self.hits);
     }
 
     /// Sorot seleksi dan kursor copy mode di atas pane.
@@ -248,4 +226,24 @@ impl App {
             cell.set_style(Style::new().fg(theme::on_warn()).bg(theme::warn()));
         }
     }
+}
+
+const PANE_SEP: &str = "  ·  ";
+
+/// Tombol di tengah pane: "k1 teks1  ·  k2 teks2".
+fn pane_keys(items: &[(&str, &str)]) -> HitLine {
+    let mut out = HitLine::default();
+    for (i, (k, d)) in items.iter().enumerate() {
+        if i > 0 {
+            out.push(Span::styled(PANE_SEP, dim()));
+        }
+        push_key(&mut out, k, Span::styled(format!(" {d}"), dim()));
+    }
+    out
+}
+
+/// `area` tanpa `n` baris pertamanya.
+fn rows_from(area: Rect, n: u16) -> Rect {
+    let n = n.min(area.height);
+    Rect::new(area.x, area.y + n, area.width, area.height - n)
 }

@@ -1,7 +1,7 @@
 //! Dialog prompt SSH, vault, dan form isian.
 
 use super::theme;
-use super::{accent, centered, dialog, dim, hints, input_line, key, tilde};
+use super::{accent, buttons, centered, dialog, dim, hints, input_line, tilde};
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -12,9 +12,21 @@ use shelm_ssh::Prompt;
 
 use crate::app::ActivePrompt;
 use crate::form::Form;
+use crate::hits::{Hit, HitLine, Hits, line_at};
 use crate::vault_ui::{PromptStage, VaultModal};
 
-pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
+/// Jarak antar tombol di prompt dan dialog vault.
+const GAP: &str = "   ";
+
+/// Baris tombol di baris terakhir dialog. Digambar terpisah dari teksnya agar
+/// tetap terlihat (dan posisinya pasti) walau teks di atasnya terbungkus.
+fn draw_keys(f: &mut Frame, keys: HitLine, inner: Rect, hits: &Hits) {
+    let row = line_at(inner, inner.height.saturating_sub(1));
+    f.render_widget(Clear, row);
+    keys.draw(f, row, hits);
+}
+
+pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect, hits: &Hits) {
     let w = 72.min(area.width);
     let field_w = w.saturating_sub(8) as usize;
     let red = Style::new().fg(theme::danger());
@@ -55,14 +67,8 @@ pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
                     .collect(),
                 vec![
                     Line::raw(""),
-                    Line::from(vec![
-                        key("y"),
-                        Span::raw(" trust & save   "),
-                        key("o"),
-                        Span::raw(" allow once   "),
-                        key("n"),
-                        Span::raw(" reject"),
-                    ]),
+                    // Baris tombol, digambar terpisah.
+                    Line::raw(""),
                 ],
             ]
             .concat(),
@@ -141,7 +147,16 @@ pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
             (" Key passphrase ", l)
         }
     };
-    if !matches!(p.req.prompt, Prompt::UnknownHostKey { .. }) {
+    let keys: HitLine = if let Prompt::UnknownHostKey {
+        host,
+        port,
+        fingerprint,
+        ..
+    } = &p.req.prompt
+    {
+        let items = [("y", "trust & save"), ("o", "allow once"), ("n", "reject")];
+        buttons(Vec::new(), GAP, &items).guard(format!("{host}:{port} {fingerprint}"))
+    } else {
         lines.push(Line::raw(""));
         let (line, col) = input_line(&p.input, field_w, true);
         cursor_row = Some((lines.len(), col));
@@ -150,37 +165,29 @@ pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
             lines.push(Line::from(Span::styled(format!("✖ {e}"), red)));
         }
         lines.push(Line::raw(""));
-        let hint = if p.busy {
-            Line::from(Span::styled(
+        // Baris petunjuk, digambar terpisah.
+        lines.push(Line::raw(""));
+        if p.busy {
+            HitLine::from(Span::styled(
                 "Unlocking vault…",
                 Style::new().fg(theme::warn()),
             ))
         } else if p.stage == PromptStage::Unlock {
-            Line::from(vec![
-                key("Enter"),
-                Span::raw(" unlock   "),
-                key("Esc"),
-                Span::raw(" type manually"),
-            ])
+            let items = [("Enter", "unlock"), ("Esc", "type manually")];
+            buttons(Vec::new(), GAP, &items)
         } else {
-            let mut h = vec![
-                key("Enter"),
-                Span::raw(" submit   "),
-                key("Esc"),
-                Span::raw(" cancel"),
-            ];
+            let save = if p.save {
+                "[x] save to vault"
+            } else {
+                "[ ] save to vault"
+            };
+            let mut items = vec![("Enter", "submit"), ("Esc", "cancel")];
             if p.req.prompt.vault_key().is_some() {
-                let mark = if p.save { "[x]" } else { "[ ]" };
-                h.extend([
-                    Span::raw("   "),
-                    key("Tab"),
-                    Span::raw(format!(" {mark} save to vault")),
-                ]);
+                items.push(("Tab", save));
             }
-            Line::from(h)
-        };
-        lines.push(hint);
-    }
+            buttons(Vec::new(), GAP, &items)
+        }
+    };
     let color = if p.stage == PromptStage::Unlock {
         accent()
     } else {
@@ -194,6 +201,7 @@ pub(super) fn draw_prompt(f: &mut Frame, p: &ActivePrompt, area: Rect) {
             .block(block),
         r,
     );
+    draw_keys(f, keys, inner, hits);
     if let (Some((row, col)), false) = (cursor_row, p.busy) {
         f.set_cursor_position((inner.x + col, inner.y + row as u16));
     }
@@ -207,7 +215,8 @@ fn clean_server_text(s: &str) -> String {
         .collect()
 }
 
-pub(super) fn draw_vault_modal(f: &mut Frame, m: &VaultModal, area: Rect) {
+pub(super) fn draw_vault_modal(f: &mut Frame, m: &VaultModal, area: Rect, hits: &Hits) {
+    let mut fields: Vec<(u16, usize)> = Vec::new();
     let w = 64.min(area.width);
     let field_w = w.saturating_sub(10) as usize;
     let mut lines = Vec::new();
@@ -232,6 +241,8 @@ pub(super) fn draw_vault_modal(f: &mut Frame, m: &VaultModal, area: Rect) {
             } else {
                 dim()
             };
+            let row = lines.len() as u16;
+            fields.extend([(row, i), (row + 1, i)]);
             lines.push(Line::from(Span::styled(label, style)));
             let (line, col) = input_line(input, field_w, m.focus == i);
             if m.focus == i {
@@ -254,25 +265,21 @@ pub(super) fn draw_vault_modal(f: &mut Frame, m: &VaultModal, area: Rect) {
         )));
     }
     lines.push(Line::raw(""));
-    lines.push(if m.busy {
-        Line::from(Span::styled("Processing…", Style::new().fg(theme::warn())))
+    lines.push(Line::raw(""));
+    let keys = if m.busy {
+        HitLine::from(Span::styled("Processing…", Style::new().fg(theme::warn())))
     } else {
         let skip = if m.pending.is_empty() {
-            " cancel"
+            "cancel"
         } else {
-            " don't save"
+            "don't save"
         };
-        let mut h = vec![
-            key("Enter"),
-            Span::raw(" next   "),
-            key("Esc"),
-            Span::raw(skip),
-        ];
+        let mut items = vec![("Enter", "next"), ("Esc", skip)];
         if m.create {
-            h.extend([Span::raw("   "), key("Tab"), Span::raw(" move")]);
+            items.push(("Tab", "move"));
         }
-        Line::from(h)
-    });
+        buttons(Vec::new(), GAP, &items)
+    };
     let (r, block) = dialog(f, area, w, lines.len() as u16 + 2, title, accent());
     let inner = block.inner(r);
     f.render_widget(
@@ -281,12 +288,22 @@ pub(super) fn draw_vault_modal(f: &mut Frame, m: &VaultModal, area: Rect) {
             .block(block),
         r,
     );
+    for (row, i) in fields {
+        hits.borrow_mut().push(line_at(inner, row), Hit::Field(i));
+    }
+    draw_keys(f, keys, inner, hits);
     if let (Some((row, col)), false) = (cursor, m.busy) {
         f.set_cursor_position((inner.x + col, inner.y + row as u16));
     }
 }
 
-pub(super) fn draw_password_modal(f: &mut Frame, m: &crate::vault_pw::PasswordModal, area: Rect) {
+pub(super) fn draw_password_modal(
+    f: &mut Frame,
+    m: &crate::vault_pw::PasswordModal,
+    area: Rect,
+    hits: &Hits,
+) {
+    let mut fields: Vec<(u16, usize)> = Vec::new();
     let w = 64.min(area.width);
     let field_w = w.saturating_sub(10) as usize;
     let mut lines = vec![
@@ -303,6 +320,8 @@ pub(super) fn draw_password_modal(f: &mut Frame, m: &crate::vault_pw::PasswordMo
         } else {
             dim()
         };
+        let row = lines.len() as u16;
+        fields.extend([(row, i), (row + 1, i)]);
         lines.push(Line::from(Span::styled(label, style)));
         let (line, col) = input_line(&m.fields[i], field_w, m.focus == i);
         if m.focus == i {
@@ -317,18 +336,13 @@ pub(super) fn draw_password_modal(f: &mut Frame, m: &crate::vault_pw::PasswordMo
         )));
     }
     lines.push(Line::raw(""));
-    lines.push(if m.busy {
-        Line::from(Span::styled("Processing…", Style::new().fg(theme::warn())))
+    lines.push(Line::raw(""));
+    let keys = if m.busy {
+        HitLine::from(Span::styled("Processing…", Style::new().fg(theme::warn())))
     } else {
-        Line::from(vec![
-            key("Enter"),
-            Span::raw(" next   "),
-            key("Esc"),
-            Span::raw(" cancel   "),
-            key("Tab"),
-            Span::raw(" move"),
-        ])
-    });
+        let items = [("Enter", "next"), ("Esc", "cancel"), ("Tab", "move")];
+        buttons(Vec::new(), GAP, &items)
+    };
     let (r, block) = dialog(
         f,
         area,
@@ -344,13 +358,18 @@ pub(super) fn draw_password_modal(f: &mut Frame, m: &crate::vault_pw::PasswordMo
             .block(block),
         r,
     );
+    for (row, i) in fields {
+        hits.borrow_mut().push(line_at(inner, row), Hit::Field(i));
+    }
+    draw_keys(f, keys, inner, hits);
     if let (Some((row, col)), false) = (cursor, m.busy) {
         f.set_cursor_position((inner.x + col, inner.y + row as u16));
     }
 }
 
 /// Form generik: label │ nilai, dengan placeholder dan kursor.
-pub(super) fn draw_form(f: &mut Frame, form: &Form, area: Rect, show_cursor: bool) {
+pub(super) fn draw_form(f: &mut Frame, form: &Form, area: Rect, show_cursor: bool, hits: &Hits) {
+    hits.borrow_mut().layer(area);
     let h = form.labels.len() as u16 + 6;
     let r = centered(area, 74, h);
     f.render_widget(Clear, r);
@@ -391,6 +410,8 @@ pub(super) fn draw_form(f: &mut Frame, form: &Form, area: Rect, show_cursor: boo
             Span::styled(format!(" {lbl:>label_w$} │ "), lstyle),
             value,
         ]));
+        let row = line_at(inner, lines.len() as u16 - 1);
+        hits.borrow_mut().push(row, Hit::Field(i));
         if focused {
             cursor = Some((
                 inner.x + prefix_w + cur as u16,
@@ -405,12 +426,13 @@ pub(super) fn draw_form(f: &mut Frame, form: &Form, area: Rect, show_cursor: boo
             Style::new().fg(theme::danger()),
         )));
     } else {
-        lines.push(Line::from(hints(&[
+        let keys = hints(&[
             ("Tab/↑↓", "move"),
             ("Enter", "next"),
             ("Ctrl+S", "save"),
             ("Esc", "cancel"),
-        ])));
+        ]);
+        keys.draw(f, line_at(inner, lines.len() as u16), hits);
     }
     f.render_widget(Paragraph::new(lines), inner);
     if let (Some(pos), true) = (cursor, show_cursor) {

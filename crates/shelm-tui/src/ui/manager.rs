@@ -2,15 +2,16 @@
 
 use super::dialogs::draw_form;
 use super::theme;
-use super::{accent, centered, dim, hints, key};
+use super::{YES_NO, accent, centered, confirm, dim, hints, key};
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Padding, Paragraph};
+use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, Padding, Paragraph};
 
 use crate::app::App;
+use crate::hits::{Hit, HitLine, draw_list, line_at};
 use crate::manage::{ManageKind, Manager};
 
 impl App {
@@ -29,18 +30,21 @@ impl App {
                 Span::styled(format!(" {label} "), dim())
             }
         };
+        let mut title = HitLine::from(Span::raw(" "));
+        for (k, label) in [
+            (ManageKind::Groups, "Groups"),
+            (ManageKind::Identities, "Identities"),
+            (ManageKind::Keys, "Keychain"),
+        ] {
+            title.push_hit([tab(k, label)], Some(Hit::Manage(k)));
+            title.push(Span::raw(" "));
+        }
+        let title_area = Rect::new(r.x + 1, r.y, r.width.saturating_sub(2), 1);
+        let title = title.register(title_area, &mut self.hits.borrow_mut());
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
             .border_style(Style::new().fg(accent()))
-            .title(Line::from(vec![
-                Span::raw(" "),
-                tab(ManageKind::Groups, "Groups"),
-                Span::raw(" "),
-                tab(ManageKind::Identities, "Identities"),
-                Span::raw(" "),
-                tab(ManageKind::Keys, "Keychain"),
-                Span::raw(" "),
-            ]))
+            .title(title)
             .padding(Padding::horizontal(1));
         let inner = block.inner(r);
         f.render_widget(block, r);
@@ -84,11 +88,27 @@ impl App {
             let list = List::new(list_items)
                 .highlight_style(Style::new().bg(theme::selection()))
                 .highlight_symbol("▌ ");
-            let mut state =
-                ListState::default().with_selected(Some(m.selected.min(items.len() - 1)));
-            f.render_stateful_widget(list, list_area, &mut state);
+            let name = match m.kind {
+                ManageKind::Groups => "groups",
+                ManageKind::Identities => "identities",
+                ManageKind::Keys => "keys",
+            };
+            draw_list(
+                f,
+                &self.hits,
+                name,
+                list,
+                list_area,
+                items.len(),
+                m.selected,
+            );
         }
 
+        // Isian passphrase dan konfirmasi harus dijawab dulu.
+        if m.passphrase.is_some() || m.confirm.is_some() {
+            self.hits.borrow_mut().push(title_area, Hit::Block);
+            self.hits.borrow_mut().push(list_area, Hit::Block);
+        }
         let mut cursor = None;
         let foot_line = if let Some(p) = &m.passphrase {
             let label = format!("Passphrase \"{}\": ", p.name);
@@ -109,51 +129,45 @@ impl App {
                     Style::new().fg(theme::danger()),
                 ));
             }
-            Line::from(spans)
+            HitLine::from(spans)
         } else if let Some(id) = &m.confirm {
             let name = items
                 .iter()
                 .find(|i| &i.id == id)
                 .map(|i| i.title.as_str())
                 .unwrap_or(id);
-            Line::from(vec![
-                Span::styled(
+            confirm(
+                vec![Span::styled(
                     format!("Delete \"{name}\"? "),
                     Style::new().fg(theme::warn()),
-                ),
-                key("y"),
-                Span::raw(" yes  "),
-                key("n"),
-                Span::raw(" cancel"),
-            ])
+                )],
+                &YES_NO,
+            )
         } else if let Some(e) = &m.error {
-            Line::from(Span::styled(
+            HitLine::from(Span::styled(
                 format!("✖ {e}"),
                 Style::new().fg(theme::danger()),
             ))
         } else if m.kind == ManageKind::Keys {
             // Urutan: yang paling sering dulu; `Tab` paling akhir karena nama
             // tab sudah ada di judul (dibuang lebih dulu bila sempit).
-            super::fit_hints(
-                Line::from(hints(&[
-                    ("c", "copy public key"),
-                    ("g", "generate"),
-                    ("i", "import"),
-                    ("e", "rename"),
-                    ("d", "delete"),
-                    ("Esc", "close"),
-                    ("Tab", "switch tab"),
-                ])),
-                foot.width,
-            )
+            hints(&[
+                ("c", "copy public key"),
+                ("g", "generate"),
+                ("i", "import"),
+                ("e", "rename"),
+                ("d", "delete"),
+                ("Esc", "close"),
+                ("Tab", "switch tab"),
+            ])
         } else {
-            Line::from(hints(&[
+            hints(&[
                 ("n", "new"),
                 ("e/Enter", "edit"),
                 ("d", "delete"),
                 ("Tab", "switch tab"),
                 ("Esc", "close"),
-            ]))
+            ])
         };
         // Tab Keychain: tampilkan public key key terpilih (aman dibagikan).
         let top_line = match (m.kind, items.get(m.selected)) {
@@ -178,13 +192,14 @@ impl App {
             }
             _ => Line::raw(""),
         };
-        f.render_widget(Paragraph::new(vec![top_line, foot_line]), foot);
+        f.render_widget(Paragraph::new(top_line), line_at(foot, 0));
+        foot_line.draw(f, line_at(foot, 1), &self.hits);
         if let (Some(pos), None) = (cursor, &m.form) {
             f.set_cursor_position(pos);
         }
 
         if let Some(form) = &m.form {
-            draw_form(f, form, area, self.prompts.is_empty());
+            draw_form(f, form, area, self.prompts.is_empty(), &self.hits);
         }
     }
 }

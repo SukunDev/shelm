@@ -1,8 +1,8 @@
 //! Layar host: baris cari + chip filter, grid kartu per grup, dan panel
 //! detail host terpilih di bawah.
 
-use super::key;
 use super::theme::{self, accent, dim, muted, surface_sel, tag};
+use super::{key, push_key};
 
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
@@ -12,6 +12,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Padding, Paragraph, Widget};
 
 use crate::app::App;
+use crate::hits::{Hit, HitLine, line_at};
 use crate::host_grid::{
     CARD_H, GAP, HostGridGeom, card_line, content_height, grid_cols, scroll_for, section_height,
 };
@@ -91,6 +92,10 @@ impl App {
             self.draw_detail(f, detail, selected);
         } else {
             self.draw_summary(f, detail, selected);
+        }
+        let mut hits = self.hits.borrow_mut();
+        for (_, r) in geom.cards.iter().chain(&geom.chips) {
+            hits.push(*r, Hit::Hover);
         }
         *self.host_grid.borrow_mut() = geom;
     }
@@ -376,12 +381,18 @@ impl App {
     }
 
     fn draw_empty(&self, f: &mut Frame, area: Rect) {
-        let lines = if self.list.entries.is_empty() {
+        let act = |k: &'static str, d: &'static str, a| {
+            let mut l = HitLine::default();
+            l.push_hit([key(k), Span::raw(d)], Some(Hit::Run(a)));
+            l
+        };
+        let lines: Vec<HitLine> = if self.list.entries.is_empty() {
+            use crate::actions::Action;
             vec![
-                Line::styled("No hosts yet", theme::title()),
-                Line::raw(""),
-                Line::from(vec![key("n"), Span::raw(" add a new host")]),
-                Line::from(vec![key("I"), Span::raw(" import from ~/.ssh/config")]),
+                Span::styled("No hosts yet", theme::title()).into(),
+                HitLine::default(),
+                act("n", " add a new host", Action::NewHost),
+                act("I", " import from ~/.ssh/config", Action::Import),
             ]
         } else {
             let what = if self.list.query().is_empty() {
@@ -390,11 +401,12 @@ impl App {
                 format!("\"{}\"", self.list.query())
             };
             // `Esc` hanya menghapus kata pencarian; `[ ]` mengikuti `[keys]`.
-            let mut keys_line = Vec::new();
+            let mut keys_line = HitLine::default();
             if !self.list.query().is_empty() {
-                keys_line.extend([key("Esc"), Span::raw(" clear search   ")]);
+                push_key(&mut keys_line, "Esc", Span::raw(" clear search"));
+                keys_line.push(Span::raw("   "));
             }
-            if let Some((k, d)) = self.hint(
+            if let Some((k, d, _)) = self.hint(
                 crate::actions::Scope::Hosts,
                 &[
                     crate::actions::Action::FilterPrev,
@@ -404,12 +416,12 @@ impl App {
                 false,
             ) {
                 let style = key(&k).style;
-                keys_line.extend([Span::styled(k, style), Span::raw(format!(" {d}"))]);
+                keys_line.push_hit([Span::styled(k, style), Span::raw(format!(" {d}"))], None);
             }
             vec![
-                Line::styled(format!("No hosts match {what}"), dim()),
-                Line::raw(""),
-                Line::from(keys_line),
+                Span::styled(format!("No hosts match {what}"), dim()).into(),
+                HitLine::default(),
+                keys_line,
             ]
         };
         let h = (lines.len() as u16).min(area.height);
@@ -419,7 +431,9 @@ impl App {
             area.width,
             h,
         );
-        f.render_widget(Paragraph::new(lines).centered(), r);
+        for (i, l) in lines.into_iter().enumerate() {
+            l.draw_centered(f, line_at(r, i as u16), &self.hits);
+        }
     }
 
     /// Nilai "Key" untuk detail.

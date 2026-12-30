@@ -5,10 +5,11 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{List, ListItem, ListState, Paragraph};
+use ratatui::widgets::{List, ListItem, Paragraph};
 
-use super::{accent, dialog, dim, fit_hints, hints, input_line};
+use super::{accent, dialog, dim, hints, input_line};
 use crate::app::App;
+use crate::hits::draw_list;
 use crate::palette::PalettePanel;
 
 impl App {
@@ -47,19 +48,17 @@ impl App {
                     ]))
                 })
                 .collect();
-            let mut state = ListState::default().with_selected(Some(p.selected));
-            f.render_stateful_widget(
-                List::new(items).highlight_style(Style::new().bg(theme::selection())),
+            let list = List::new(items).highlight_style(Style::new().bg(theme::selection()));
+            draw_list(
+                f,
+                &self.hits,
+                "palette",
+                list,
                 list_area,
-                &mut state,
+                rows.len(),
+                p.selected,
             );
         }
-        f.render_widget(
-            Paragraph::new(fit_hints(
-                Line::from(hints(&[("Enter", "run"), ("↑↓", "move"), ("Esc", "close")])),
-                foot.width,
-            )),
-            foot,
-        );
+        hints(&[("Enter", "run"), ("↑↓", "move"), ("Esc", "close")]).draw(f, foot, &self.hits);
     }
 }

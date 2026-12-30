@@ -339,26 +339,7 @@ impl HostWizard {
             KeyCode::Up | KeyCode::Down => {
                 let down = k.code == KeyCode::Down;
                 // Daftar: geser pilihan; di ujung daftar, pindah ke field sebelah.
-                let moved = match self.focus {
-                    Field::Method => shift(&mut self.method, AUTHS.len(), down),
-                    Field::KeyPick => {
-                        let mut i = self.key_index(c);
-                        let m = shift(&mut i, c.keys.len(), down);
-                        self.key_id = c.keys.get(i).map(|(id, _)| id.clone());
-                        m
-                    }
-                    Field::IdentityPick => {
-                        let mut i = self.identity_index(c);
-                        let m = shift(&mut i, c.identities.len(), down);
-                        self.identity_sel = i;
-                        m
-                    }
-                    Field::Group => shift(&mut self.group_sel, c.groups.len() + 2, down),
-                    Field::Jump => shift(&mut self.jump_sel, c.hosts.len() + 1, down),
-                    Field::Log => shift(&mut self.log_sel, LOG_CHOICES.len(), down),
-                    Field::Color => shift(&mut self.color_sel, COLOR_CHOICES.len(), down),
-                    _ => false,
-                };
+                let moved = self.shift_choice(self.focus, down, c);
                 if moved {
                     self.error = None;
                 } else if down && pos + 1 < fields.len() {
@@ -377,6 +358,60 @@ impl HostWizard {
         }
         self.normalize_focus(c);
         Action::None
+    }
+
+    /// Geser pilihan daftar `f`; `false` di ujung daftar atau bila bukan daftar.
+    fn shift_choice(&mut self, f: Field, down: bool, c: &Choices) -> bool {
+        match f {
+            Field::Method => shift(&mut self.method, AUTHS.len(), down),
+            Field::KeyPick => {
+                let mut i = self.key_index(c);
+                let m = shift(&mut i, c.keys.len(), down);
+                self.key_id = c.keys.get(i).map(|(id, _)| id.clone());
+                m
+            }
+            Field::IdentityPick => {
+                let mut i = self.identity_index(c);
+                let m = shift(&mut i, c.identities.len(), down);
+                self.identity_sel = i;
+                m
+            }
+            Field::Group => shift(&mut self.group_sel, c.groups.len() + 2, down),
+            Field::Jump => shift(&mut self.jump_sel, c.hosts.len() + 1, down),
+            Field::Log => shift(&mut self.log_sel, LOG_CHOICES.len(), down),
+            Field::Color => shift(&mut self.color_sel, COLOR_CHOICES.len(), down),
+            _ => false,
+        }
+    }
+
+    /// Roda mouse di atas daftar `f`: geser pilihannya, fokus tetap di sana.
+    pub fn scroll_choice(&mut self, f: Field, down: bool, c: &Choices) {
+        self.focus = f;
+        self.shift_choice(f, down, c);
+        self.error = None;
+        self.normalize_focus(c);
+    }
+
+    /// Klik pilihan ke-`i` di daftar `f`.
+    pub fn pick(&mut self, f: Field, i: usize, c: &Choices) {
+        let set = |sel: &mut usize, n: usize| *sel = i.min(n.saturating_sub(1));
+        match f {
+            Field::Method => set(&mut self.method, AUTHS.len()),
+            Field::KeyPick => {
+                if let Some((id, _)) = c.keys.get(i) {
+                    self.key_id = Some(id.clone());
+                }
+            }
+            Field::IdentityPick => set(&mut self.identity_sel, c.identities.len()),
+            Field::Group => set(&mut self.group_sel, c.groups.len() + 2),
+            Field::Jump => set(&mut self.jump_sel, c.hosts.len() + 1),
+            Field::Log => set(&mut self.log_sel, LOG_CHOICES.len()),
+            Field::Color => set(&mut self.color_sel, COLOR_CHOICES.len()),
+            _ => {}
+        }
+        self.focus = f;
+        self.error = None;
+        self.normalize_focus(c);
     }
 
     fn input_mut(&mut self, f: Field) -> Option<&mut LineInput> {

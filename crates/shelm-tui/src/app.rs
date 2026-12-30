@@ -80,6 +80,7 @@ pub enum Modal {
     Update(crate::update_ui::UpdatePanel),
     Palette(crate::palette::PalettePanel),
     History(crate::history_ui::HistoryPanel),
+    Menu(crate::menu::Menu),
 }
 
 /// Cara `App::run` berakhir.
@@ -122,6 +123,14 @@ pub struct App {
     pub(crate) recent: shelm_core::RecentFile,
     /// Geometri grid kartu hasil gambar terakhir (navigasi & mouse).
     pub(crate) host_grid: std::cell::RefCell<crate::host_grid::HostGridGeom>,
+    /// Area yang bisa diklik di frame terakhir (M53).
+    pub(crate) hits: crate::hits::Hits,
+    /// Klik terakhir pada area itu (waktu, posisi).
+    pub(crate) hit_click: Option<(Instant, (u16, u16))>,
+    /// Posisi kursor mouse untuk sorotan hover (M56); `None` setelah mengetik.
+    pub(crate) hover: Option<(u16, u16)>,
+    /// Baris daftar yang terakhir diklik, untuk klik ganda (M54).
+    pub(crate) row_click: Option<(Instant, usize)>,
     /// Klik kartu terakhir (waktu, indeks) untuk klik ganda.
     host_click: Option<(Instant, usize)>,
     /// Dump layar terakhir per pane (dipakai saat alt screen aktif).
@@ -302,6 +311,10 @@ impl App {
             live_inflight: Default::default(),
             recent,
             host_grid: Default::default(),
+            hits: Default::default(),
+            hit_click: None,
+            row_click: None,
+            hover: None,
             host_click: None,
             screen_cache: HashMap::new(),
             snapshot_hash: None,
@@ -647,18 +660,45 @@ impl App {
                 .any(|p| matches!(p.state, PaneState::Sftp(_) | PaneState::Lost(_)))
     }
 
-    /// Terminal menerima input langsung hanya bila tidak ada overlay.
-    fn terminal_has_focus(&self) -> bool {
-        self.prompts.is_empty() && self.modal.is_none()
+    /// Prompt, dialog, atau wizard sedang menutupi layar.
+    fn overlay_open(&self) -> bool {
+        !self.prompts.is_empty() || self.modal.is_some() || self.wizard.is_some()
     }
 
-    fn on_event(&mut self, ev: Event) {
+    pub(crate) fn on_event(&mut self, ev: Event) {
         match ev {
-            Event::Key(k) if k.kind != KeyEventKind::Release => self.on_key(k),
+            Event::Key(k) if k.kind != KeyEventKind::Release => {
+                self.hover = None;
+                self.on_key(k)
+            }
             Event::Key(_) => return,
             Event::Paste(text) => self.on_paste(&text),
             Event::Mouse(m) => {
-                if !self.terminal_has_focus() {
+                // Gerakan tanpa tombol hanya menggambar ulang bila sorotan
+                // berubah, tetapi tetap diteruskan ke aplikasi di server.
+                let moved = m.kind == MouseEventKind::Moved;
+                if moved && self.hover_to(m.column, m.row) {
+                    self.schedule();
+                }
+                if self.overlay_open() {
+                    // Klik tidak boleh tembus ke bawah dialog, dan drag yang
+                    // terpotong dialog tidak dilanjutkan.
+                    self.sep_drag = None;
+                    self.mouse_sel = None;
+                }
+                // Dialog dibuka atau ditutup sejak frame terakhir: peta klik
+                // belum sesuai layar, jadi event ini dilewati.
+                if self.overlay_open() != self.hits.borrow().layered() {
+                    return;
+                }
+                if self.overlay_open() {
+                    if self.hit_mouse(&m) {
+                        self.schedule();
+                    }
+                    return;
+                }
+                if self.hit_mouse(&m) {
+                    self.schedule();
                     return;
                 }
                 if self.view == View::Hosts {
@@ -696,7 +736,14 @@ impl App {
                         .and_then(|t| t.pane(id))
                         .is_some_and(|p| matches!(p.state, PaneState::Sftp(_)));
                     if is_sftp {
-                        self.sftp_mouse(id, &m);
+                        if moved {
+                            return;
+                        }
+                        if m.kind == MouseEventKind::Down(MouseButton::Right) {
+                            self.open_sftp_menu(id, (m.column, m.row));
+                        } else {
+                            self.sftp_mouse(id, &m);
+                        }
                         self.schedule();
                         return;
                     }
@@ -719,10 +766,16 @@ impl App {
                             MouseAction::None => {}
                         }
                     }
+                    if moved {
+                        return;
+                    }
                 }
             }
             Event::FocusGained | Event::FocusLost => {
                 let gained = matches!(ev, Event::FocusGained);
+                if !gained && self.hover.take().is_some() {
+                    self.schedule();
+                }
                 if let Some(s) = self.live_session()
                     && let Some(b) = input::encode_focus(gained, &s.backend.input_mode())
                 {
@@ -732,6 +785,7 @@ impl App {
             }
             Event::Resize(w, h) => {
                 self.screen = (w, h);
+                self.hover = None;
                 self.relayout();
             }
         }
@@ -809,7 +863,7 @@ impl App {
         }
     }
 
-    fn on_key(&mut self, k: KeyEvent) {
+    pub(crate) fn on_key(&mut self, k: KeyEvent) {
         // Ketikan apa pun menghapus sorotan seleksi mouse.
         self.mouse_sel = None;
         if !self.prompts.is_empty() {
@@ -891,6 +945,7 @@ impl App {
             Some(Modal::Import(_)) => self.import_key(k),
             Some(Modal::Palette(_)) => self.palette_key(k),
             Some(Modal::History(_)) => self.history_key(k),
+            Some(Modal::Menu(_)) => self.menu_key(k),
             None => {}
         }
     }
@@ -1104,7 +1159,7 @@ impl App {
         }
     }
 
-    fn goto_tab(&mut self, n: usize) {
+    pub(crate) fn goto_tab(&mut self, n: usize) {
         if (1..=self.tabs.len()).contains(&n) {
             self.view = View::Tab(n - 1);
             self.last_tab = n - 1;
@@ -1113,7 +1168,7 @@ impl App {
     }
 
     /// Putar antar [Hosts, tab1, tab2, ...].
-    fn cycle(&mut self, delta: i32) {
+    pub(crate) fn cycle(&mut self, delta: i32) {
         let len = self.tabs.len() as i32 + 1;
         let cur = match self.view {
             View::Hosts => 0,
@@ -1274,7 +1329,7 @@ impl App {
     }
 
     /// Mouse di layar host: klik kartu memilih, klik ganda connect, klik chip
-    /// mengganti filter, roda menggeser baris. `true` bila perlu gambar ulang.
+    /// mengganti filter, klik kanan membuka menu, roda menggeser baris. `true` bila perlu gambar ulang.
     fn host_mouse(&mut self, m: &crossterm::event::MouseEvent) -> bool {
         use crate::host_grid::Nav;
         match m.kind {
@@ -1305,6 +1360,12 @@ impl App {
                 } else {
                     return false;
                 }
+            }
+            MouseEventKind::Down(MouseButton::Right) => {
+                let card = self.host_grid.borrow().card_at(m.column, m.row);
+                let Some(i) = card else { return false };
+                self.list.select_index(i);
+                self.open_host_menu((m.column, m.row));
             }
             _ => return false,
         }

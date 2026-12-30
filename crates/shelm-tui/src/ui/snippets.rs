@@ -2,15 +2,17 @@
 
 use super::dialogs::draw_form;
 use super::theme;
-use super::{accent, centered, dim, fit_hints, hints, key};
+use super::{YES_NO, accent, centered, confirm, dim, hints, key};
 
+use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Padding, Paragraph};
+use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, Padding, Paragraph};
 
 use crate::app::App;
+use crate::hits::{Hit, draw_list, line_at};
 use crate::snip_ui::{RunAction, RunState, SnipPanel, SnipRow, SnippetRun, VarPrompt, strip_ansi};
 
 impl App {
@@ -47,6 +49,10 @@ impl App {
                 Paragraph::new(Line::from(vec![Span::styled("/ ", style), Span::raw(text)])),
                 search,
             );
+            if !p.filtering {
+                let slash = Hit::Key(KeyEvent::from(KeyCode::Char('/')));
+                self.hits.borrow_mut().push(search, slash);
+            }
             if p.filtering && p.form.is_none() {
                 f.set_cursor_position((search.x + 2 + cur as u16, search.y));
             }
@@ -115,9 +121,15 @@ impl App {
                     })
                     .collect();
                 let list = List::new(items).highlight_style(Style::new().bg(theme::selection()));
-                let mut state =
-                    ListState::default().with_selected(Some(p.selected.min(rows.len() - 1)));
-                f.render_stateful_widget(list, list_area, &mut state);
+                draw_list(
+                    f,
+                    &self.hits,
+                    "snippets",
+                    list,
+                    list_area,
+                    rows.len(),
+                    p.selected,
+                );
             }
 
             if let Some(s) = rows
@@ -142,30 +154,33 @@ impl App {
                 f.render_widget(Paragraph::new(lines), preview);
             }
 
+            if p.confirm_run.is_some() || p.confirm_delete.is_some() {
+                self.hits.borrow_mut().push(list_area, Hit::Block);
+                self.hits.borrow_mut().push(search, Hit::Block);
+            }
             let foot_line = if let Some(c) = &p.confirm_run {
                 // M48: perintah berisiko, sama mencoloknya dengan host produksi.
-                Line::from(vec![
-                    Span::styled(
-                        format!(
-                            " {}. {} ",
-                            crate::snip_ui::risky_text(&c.hits),
-                            if c.action == crate::snip_ui::RunAction::RunAll {
-                                "Run in all panes?"
-                            } else {
-                                "Run anyway?"
-                            }
+                confirm(
+                    vec![
+                        Span::styled(
+                            format!(
+                                " {}. {} ",
+                                crate::snip_ui::risky_text(&c.hits),
+                                if c.action == crate::snip_ui::RunAction::RunAll {
+                                    "Run in all panes?"
+                                } else {
+                                    "Run anyway?"
+                                }
+                            ),
+                            Style::new()
+                                .fg(theme::on_danger())
+                                .bg(theme::danger())
+                                .bold(),
                         ),
-                        Style::new()
-                            .fg(theme::on_danger())
-                            .bg(theme::danger())
-                            .bold(),
-                    ),
-                    Span::raw(" "),
-                    key("y"),
-                    Span::raw(" yes  "),
-                    key("n"),
-                    Span::raw(" cancel"),
-                ])
+                        Span::raw(" "),
+                    ],
+                    &YES_NO,
+                )
             } else if let Some(id) = &p.confirm_delete {
                 let name = self
                     .snippets
@@ -173,25 +188,22 @@ impl App {
                     .get(id)
                     .map(|s| s.name.clone())
                     .unwrap_or_default();
-                Line::from(vec![
-                    Span::styled(
+                confirm(
+                    vec![Span::styled(
                         format!("Delete snippet \"{name}\"? "),
                         Style::new().fg(theme::warn()),
-                    ),
-                    key("y"),
-                    Span::raw(" yes  "),
-                    key("n"),
-                    Span::raw(" cancel"),
-                ])
+                    )],
+                    &YES_NO,
+                )
             } else if let Some(SnipRow::Folder { open, .. }) = rows.get(p.selected) {
-                Line::from(hints(&[
+                hints(&[
                     ("Enter", if *open { "close folder" } else { "open folder" }),
                     ("/", "search"),
                     ("n", "new in folder"),
                     ("Esc", "close"),
-                ]))
+                ])
             } else if p.in_tab {
-                Line::from(hints(&[
+                hints(&[
                     ("Enter", "run"),
                     ("p", "paste"),
                     ("a", "run in all panes"),
@@ -199,21 +211,21 @@ impl App {
                     ("/", "search"),
                     ("n e d", "new/edit/delete"),
                     ("Esc", "close"),
-                ]))
+                ])
             } else {
-                Line::from(hints(&[
+                hints(&[
                     ("Enter/m", "run on hosts…"),
                     ("/", "search"),
                     ("n e d", "new/edit/delete"),
                     ("Esc", "close"),
-                ]))
+                ])
             };
             // Item dibuang utuh dari kanan bila tidak muat.
-            f.render_widget(Paragraph::new(fit_hints(foot_line, foot.width)), foot);
+            foot_line.draw(f, foot, &self.hits);
         }
 
         if let Some(form) = &p.form {
-            draw_form(f, form, area, self.prompts.is_empty());
+            draw_form(f, form, area, self.prompts.is_empty(), &self.hits);
         }
         if let Some(vp) = &p.vars {
             self.draw_var_prompt(f, vp, area);
@@ -237,6 +249,7 @@ impl App {
         let preview: Vec<&str> = rendered.lines().take(PREVIEW).collect();
         let more = rendered.lines().count() > PREVIEW;
         let h = vp.names.len() as u16 + preview.len() as u16 + more as u16 + 7;
+        self.hits.borrow_mut().layer(area);
         let r = centered(area, 80, h);
         f.render_widget(Clear, r);
         let verb = match vp.action {
@@ -278,6 +291,8 @@ impl App {
                 Span::styled(format!(" {name:>label_w$} │ "), lstyle),
                 Span::raw(text),
             ]));
+            let row = line_at(inner, lines.len() as u16 - 1);
+            self.hits.borrow_mut().push(row, Hit::Field(i));
             if focused {
                 cursor = Some((
                     inner.x + prefix_w + cur as u16,
@@ -299,6 +314,7 @@ impl App {
             )));
         }
         lines.push(Line::raw(""));
+        let mut keys = None;
         if let Some(err) = &vp.error {
             lines.push(Line::from(Span::styled(
                 format!(" ✖ {err}"),
@@ -310,13 +326,17 @@ impl App {
             } else {
                 "run"
             };
-            lines.push(Line::from(hints(&[
+            keys = Some(hints(&[
                 ("Tab/↑↓", "move"),
                 ("Enter", enter),
                 ("Esc", "cancel"),
-            ])));
+            ]));
         }
+        let keys_row = line_at(inner, lines.len() as u16);
         f.render_widget(Paragraph::new(lines), inner);
+        if let Some(k) = keys {
+            k.draw(f, keys_row, &self.hits);
+        }
         if let Some(pos) = cursor
             && self.prompts.is_empty()
         {
@@ -391,11 +411,17 @@ impl App {
             })
             .collect();
         let list = List::new(items).highlight_style(Style::new().bg(theme::selection()));
-        let mut state = ListState::default().with_selected(
-            (!hosts.is_empty()).then_some(pk.selected.min(hosts.len().saturating_sub(1))),
+        draw_list(
+            f,
+            &self.hits,
+            "picker",
+            list,
+            list_area,
+            hosts.len(),
+            pk.selected,
         );
-        f.render_stateful_widget(list, list_area, &mut state);
         let line = if let Some(n) = pk.confirm_prod {
+            self.hits.borrow_mut().push(list_area, Hit::Block);
             let prod = crate::plural(n, "PRODUCTION host", "");
             let risky = crate::snip_ui::risky_text(&pk.risky);
             let text = match (n > 0, pk.risky.is_empty()) {
@@ -406,29 +432,28 @@ impl App {
                     crate::plural(pk.checked.len(), "host", "")
                 ),
             };
-            Line::from(vec![
-                Span::styled(
-                    text,
-                    Style::new()
-                        .fg(theme::on_danger())
-                        .bg(theme::danger())
-                        .bold(),
-                ),
-                Span::raw(" "),
-                key("y"),
-                Span::raw(" yes  "),
-                key("n"),
-                Span::raw(" cancel"),
-            ])
+            confirm(
+                vec![
+                    Span::styled(
+                        text,
+                        Style::new()
+                            .fg(theme::on_danger())
+                            .bg(theme::danger())
+                            .bold(),
+                    ),
+                    Span::raw(" "),
+                ],
+                &YES_NO,
+            )
         } else {
-            Line::from(hints(&[
+            hints(&[
                 ("Space", "toggle"),
                 ("a", "all/none"),
                 ("Enter", "run"),
                 ("Esc", "back"),
-            ]))
+            ])
         };
-        f.render_widget(Paragraph::new(line), foot);
+        line.draw(f, foot, &self.hits);
     }
 
     pub(super) fn draw_snippet_run(&self, f: &mut Frame, run: &SnippetRun, r: Rect) {
@@ -474,11 +499,18 @@ impl App {
                 ]))
             })
             .collect();
-        let list = List::new(items)
-            .block(block)
-            .highlight_style(Style::new().bg(theme::selection()));
-        let mut state = ListState::default().with_selected(Some(run.selected));
-        f.render_stateful_widget(list, left, &mut state);
+        let list = List::new(items).highlight_style(Style::new().bg(theme::selection()));
+        let list_area = block.inner(left);
+        f.render_widget(block, left);
+        draw_list(
+            f,
+            &self.hits,
+            "snippet-run",
+            list,
+            list_area,
+            run.hosts.len(),
+            run.selected,
+        );
 
         let Some(h) = run.hosts.get(run.selected) else {
             return;
@@ -493,16 +525,13 @@ impl App {
             .title(Span::styled(
                 format!(" {} ", h.label),
                 Style::new().fg(accent()),
-            ))
-            .title_bottom(fit_hints(
-                Line::from(hints(&[
-                    ("j/k", "switch host"),
-                    ("s", "save all"),
-                    ("R", "retry failed"),
-                    ("PgUp/PgDn", "scroll"),
-                ])),
-                right.width.saturating_sub(2),
             ));
+        let keys = hints(&[
+            ("j/k", "switch host"),
+            ("s", "save all"),
+            ("R", "retry failed"),
+            ("PgUp/PgDn", "scroll"),
+        ]);
         let inner_h = block.inner(right).height as usize;
         let lines: Vec<&str> = text.lines().collect();
         let max_scroll = lines.len().saturating_sub(inner_h);
@@ -513,5 +542,9 @@ impl App {
             .map(|l| Line::raw(l.to_string()))
             .collect();
         f.render_widget(Paragraph::new(shown).block(block), right);
+        let mut edge = line_at(right, right.height.saturating_sub(1));
+        edge.x += 1;
+        edge.width = edge.width.saturating_sub(2);
+        keys.draw(f, edge, &self.hits);
     }
 }

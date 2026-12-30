@@ -163,6 +163,16 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 - Host berwarna **merah** dianggap production: snippet multi-host menampilkan badge PROD dan meminta konfirmasi, sama seperti host bertag `prod`.
 - Wizard host baru punya pilihan warna di langkah 4.
 
+### Mouse di tab bar, status bar, dan dialog
+- **Klik tab** untuk pindah, **klik tengah** untuk menutupnya, dan putar **roda** di tab bar untuk berpindah tab. `≡ Hosts` membuka daftar host.
+- Yang bisa diklik disorot saat kursor di atasnya.
+- Klik badge di kanan atas (update, forward, vault) untuk membuka panelnya atau mengunci vault.
+- Klik petunjuk di baris bawah (mis. `^a v split`) sama dengan menekan tombolnya. Ini juga berlaku di dialog, wizard, dan pane SFTP.
+- Di daftar: **klik** memilih, **klik 2×** sama dengan `Enter`, dan **roda** menggeser pilihan. Command palette langsung menjalankan dengan satu klik; daftar bercentang mengubah centangnya.
+- Di form dan wizard, klik field atau pilihan yang ingin diubah. Klik di luar dialog tidak menutupnya.
+- **Klik kanan** pada kartu host, tab, atau baris SFTP membuka menu aksi. Bila ada item SFTP yang ditandai, menu menyebut jumlahnya (mis. `Delete 3 marked items`). Di pane terminal, klik kanan tetap diteruskan ke aplikasi di server.
+- Tombol konfirmasi (`yes`, `trust & save`, …) baru bisa diklik sesaat setelah tampil, agar klik ganda tidak langsung menyetujui.
+
 ### Copy teks
 - **Drag mouse** untuk memilih teks. Teks langsung disalin saat tombol dilepas.
 - **Klik 2×** memilih satu kata (path, IP, dan `user@host` utuh). **Klik 3×** memilih satu baris.

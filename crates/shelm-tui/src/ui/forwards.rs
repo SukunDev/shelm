@@ -2,17 +2,18 @@
 
 use super::dialogs::draw_form;
 use super::theme;
-use super::{accent, centered, dim, fit_hints, hints, key};
+use super::{YES_NO, accent, centered, confirm, dim, hints, key};
 use std::sync::atomic::Ordering;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Padding, Paragraph};
+use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, Padding, Paragraph};
 
 use crate::app::App;
 use crate::fwd_ui::{FwdPanel, FwdRuntime, human_rate, short_rate};
+use crate::hits::{Hit, draw_list};
 use crate::sftp_ui::human_size;
 
 impl App {
@@ -121,8 +122,15 @@ impl App {
                 })
                 .collect();
             let list = List::new(items).highlight_style(Style::new().bg(theme::selection()));
-            let mut state = ListState::default().with_selected(Some(p.selected.min(ids.len() - 1)));
-            f.render_stateful_widget(list, list_area, &mut state);
+            draw_list(
+                f,
+                &self.hits,
+                "forwards",
+                list,
+                list_area,
+                ids.len(),
+                p.selected,
+            );
         }
 
         // Detail rule terpilih (2 baris): error terakhir / penjelasan arah,
@@ -177,37 +185,35 @@ impl App {
         }
 
         let foot_line = if let Some(id) = &p.confirm {
+            self.hits.borrow_mut().push(list_area, Hit::Block);
             let name = self
                 .forwards
                 .forwards
                 .get(id)
                 .map(|f| f.name.clone())
                 .unwrap_or_default();
-            Line::from(vec![
-                Span::styled(
+            confirm(
+                vec![Span::styled(
                     format!("Delete forward \"{name}\"? "),
                     Style::new().fg(theme::warn()),
-                ),
-                key("y"),
-                Span::raw(" yes  "),
-                key("n"),
-                Span::raw(" cancel"),
-            ])
+                )],
+                &YES_NO,
+            )
         } else {
-            Line::from(hints(&[
+            hints(&[
                 ("Enter", "start/stop"),
                 ("n", "new"),
                 ("e", "edit"),
                 ("d", "delete"),
                 ("a", "auto-start"),
                 ("Esc", "close"),
-            ]))
+            ])
         };
         // Item dibuang utuh dari kanan bila tidak muat.
-        f.render_widget(Paragraph::new(fit_hints(foot_line, foot.width)), foot);
+        foot_line.draw(f, foot, &self.hits);
 
         if let Some(form) = &p.form {
-            draw_form(f, form, area, self.prompts.is_empty());
+            draw_form(f, form, area, self.prompts.is_empty(), &self.hits);
         }
     }
 }
