@@ -30,6 +30,10 @@ pub struct SettingsFile {
     /// Warna aksen global (nama atau `#rrggbb`), menggantikan aksen preset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub accent: Option<String>,
+    /// Panel samping (M60): `auto`, `full`, `compact`, `hidden`. Teks, bukan
+    /// enum, agar nilai salah tidak menggagalkan seluruh file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sidebar: Option<String>,
     /// Tombol yang diubah user (M27). Hanya menyimpan teks; diparse di TUI.
     #[serde(skip_serializing_if = "KeysConfig::is_empty")]
     pub keys: KeysConfig,
@@ -100,6 +104,7 @@ impl Default for SettingsFile {
             risky_commands: None,
             theme: None,
             accent: None,
+            sidebar: None,
             keys: KeysConfig::default(),
         }
     }
@@ -126,6 +131,9 @@ const HEADER: &str = "# shelm settings.\n\
 # \"high-contrast\". Switch it from the command palette (: then \"theme\").\n\
 # accent: replaces the theme's accent color. A color name (blue, magenta,\n\
 # light-green…) or #rrggbb (needs a true-color terminal).\n\
+# sidebar: \"auto\" (default) is full from 110 columns, compact from 64 and\n\
+# hidden below that; \"full\", \"compact\" or \"hidden\" keeps one form. ^a B\n\
+# changes it until shelm closes.\n\
 # [keys]: prefix = \"C-b\" (Ctrl or Alt plus a key). [keys.session]: keys\n\
 # after the prefix, e.g. zoom = \"z\". [keys.hosts]: keys on the host list,\n\
 # e.g. new-host = [\"n\", \"N\"]. An empty list [] means no key.\n\

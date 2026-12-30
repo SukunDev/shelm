@@ -84,6 +84,7 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 | `^a 1-9`, `^a n` / `^a p` | pindah tab |
 | `^a N` | workspace baru |
 | `^a (` / `^a )` | workspace sebelumnya / berikutnya |
+| `^a B` | panel samping: penuh / ringkas / tersembunyi |
 | `^a v` / `^a -` | split kiri-kanan / atas-bawah, koneksi sama tanpa login ulang. `^a \|` juga kiri-kanan |
 | `^a h j k l` / panah | pindah pane |
 | `^a H J K L` / Shift+panah | ubah ukuran pane, 5% per tekan. Dalam 1 detik bisa diulang tanpa `^a`. Garis pemisah juga bisa di-drag dengan mouse |
@@ -114,6 +115,11 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 
   Setelah itu `Enter` untuk restart; tab dan split kembali.
 - `a` di dialog mematikan/menyalakan cek otomatis (`update_check` di `~/.config/shelm/settings.toml`).
+
+### Panel samping
+- Panel di kiri berisi **workspace** dan **host** (yang tersambung dulu). Klik workspace untuk berpindah, klik host untuk ke sesinya atau connect, dan klik kanan untuk menu. `+` membuat workspace baru.
+- Status workspace: `●` tersambung, `*` ada output baru, `◐` menyambung, `✖` ada yang berakhir, `·` kosong, `○` tersimpan dan belum dibuka.
+- Bentuknya mengikuti lebar terminal: penuh mulai 110 kolom, hanya nomor workspace di 64–109, dan tersembunyi di bawahnya. `^a B` (atau `«` `»`) mengubahnya sampai shelm ditutup; `sidebar = "full"`, `"compact"`, atau `"hidden"` di `settings.toml` menetapkannya.
 
 ### Workspace
 - **Workspace** mengelompokkan tab. shelm mulai dengan satu workspace (`Main`); `^a N` membuat yang baru, dan `^a (` / `^a )` berpindah. Tab bar dan `^a 1-9` hanya berisi tab workspace aktif. Workspace yang kosong hilang saat ditinggalkan, dan semuanya kembali saat shelm dibuka lagi.

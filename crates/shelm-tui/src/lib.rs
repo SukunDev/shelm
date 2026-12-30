@@ -25,6 +25,7 @@ mod select;
 mod session;
 mod session_log;
 mod sftp_ui;
+mod side;
 mod snapshot;
 mod snip_ui;
 mod spaces;
@@ -41,7 +42,7 @@ mod viewer;
 mod wizard;
 mod ws_ui;
 
-pub use app::{App, RunOutcome, pane_area};
+pub use app::{App, RunOutcome};
 
 /// `1 session`, `3 sessions`. Bentuk jamak = tunggal + "s" bila `many` kosong.
 pub(crate) fn plural(n: usize, one: &str, many: &str) -> String {

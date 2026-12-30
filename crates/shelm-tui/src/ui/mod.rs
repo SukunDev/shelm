@@ -10,6 +10,7 @@ mod menu;
 mod palette;
 mod pane;
 mod sftp;
+mod side;
 mod snippets;
 pub(crate) mod theme;
 mod update;
@@ -47,12 +48,15 @@ impl App {
     pub(crate) fn draw(&self, f: &mut Frame) {
         self.hits.borrow_mut().begin();
         let area = f.area();
-        let [top, body, bottom] = Layout::vertical([
-            Constraint::Length(1),
+        let [main, bottom] =
+            Layout::vertical([Constraint::Min(2), Constraint::Length(1)]).areas(area);
+        let [side, main] = Layout::horizontal([
+            Constraint::Length(self.side_form().width()),
             Constraint::Min(1),
-            Constraint::Length(1),
         ])
-        .areas(area);
+        .areas(main);
+        self.draw_side(f, side);
+        let [top, body] = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(main);
         self.draw_tabs(f, top);
         match self.view {
             View::Hosts => self.draw_hosts(f, body),
@@ -116,8 +120,9 @@ impl App {
             [Span::styled(" ≡ Hosts ", hosts_style)],
             Some(Hit::Run(Action::Hosts)),
         );
-        // Nama workspace aktif, hanya bila ada lebih dari satu.
-        if self.spaces.len() > 1 {
+        // Nama workspace aktif, bila ada lebih dari satu dan panel samping
+        // tidak menampilkannya.
+        if self.spaces.len() > 1 && self.side_form() != crate::side::SideForm::Full {
             let at = self.space_index();
             let text = format!(
                 " {} {}/{} ",
@@ -638,6 +643,7 @@ impl App {
                 "previous / next workspace",
             ),
             (Keys(S, &[A::NewWorkspace]), "new workspace"),
+            (Keys(S, &[A::Sidebar]), "sidebar (full / compact / hidden)"),
             (Keys(S, &[A::Update]), "update shelm"),
             (
                 Keys(S, &[A::Snippets]),

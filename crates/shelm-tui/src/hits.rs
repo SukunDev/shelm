@@ -22,6 +22,7 @@ use crate::app::{App, Modal};
 use crate::form::Form;
 use crate::layout::PaneId;
 use crate::manage::{ManageKind, Manager};
+use crate::side::{SideForm, SideHit};
 use crate::ui::fit_hints;
 use crate::wizard::Field;
 
@@ -53,6 +54,8 @@ pub enum Hit {
     WizField(Field),
     /// Satu pilihan di wizard.
     WizPick(Field, usize),
+    /// Baris atau tombol di panel samping.
+    Side(SideHit),
     /// Bisa diklik, tetapi kliknya ditangani pemilik areanya (kartu host, chip
     /// filter, baris SFTP). Hanya untuk sorotan hover.
     Hover,
@@ -83,6 +86,8 @@ pub struct HitMap {
     /// Offset gulir tiap daftar dari frame sebelumnya, agar daftar tidak
     /// melompat saat baris dipilih dengan mouse.
     offsets: HashMap<&'static str, usize>,
+    /// Baris yang terakhir dibawa ke tampilan, per daftar.
+    kept: HashMap<&'static str, usize>,
 }
 
 impl HitMap {
@@ -98,6 +103,35 @@ impl HitMap {
         if !self.confirm_seen {
             self.confirm = None;
         }
+    }
+
+    /// Offset gulir daftar tanpa pilihan (panel samping). `keep` dibawa ke
+    /// tampilan hanya saat berubah, sehingga roda tetap bisa menggulir.
+    pub fn list_offset(
+        &mut self,
+        name: &'static str,
+        len: usize,
+        height: usize,
+        keep: Option<usize>,
+    ) -> usize {
+        let mut off = self.offsets.get(name).copied().unwrap_or(0);
+        if let Some(k) = keep
+            && self.kept.insert(name, k) != Some(k)
+        {
+            off = off.clamp((k + 1).saturating_sub(height), k);
+        }
+        let off = off.min(len.saturating_sub(height));
+        self.offsets.insert(name, off);
+        off
+    }
+
+    fn scroll_list(&mut self, name: &'static str, down: bool) {
+        let off = self.offsets.entry(name).or_default();
+        *off = if down {
+            *off + WHEEL
+        } else {
+            off.saturating_sub(WHEEL)
+        };
     }
 
     /// Mulai lapisan baru: yang sudah terdaftar tidak bisa diklik lagi.
@@ -346,13 +380,25 @@ impl App {
                 }
             }
             Some(Hit::PaneRow(id, _)) => self.pane_hit_key(id, KeyEvent::from(code)),
+            Some(Hit::Side(h)) => {
+                let name = match h {
+                    SideHit::Host(_) => "side-hosts",
+                    _ if self.side_form() == SideForm::Rail => "side-rail",
+                    _ => "side-ws",
+                };
+                self.hits.borrow_mut().scroll_list(name, down);
+            }
             Some(Hit::WizPick(field, _)) => {
                 let c = self.wizard_choices();
                 if let Some(w) = &mut self.wizard {
                     w.scroll_choice(field, down, &c);
                 }
             }
-            _ if y == 0 && self.last_tab < self.tabs.len() && !self.hits.borrow().layered() => {
+            _ if y == 0
+                && x >= self.main_area().x
+                && self.last_tab < self.tabs.len()
+                && !self.hits.borrow().layered() =>
+            {
                 self.copy = None;
                 self.cycle(if down { 1 } else { -1 });
             }
@@ -380,6 +426,13 @@ impl App {
             && let Hit::Tab(i) = hit
         {
             self.open_tab_menu(i, (x, y));
+            return true;
+        }
+        if button == MouseButton::Right
+            && let Hit::Side(h) = hit
+        {
+            self.prefix.disarm();
+            self.side_menu(h, (x, y));
             return true;
         }
         // Tombol mouse apa pun di luar menu klik kanan menutupnya.
@@ -443,6 +496,7 @@ impl App {
                     w.pick(field, i, &c);
                 }
             }
+            Hit::Side(h) => self.side_click(h),
             Hit::Row(_) | Hit::Hover | Hit::Block => {}
         }
         true
@@ -1087,7 +1141,7 @@ mod tests {
 
     #[tokio::test]
     async fn workspaces_group_tabs() {
-        let mut ui = Ui::new("", 2);
+        let mut ui = Ui::new("sidebar = \"hidden\"\n", 2);
         ui.app.show_tab(1);
         assert!(!ui.shows("Main 1/1"));
         // Buat workspace kedua lewat form; langsung aktif dan kosong.
@@ -1219,7 +1273,7 @@ mod tests {
     #[tokio::test]
     async fn workspace_dialog_lists_live_and_saved() {
         use crate::ws_ui::WsRow;
-        let mut ui = Ui::new("", 2);
+        let mut ui = Ui::new("sidebar = \"hidden\"\n", 2);
         let other = ui.app.add_space("Other", None);
         new_tab(&mut ui, 11);
         ui.app.run_action(Action::Workspaces);
@@ -1302,5 +1356,106 @@ mod tests {
         assert_eq!(ui.app.space_sessions(0), 1);
         assert_eq!(ui.app.space_status(99), S::Empty);
         assert!(S::Activity > S::Live && S::Connecting > S::Activity);
+    }
+
+    #[tokio::test]
+    async fn sidebar_switches_workspaces_and_hosts() {
+        let mut ui = Ui::new("sidebar = \"full\"\n", 1);
+        // Isi bergeser ke kanan panel, sampai ke ukuran PTY.
+        assert_eq!(ui.app.pane(), Rect::new(26, 1, W - 26, H - 2));
+        assert!(ui.shows("WORKSPACES") && ui.shows("HOSTS"));
+        ui.click("+", 0);
+        assert!(ui.shows("New workspace"));
+        ui.key(KeyCode::Enter);
+        new_tab(&mut ui, 11);
+        assert_eq!(ui.app.space_index(), 1);
+        let y = ui.row_of(" Main");
+        ui.mouse(LEFT, 5, y);
+        assert_eq!((ui.app.space_index(), ui.app.view), (0, View::Tab(0)));
+        // Host yang punya pane: pindah ke sana, klik lagi ke pane berikutnya
+        // di workspace lain. Tidak ada koneksi baru.
+        let name = ui.app.list.entries[0].host.name.clone();
+        let hosts = ui.row_of("HOSTS");
+        let y = (hosts..H)
+            .find(|y| {
+                (0..20)
+                    .map(|x| ui.term.backend().buffer()[(x, *y)].symbol())
+                    .collect::<String>()
+                    .contains(&name)
+            })
+            .unwrap();
+        ui.mouse(LEFT, 5, y);
+        assert_eq!((ui.app.tabs.len(), ui.app.space_index()), (2, 1));
+        // Klik kanan memakai konfirmasi dialog workspace.
+        let y = ui.row_of(" Main");
+        ui.mouse(RIGHT, 5, y);
+        ui.press("Close workspace");
+        assert!(ui.shows("Close \"Main\" and its 1 session?"));
+        ui.key(KeyCode::Esc);
+        ui.key(KeyCode::Esc);
+        // Ciutkan ke rel, lalu lebarkan lagi.
+        ui.click("«", H - 2);
+        assert_eq!(ui.app.pane().x, 3);
+        assert!(!ui.shows("HOSTS"));
+        ui.click("1", 0);
+        assert_eq!(ui.app.space_index(), 0);
+        ui.click("»", H - 2);
+        assert_eq!(ui.app.pane().x, 26);
+    }
+
+    #[tokio::test]
+    async fn sidebar_menu_reveals_a_filtered_host() {
+        let mut ui = Ui::new("sidebar = \"full\"\n", 0);
+        ui.app.list.set_query("db");
+        ui.draw();
+        let y = (ui.row_of("HOSTS")..H)
+            .find(|y| {
+                (0..20)
+                    .map(|x| ui.term.backend().buffer()[(x, *y)].symbol())
+                    .collect::<String>()
+                    .contains("web")
+            })
+            .unwrap();
+        ui.mouse(RIGHT, 5, y);
+        assert_eq!(menu(&ui).unwrap().title, "web");
+        assert_eq!(ui.app.list.selected_entry().unwrap().host.name, "web");
+    }
+
+    #[tokio::test]
+    async fn sidebar_key_cycles_and_respects_width() {
+        let mut ui = Ui::new("", 0);
+        let widths = |ui: &mut Ui| {
+            (0..3)
+                .map(|_| {
+                    ui.app.run_action(Action::Sidebar);
+                    ui.app.side_form().width()
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ui.app.side_form().width(), 26);
+        assert_eq!(widths(&mut ui), [3, 0, 26]);
+        ui.app.on_event(Event::Resize(60, 24));
+        assert_eq!(widths(&mut ui)[..2], [0, 3]);
+        ui.app.on_event(Event::Resize(38, 24));
+        ui.app.flash = None;
+        ui.app.run_action(Action::Sidebar);
+        assert_eq!(ui.app.side_form().width(), 0);
+        assert!(ui.app.flash.is_some());
+    }
+
+    #[test]
+    fn side_list_scrolls_and_follows_the_active_row() {
+        let mut m = HitMap::default();
+        assert_eq!(m.list_offset("x", 20, 5, Some(7)), 3);
+        m.scroll_list("x", true);
+        assert_eq!(m.list_offset("x", 20, 5, Some(7)), 6);
+        m.scroll_list("x", true);
+        m.scroll_list("x", true);
+        m.scroll_list("x", true);
+        m.scroll_list("x", true);
+        assert_eq!(m.list_offset("x", 20, 5, Some(7)), 15);
+        // Baris aktif berubah: dibawa ke tampilan lagi.
+        assert_eq!(m.list_offset("x", 20, 5, Some(2)), 2);
+        assert_eq!(m.list_offset("x", 3, 5, Some(2)), 0);
     }
 }

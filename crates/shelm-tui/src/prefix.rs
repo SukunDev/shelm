@@ -45,6 +45,8 @@ pub enum KeyOutcome {
     NextWorkspace,
     PrevWorkspace,
     NewWorkspace,
+    /// Ganti bentuk panel samping (M60).
+    Sidebar,
     /// Dialog update shelm.
     Update,
     /// Palette snippet.
@@ -228,6 +230,7 @@ mod tests {
             (KeyCode::Char(')'), KeyOutcome::NextWorkspace),
             (KeyCode::Char('('), KeyOutcome::PrevWorkspace),
             (KeyCode::Char('N'), KeyOutcome::NewWorkspace),
+            (KeyCode::Char('B'), KeyOutcome::Sidebar),
             (KeyCode::Char('['), KeyOutcome::CopyMode),
             (KeyCode::PageUp, KeyOutcome::ScrollPageUp),
             (KeyCode::Char('Q'), KeyOutcome::Consumed),

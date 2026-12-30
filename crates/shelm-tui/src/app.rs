@@ -159,6 +159,8 @@ pub struct App {
     /// Workspace yang terbuka (minimal satu) dan yang aktif (M57).
     pub(crate) spaces: Vec<crate::spaces::Space>,
     pub(crate) space: crate::spaces::SpaceId,
+    /// Bentuk panel samping: dari `settings.toml`, diubah `^a B` (M60).
+    pub(crate) side_mode: crate::side::SideMode,
     pub(crate) next_id: PaneId,
     pub(crate) prompts: VecDeque<ActivePrompt>,
     pub(crate) modal: Option<Modal>,
@@ -222,11 +224,6 @@ pub struct App {
     next_frame: Option<Instant>,
     last_draw: Instant,
     pub(crate) quit: bool,
-}
-
-/// Area pane terminal: baris 0 = tab bar, baris terakhir = status.
-pub fn pane_area(cols: u16, rows: u16) -> Rect {
-    Rect::new(0, 1, cols, rows.saturating_sub(2).max(1))
 }
 
 /// Hapus session log dan hasil snippet yang lebih tua dari `age` di thread
@@ -293,6 +290,9 @@ impl App {
             crate::ui::theme::from_settings(settings.theme.as_deref(), settings.accent.as_deref());
         crate::ui::theme::set(theme);
         startup_warn.extend(theme_warn);
+        let (side_mode, side_warn) =
+            crate::side::SideMode::from_settings(settings.sidebar.as_deref());
+        startup_warn.extend(side_warn);
         let update_cache = shelm_core::update::UpdateCache::load(&paths.update_file());
         let snippet_vars = shelm_core::SnippetVarsFile::load(&paths.snippet_vars_file());
         let specs = shelm_core::SpecsFile::load(&paths.specs_file());
@@ -335,6 +335,7 @@ impl App {
             last_tab: crate::spaces::NO_TAB,
             spaces: vec![crate::spaces::Space::main()],
             space: 0,
+            side_mode,
             next_id: 1,
             prompts: VecDeque::new(),
             modal: None,
@@ -402,8 +403,10 @@ impl App {
         self.list.set_entries(entries, keep);
     }
 
+    /// Area isi: di bawah tab bar, di kanan panel samping.
     pub(crate) fn pane(&self) -> Rect {
-        pane_area(self.screen.0, self.screen.1)
+        let m = self.main_area();
+        Rect::new(m.x, m.y + 1, m.width, m.height - 1)
     }
 
     pub(crate) fn schedule(&mut self) {
@@ -1089,6 +1092,7 @@ impl App {
             KeyOutcome::NextWorkspace => self.cycle_space(1),
             KeyOutcome::PrevWorkspace => self.cycle_space(-1),
             KeyOutcome::NewWorkspace => self.open_new_space(),
+            KeyOutcome::Sidebar => self.cycle_sidebar(),
             KeyOutcome::Update => self.open_update(),
             KeyOutcome::Snippets => self.open_snippets(),
             KeyOutcome::Help => self.modal = Some(Modal::Help),

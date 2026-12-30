@@ -14,6 +14,7 @@ use crate::layout::PaneId;
 use crate::session_log::is_logging;
 use crate::sftp_ui::MenuTarget;
 use crate::tabs::{PaneKind, PaneState};
+use crate::ws_ui::WsRow;
 
 /// Lebar maksimum judul (nama target).
 const TITLE_W: usize = 28;
@@ -23,6 +24,8 @@ enum Act {
     Host(Source, Action),
     /// Aksi pada tab yang memuat pane ini.
     Tab(PaneId, Action),
+    /// Tombol dialog workspace pada baris ini (M59).
+    Space(WsRow, KeyCode),
     /// Tombol SFTP pada baris bernama `name` (`None` = `..`) di panel `side`.
     Sftp {
         pane: PaneId,
@@ -104,6 +107,47 @@ impl App {
             item("Edit", Action::EditHost),
             item("Delete", Action::DeleteHost),
         ]);
+        self.open_menu(&name, items, at);
+    }
+
+    /// Menu workspace di panel samping. Aksinya memakai dialog `^a W`,
+    /// termasuk konfirmasi dan form ganti namanya.
+    pub(crate) fn open_space_menu(&mut self, row: WsRow, at: (u16, u16)) {
+        let c = KeyCode::Char;
+        let (name, items) = match &row {
+            WsRow::Live(id) => {
+                let mut v = Vec::new();
+                if *id != self.space {
+                    v.push(("Switch to workspace", KeyCode::Enter));
+                }
+                v.extend([
+                    ("Save", c('s')),
+                    ("Rename", c('e')),
+                    ("Close workspace", c('x')),
+                ]);
+                if self.saved_copy(*id).is_some() {
+                    v.push(("Delete saved copy", c('d')));
+                }
+                (self.space_name(*id), v)
+            }
+            WsRow::Saved(id) => (
+                self.saved_name(id),
+                vec![
+                    ("Open", KeyCode::Enter),
+                    ("Rename", c('e')),
+                    ("Delete", c('d')),
+                ],
+            ),
+        };
+        let name = name.to_string();
+        let items = items
+            .into_iter()
+            .map(|(label, code)| Item {
+                label: label.into(),
+                key: String::new(),
+                act: Act::Space(row.clone(), code),
+            })
+            .collect();
         self.open_menu(&name, items, at);
     }
 
@@ -218,6 +262,24 @@ impl App {
                     self.run_action(action);
                 } else {
                     self.flash(format!("Host \"{title}\" no longer exists"), true);
+                }
+            }
+            Act::Space(row, code) => {
+                // Workspace bisa sudah hilang selagi menu terbuka.
+                let Some(i) = self.workspace_rows().iter().position(|r| *r == row) else {
+                    return;
+                };
+                self.open_workspaces();
+                if let Some(Modal::Workspaces(p)) = &mut self.modal {
+                    p.selected = i;
+                }
+                self.workspaces_key(KeyEvent::from(code));
+                // Dialognya hanya perlu tampil bila menunggu jawaban.
+                if let Some(Modal::Workspaces(p)) = &self.modal
+                    && p.form.is_none()
+                    && p.confirm.is_none()
+                {
+                    self.modal = None;
                 }
             }
             Act::Tab(id, action) => {

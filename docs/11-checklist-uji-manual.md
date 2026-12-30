@@ -58,6 +58,7 @@
 ## Multi-sesi (M2)
 - [ ] Workspace (M57): `^a N` membuat, `^a (` `^a )` berpindah, nomor tab dihitung per workspace, dan semuanya kembali setelah shelm dibuka lagi
 - [ ] Dialog `^a W` (M58): simpan, tutup, dan buka lagi satu workspace; statusnya benar saat koneksi putus
+- [ ] Panel samping (M59–M60): klik workspace dan host, `^a B`, dan ubah ukuran jendela; vim/htop menyesuaikan ukuran di tiap bentuk
 - [ ] Jump host / ProxyJump ke server di jaringan privat
 - [ ] Split `^a v` (kiri-kanan) dan `^a -` (atas-bawah), pindah pane, zoom, tutup pane
 - [ ] Broadcast `^a b` ke beberapa server
