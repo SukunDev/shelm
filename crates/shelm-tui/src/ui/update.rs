@@ -4,7 +4,7 @@ use super::theme;
 use std::sync::atomic::Ordering;
 
 use super::hosts::ellipsize;
-use super::{accent, centered, dim, fit_hints, hints};
+use super::{accent, centered, dim, hints};
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -14,6 +14,7 @@ use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph, Wrap};
 use shelm_core::update::{InstallKind, Version};
 
 use crate::app::App;
+use crate::hits::HitLine;
 use crate::sftp_ui::human_size;
 use crate::update_ui::{UpdState, UpdatePanel};
 
@@ -165,24 +166,18 @@ impl App {
         let can_update = crate::update_ui::can_update(p, latest.is_some());
         let foot_line = match &p.state {
             UpdState::Downloading { .. } | UpdState::Installing => {
-                Line::styled(" Can't close while updating", dim())
+                HitLine::from(Span::styled(" Can't close while updating", dim()))
             }
-            UpdState::Done { .. } => {
-                Line::from(hints(&[("Enter", "restart now"), ("Esc", "later")]))
-            }
-            _ if can_update => Line::from(hints(&[
+            UpdState::Done { .. } => hints(&[("Enter", "restart now"), ("Esc", "later")]),
+            _ if can_update => hints(&[
                 ("Enter", "update now"),
                 ("c", "check again"),
                 ("a", auto),
                 ("Esc", "close"),
-            ])),
-            _ => Line::from(hints(&[
-                ("c", "check again"),
-                ("a", auto),
-                ("Esc", "close"),
-            ])),
+            ]),
+            _ => hints(&[("c", "check again"), ("a", auto), ("Esc", "close")]),
         };
-        f.render_widget(Paragraph::new(fit_hints(foot_line, foot.width)), foot);
+        foot_line.draw(f, foot, &self.hits);
     }
 }
 

@@ -5,20 +5,31 @@
 //! `Run` ke tabel aksi dan `Key` ke penanganan tombol, sehingga klik pada
 //! sebuah hint selalu sama dengan menekan tombolnya.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::time::Duration;
 
-use crossterm::event::{KeyEvent, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
+use ratatui::widgets::{List, ListState, Paragraph, Wrap};
 use tokio::time::Instant;
 
 use crate::actions::Action;
-use crate::app::{App, View};
+use crate::app::{App, Modal, View};
+use crate::form::Form;
+use crate::layout::PaneId;
+use crate::manage::{ManageKind, Manager};
+use crate::ui::fit_hints;
+use crate::wizard::Field;
 
 /// Klik berulang di titik yang sama selama jendela ini diabaikan, agar klik
 /// ganda pada "close pane" tidak menutup dua pane.
 const REPEAT_CLICK: Duration = Duration::from_millis(400);
+/// Baris per langkah roda mouse di daftar.
+const WHEEL: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hit {
@@ -26,32 +37,158 @@ pub enum Hit {
     Tab(usize),
     /// Aksi dari tabel aksi; tidak bergantung pada tombol yang diatur user.
     Run(Action),
-    /// Tombol yang dikirim ke view aktif.
+    /// Tombol yang dikirim ke prompt, dialog, wizard, atau view aktif.
     Key(KeyEvent),
+    /// Tombol untuk pane tertentu; pane itu difokus lebih dulu.
+    PaneKey(PaneId, KeyEvent),
+    /// Baris daftar di dialog teratas.
+    Row(usize),
+    /// Baris daftar di pane hasil snippet.
+    PaneRow(PaneId, usize),
+    /// Field form, form variabel, atau dialog password teratas.
+    Field(usize),
+    /// Tab di dialog kelola (grup, identitas, keychain).
+    Manage(ManageKind),
+    /// Field teks atau judul daftar pilihan di wizard.
+    WizField(Field),
+    /// Satu pilihan di wizard.
+    WizPick(Field, usize),
+    /// Bukan target: menahan klik agar tidak tembus ke lapisan di bawahnya.
+    Block,
 }
 
-#[derive(Debug, Default)]
-pub struct HitMap(Vec<(Rect, Hit)>);
+struct Area {
+    rect: Rect,
+    hit: Hit,
+    /// Bagian dari konfirmasi (lihat [`HitLine::guard`]).
+    guarded: bool,
+}
+
+/// Dipegang `App` dan diisi dari kode tampilan yang hanya punya `&App`.
+pub type Hits = RefCell<HitMap>;
+
+#[derive(Default)]
+pub struct HitMap {
+    areas: Vec<Area>,
+    /// Ada dialog atau wizard di frame ini.
+    layered: bool,
+    /// Pane yang sedang digambar: `Key` / `Row` menjadi milik pane ini.
+    pane: Option<PaneId>,
+    /// Konfirmasi yang tampil: teksnya dan kapan pertama kali digambar.
+    confirm: Option<(String, Instant)>,
+    confirm_seen: bool,
+    /// Offset gulir tiap daftar dari frame sebelumnya, agar daftar tidak
+    /// melompat saat baris dipilih dengan mouse.
+    offsets: HashMap<&'static str, usize>,
+}
 
 impl HitMap {
-    pub fn clear(&mut self) {
-        self.0.clear();
+    /// Mulai frame baru. Offset dan waktu konfirmasi tetap diingat.
+    pub fn begin(&mut self) {
+        self.areas.clear();
+        self.layered = false;
+        self.pane = None;
+        self.confirm_seen = false;
+    }
+
+    pub fn end(&mut self) {
+        if !self.confirm_seen {
+            self.confirm = None;
+        }
+    }
+
+    /// Mulai lapisan baru: yang sudah terdaftar tidak bisa diklik lagi.
+    pub fn layer(&mut self, screen: Rect) {
+        self.layered = true;
+        self.pane = None;
+        self.push(screen, Hit::Block);
+    }
+
+    pub fn layered(&self) -> bool {
+        self.layered
+    }
+
+    pub fn set_pane(&mut self, id: Option<PaneId>) {
+        self.pane = id;
     }
 
     pub fn push(&mut self, r: Rect, hit: Hit) {
-        if !r.is_empty() {
-            self.0.push((r, hit));
+        self.push_area(r, hit, false);
+    }
+
+    fn push_area(&mut self, rect: Rect, hit: Hit, guarded: bool) {
+        if rect.is_empty() {
+            return;
         }
+        let hit = match (self.pane, hit) {
+            (Some(id), Hit::Key(k)) => Hit::PaneKey(id, k),
+            (Some(id), Hit::Row(i)) => Hit::PaneRow(id, i),
+            (_, h) => h,
+        };
+        self.areas.push(Area { rect, hit, guarded });
+    }
+
+    fn area_at(&self, x: u16, y: u16) -> Option<&Area> {
+        self.areas
+            .iter()
+            .rev()
+            .find(|a| a.rect.contains((x, y).into()))
     }
 
     /// Yang digambar terakhir berada paling atas.
     pub fn at(&self, x: u16, y: u16) -> Option<&Hit> {
-        self.0
-            .iter()
-            .rev()
-            .find(|(r, _)| r.contains((x, y).into()))
-            .map(|(_, h)| h)
+        self.area_at(x, y).map(|a| &a.hit)
     }
+
+    /// Titik ini tombol konfirmasi yang baru saja muncul.
+    fn too_soon(&self, x: u16, y: u16, now: Instant) -> bool {
+        self.area_at(x, y).is_some_and(|a| a.guarded)
+            && self
+                .confirm
+                .as_ref()
+                .is_some_and(|(_, since)| now.duration_since(*since) < REPEAT_CLICK)
+    }
+
+    fn see_confirm(&mut self, token: String) {
+        self.confirm_seen = true;
+        if self.confirm.as_ref().is_none_or(|(t, _)| *t != token) {
+            self.confirm = Some((token, Instant::now()));
+        }
+    }
+}
+
+/// Gambar daftar (tiap item satu baris) dan daftarkan barisnya. `name`
+/// membedakan offset gulir antar daftar.
+pub fn draw_list(
+    f: &mut Frame,
+    hits: &Hits,
+    name: &'static str,
+    list: List,
+    area: Rect,
+    len: usize,
+    selected: usize,
+) {
+    let mut map = hits.borrow_mut();
+    let height = area.height as usize;
+    // Daftar yang menyusut (mis. karena filter) tetap mengisi areanya.
+    let prev = map.offsets.get(name).copied().unwrap_or(0);
+    let offset = prev.min(len.saturating_sub(height));
+    let mut state = ListState::default()
+        .with_offset(offset)
+        .with_selected((len > 0).then(|| selected.min(len - 1)));
+    f.render_stateful_widget(list, area, &mut state);
+    map.offsets.insert(name, state.offset());
+    for (y, i) in (state.offset()..len).take(height).enumerate() {
+        map.push(line_at(area, y as u16), Hit::Row(i));
+    }
+}
+
+/// Baris ke-`i` dari `area`; kosong bila di luar area.
+pub fn line_at(area: Rect, i: u16) -> Rect {
+    if i >= area.height {
+        return Rect::new(area.x, area.y, 0, 0);
+    }
+    Rect::new(area.x, area.y + i, area.width, 1)
 }
 
 /// Satu baris teks yang sebagian span-nya bisa diklik.
@@ -59,6 +196,22 @@ impl HitMap {
 pub struct HitLine {
     pub spans: Vec<Span<'static>>,
     hits: Vec<(Range<usize>, Hit)>,
+    guard: Option<String>,
+}
+
+impl From<Vec<Span<'static>>> for HitLine {
+    fn from(spans: Vec<Span<'static>>) -> Self {
+        Self {
+            spans,
+            ..Default::default()
+        }
+    }
+}
+
+impl From<Span<'static>> for HitLine {
+    fn from(s: Span<'static>) -> Self {
+        vec![s].into()
+    }
 }
 
 impl HitLine {
@@ -90,6 +243,39 @@ impl HitLine {
         self.spans.iter().map(Span::width).sum()
     }
 
+    /// Tandai sebagai konfirmasi: tombolnya baru bisa diklik sesaat setelah
+    /// tampil, agar klik ganda pada pemicunya (atau prompt yang mendadak
+    /// muncul di bawah kursor) tidak langsung menyetujui. `token` membedakan
+    /// konfirmasi yang muncul berurutan.
+    pub fn guard(mut self, token: String) -> Self {
+        self.guard = Some(token);
+        self
+    }
+
+    /// Gambar rata kiri di baris pertama `area`; item yang tidak muat dibuang
+    /// utuh dari kanan.
+    pub fn draw(mut self, f: &mut Frame, area: Rect, hits: &Hits) {
+        let area = line_at(area, 0);
+        self.spans = fit_hints(Line::from(self.spans), area.width).spans;
+        let line = self.register(area, &mut hits.borrow_mut());
+        f.render_widget(Paragraph::new(line), area);
+    }
+
+    /// Gambar di tengah. Bila lebih lebar dari `area`, teksnya dibungkus ke
+    /// baris berikutnya dan tidak bisa diklik.
+    pub fn draw_centered(self, f: &mut Frame, area: Rect, hits: &Hits) {
+        let w = self.width() as u16;
+        if w > area.width {
+            let text = Paragraph::new(Line::from(self.spans));
+            f.render_widget(text.centered().wrap(Wrap { trim: true }), area);
+            return;
+        }
+        let mut row = line_at(area, 0);
+        row.x += row.width / 2 - w / 2;
+        row.width = w.min(row.width);
+        self.draw(f, row, hits);
+    }
+
     /// Daftarkan area klik untuk baris yang digambar rata kiri di `area`, lalu
     /// kembalikan barisnya. `spans` boleh sudah dipotong dari kanan; item yang
     /// terbuang atau di luar `area` tidak didaftarkan.
@@ -98,67 +284,205 @@ impl HitLine {
         for s in &self.spans {
             x.push(x[x.len() - 1] + s.width());
         }
+        let guarded = self.guard.is_some();
+        if let Some(token) = self.guard {
+            map.see_confirm(token);
+        }
         for (r, hit) in self.hits {
             if r.end > self.spans.len() {
                 continue;
             }
             let from = x[r.start].min(area.width as usize) as u16;
             let to = x[r.end].min(area.width as usize) as u16;
-            map.push(Rect::new(area.x + from, area.y, to - from, 1), hit);
+            map.push_area(Rect::new(area.x + from, area.y, to - from, 1), hit, guarded);
         }
         Line::from(self.spans)
     }
 }
 
 impl App {
-    /// Klik dan roda pada tab bar dan status bar. `true` bila event dipakai.
+    /// Klik dan roda pada area di peta klik. `true` bila event dipakai.
     pub(crate) fn hit_mouse(&mut self, m: &MouseEvent) -> bool {
         // Drag yang sedang berjalan tetap milik pemisah / seleksi.
-        let delta = match m.kind {
-            MouseEventKind::Down(_) => 0,
-            MouseEventKind::ScrollUp => -1,
-            MouseEventKind::ScrollDown => 1,
-            _ => return false,
-        };
-        if delta != 0 {
-            if m.row != 0 || self.tabs.is_empty() {
-                return false;
+        match m.kind {
+            MouseEventKind::Down(b) => self.hit_down(b, m.column, m.row),
+            MouseEventKind::ScrollUp => self.hit_wheel(false, m.column, m.row),
+            MouseEventKind::ScrollDown => self.hit_wheel(true, m.column, m.row),
+            _ => false,
+        }
+    }
+
+    fn hit_wheel(&mut self, down: bool, x: u16, y: u16) -> bool {
+        let code = if down { KeyCode::Down } else { KeyCode::Up };
+        let hit = self.hits.borrow().at(x, y).cloned();
+        match hit {
+            Some(Hit::Row(_)) => {
+                for _ in 0..WHEEL {
+                    self.on_key(KeyEvent::from(code));
+                }
             }
-            self.copy = None;
-            self.cycle(delta);
+            Some(Hit::PaneRow(id, _)) => self.pane_hit_key(id, KeyEvent::from(code)),
+            Some(Hit::WizPick(field, _)) => {
+                let c = self.wizard_choices();
+                if let Some(w) = &mut self.wizard {
+                    w.scroll_choice(field, down, &c);
+                }
+            }
+            _ if y == 0 && !self.tabs.is_empty() && !self.hits.borrow().layered() => {
+                self.copy = None;
+                self.cycle(if down { 1 } else { -1 });
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn hit_down(&mut self, button: MouseButton, x: u16, y: u16) -> bool {
+        let now = Instant::now();
+        let hit = {
+            let map = self.hits.borrow();
+            let Some(hit) = map.at(x, y).cloned() else {
+                return false;
+            };
+            if map.too_soon(x, y, now) {
+                return true;
+            }
+            hit
+        };
+        match (button, &hit) {
+            (MouseButton::Left, _) | (MouseButton::Middle, Hit::Tab(_)) => {}
+            _ => return true,
+        }
+        let recent = |t: Instant| now.duration_since(t) < REPEAT_CLICK;
+        // Baris daftar: klik kedua berarti klik ganda, bukan pengulangan.
+        if let Hit::Row(i) = hit {
+            let double = self
+                .row_click
+                .take()
+                .is_some_and(|(t, j)| j == i && recent(t));
+            self.hit_click = Some((now, (x, y)));
+            self.click_row(i, double, now);
             return true;
         }
-        let Some(hit) = self.hits.borrow().at(m.column, m.row).cloned() else {
-            return false;
-        };
-        let now = Instant::now();
-        let at = (m.column, m.row);
         let repeat = self
             .hit_click
-            .is_some_and(|(t, p)| p == at && now.duration_since(t) < REPEAT_CLICK);
-        self.hit_click = Some((now, at));
+            .is_some_and(|(t, p)| p == (x, y) && recent(t));
+        self.hit_click = Some((now, (x, y)));
         if repeat {
             return true;
         }
-        match (m.kind, hit) {
-            (MouseEventKind::Down(MouseButton::Left), hit) => {
-                self.prefix.disarm();
-                match hit {
-                    Hit::Tab(i) => {
-                        self.copy = None;
-                        self.goto_tab(i + 1);
-                    }
-                    Hit::Run(a) => {
-                        self.copy = None;
-                        self.run_action(a);
-                    }
-                    Hit::Key(k) => self.on_key(k),
+        self.prefix.disarm();
+        match hit {
+            Hit::Tab(i) if button == MouseButton::Middle => self.close_clicked_tab(i),
+            Hit::Tab(i) => {
+                self.copy = None;
+                self.goto_tab(i + 1);
+            }
+            Hit::Run(a) => {
+                self.copy = None;
+                self.run_action(a);
+            }
+            Hit::Key(k) => self.on_key(k),
+            Hit::PaneKey(id, k) => self.pane_hit_key(id, k),
+            Hit::PaneRow(id, i) => {
+                self.focus_pane(id);
+                self.select_snippet_host(id, i);
+            }
+            Hit::Field(i) => self.focus_field(i),
+            Hit::Manage(kind) => self.open_manager(kind),
+            Hit::WizField(field) => {
+                if let Some(w) = &mut self.wizard {
+                    w.focus = field;
                 }
             }
-            (MouseEventKind::Down(MouseButton::Middle), Hit::Tab(i)) => self.close_clicked_tab(i),
-            _ => {}
+            Hit::WizPick(field, i) => {
+                let c = self.wizard_choices();
+                if let Some(w) = &mut self.wizard {
+                    w.pick(field, i, &c);
+                }
+            }
+            Hit::Row(_) | Hit::Block => {}
         }
         true
+    }
+
+    /// Kirim tombol ke pane `id`, seolah pane itu sedang difokus.
+    fn pane_hit_key(&mut self, id: PaneId, k: KeyEvent) {
+        self.copy = None;
+        self.focus_pane(id);
+        self.on_key(k);
+    }
+
+    /// Klik baris daftar di dialog teratas: pilih; klik ganda = `Enter`.
+    /// Palette langsung menjalankan, daftar bercentang mengubah centangnya.
+    fn click_row(&mut self, i: usize, double: bool, now: Instant) {
+        let enter = KeyEvent::from(KeyCode::Enter);
+        let space = KeyEvent::from(KeyCode::Char(' '));
+        match &mut self.modal {
+            Some(Modal::Palette(p)) => {
+                p.selected = i;
+                return self.on_key(enter);
+            }
+            Some(Modal::Import(d)) => {
+                d.selected = i;
+                if !double {
+                    self.on_key(space);
+                }
+                // `Space` maju satu baris; dengan mouse pilihan tetap di sini.
+                if let Some(Modal::Import(d)) = &mut self.modal {
+                    d.selected = i;
+                }
+                self.row_click = Some((now, i));
+                return;
+            }
+            Some(Modal::Snippets(p)) if p.picker.is_some() => {
+                if let Some(pk) = &mut p.picker {
+                    pk.selected = i;
+                }
+                if !double {
+                    self.on_key(space);
+                }
+                if let Some(Modal::Snippets(p)) = &mut self.modal
+                    && let Some(pk) = &mut p.picker
+                {
+                    pk.selected = i;
+                }
+                self.row_click = Some((now, i));
+                return;
+            }
+            Some(Modal::Snippets(p)) => {
+                p.filtering = false;
+                p.selected = i;
+            }
+            Some(Modal::History(p)) => p.selected = i,
+            Some(Modal::Forwards(p)) => p.selected = i,
+            Some(Modal::Workspaces(p)) => p.selected = i,
+            Some(Modal::Manager(m)) => m.selected = i,
+            _ => return,
+        }
+        if double {
+            self.on_key(enter);
+        } else {
+            self.row_click = Some((now, i));
+        }
+    }
+
+    fn focus_field(&mut self, i: usize) {
+        let focus = |f: &mut Form| f.focus = i.min(f.fields.len().saturating_sub(1));
+        match &mut self.modal {
+            Some(Modal::Form(f)) => focus(f),
+            Some(Modal::Manager(Manager { form: Some(f), .. })) => focus(f),
+            Some(Modal::Forwards(p)) => p.form.iter_mut().for_each(focus),
+            Some(Modal::Workspaces(p)) => p.form.iter_mut().for_each(focus),
+            Some(Modal::Snippets(p)) => match (&mut p.form, &mut p.vars) {
+                (Some(f), _) => focus(f),
+                (None, Some(v)) => v.focus = i.min(v.inputs.len().saturating_sub(1)),
+                _ => {}
+            },
+            Some(Modal::VaultPassword(m)) => m.focus = i.min(2),
+            Some(Modal::Vault(m)) if m.create => m.focus = i.min(1),
+            _ => {}
+        }
     }
 
     /// Tutup tab ke-`i` tanpa meninggalkan tab yang sedang dilihat.
@@ -199,7 +523,37 @@ mod tests {
         _dir: tempfile::TempDir,
     }
 
+    const LEFT: MouseEventKind = MouseEventKind::Down(MouseButton::Left);
+
     impl Ui {
+        /// Baris pertama yang memuat `text`.
+        fn row_of(&self, text: &str) -> u16 {
+            let buf = self.term.backend().buffer();
+            (0..H)
+                .find(|y| {
+                    let line: String = (0..W).map(|x| buf[(x, *y)].symbol()).collect();
+                    line.contains(text)
+                })
+                .unwrap_or_else(|| panic!("{text:?} tidak tampil"))
+        }
+
+        fn shows(&self, text: &str) -> bool {
+            let buf = self.term.backend().buffer();
+            (0..H).any(|y| {
+                let line: String = (0..W).map(|x| buf[(x, y)].symbol()).collect();
+                line.contains(text)
+            })
+        }
+
+        fn press(&mut self, text: &str) {
+            self.click(text, self.row_of(text));
+        }
+
+        fn key(&mut self, code: KeyCode) {
+            self.app.on_key(KeyEvent::from(code));
+            self.draw();
+        }
+
         fn new(settings: &str, tabs: usize) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let p = |s: &str| dir.path().join(s);
@@ -382,7 +736,201 @@ mod tests {
         assert_eq!((ui.app.tabs.len(), ui.app.view), (1, View::Hosts));
         // Tanpa wizard, klik yang sama memilih kartu.
         ui.app.wizard = None;
+        ui.draw();
         ui.mouse(down, r.x + 1, r.y + 1);
         assert_eq!(ui.app.list.selected_index(), i);
+    }
+    /// Tunggu sampai klik berikutnya tidak dianggap pengulangan.
+    async fn settle() {
+        tokio::time::sleep(REPEAT_CLICK + Duration::from_millis(20)).await;
+    }
+
+    fn with_snippets(ui: &mut Ui, n: usize) {
+        for i in 0..n {
+            let sn = shelm_core::Snippet {
+                name: format!("snip-{i:02}"),
+                script: if i == 0 { "rm -rf /tmp/x" } else { "uptime" }.into(),
+                ..Default::default()
+            };
+            ui.app.snippets.snippets.insert(format!("s{i:02}"), sn);
+        }
+    }
+
+    fn snip(ui: &Ui) -> &crate::snip_ui::SnipPanel {
+        match &ui.app.modal {
+            Some(Modal::Snippets(p)) => p,
+            _ => panic!("panel snippet tidak terbuka"),
+        }
+    }
+
+    #[tokio::test]
+    async fn new_confirmation_ignores_early_clicks() {
+        let mut ui = Ui::new("", 0);
+        ui.key(KeyCode::Char('d'));
+        let n = ui.app.file.hosts.len();
+        ui.press("yes");
+        assert!(ui.app.modal.is_some(), "klik terlalu cepat harus diabaikan");
+        settle().await;
+        ui.press("yes");
+        assert!(ui.app.modal.is_none());
+        assert_eq!(ui.app.file.hosts.len(), n - 1);
+    }
+
+    #[tokio::test]
+    async fn form_fields_and_buttons() {
+        let mut ui = Ui::new("", 0);
+        ui.key(KeyCode::Char('e'));
+        let focus = |ui: &Ui| match &ui.app.modal {
+            Some(Modal::Form(f)) => f.labels[f.focus].to_string(),
+            _ => panic!("form tidak terbuka"),
+        };
+        ui.press("Tags");
+        assert_eq!(focus(&ui), "Tags");
+        // Di luar dialog: tidak menutup dan tidak menyentuh kartu.
+        ui.mouse(LEFT, 0, 5);
+        assert_eq!(focus(&ui), "Tags");
+        ui.press("cancel");
+        assert!(ui.app.modal.is_none());
+    }
+
+    #[tokio::test]
+    async fn list_click_matches_scrolled_rows() {
+        let mut ui = Ui::new("", 0);
+        with_snippets(&mut ui, 40);
+        ui.key(KeyCode::Char('X'));
+        let y = ui.row_of("snip-03");
+        for _ in 0..8 {
+            ui.mouse(MouseEventKind::ScrollDown, 40, y);
+        }
+        assert_eq!(snip(&ui).selected, 24);
+        assert!(!ui.shows("snip-03"));
+        // Klik baris di tengah: tepat baris itu, tanpa daftar melompat.
+        let y = ui.row_of("snip-20");
+        ui.press("snip-20");
+        assert_eq!(snip(&ui).selected, 20);
+        assert_eq!(ui.row_of("snip-20"), y);
+        // Klik kedua = Enter: pemilih host terbuka.
+        ui.press("snip-20");
+        assert!(snip(&ui).picker.is_some());
+        let checked = |ui: &Ui| snip(ui).picker.as_ref().unwrap().checked.len();
+        // Host terpilih di daftar (db) sudah tercentang.
+        assert_eq!(checked(&ui), 1);
+        ui.press("] web");
+        assert_eq!(checked(&ui), 2);
+        settle().await;
+        ui.press("] web");
+        assert_eq!(checked(&ui), 1);
+    }
+
+    #[tokio::test]
+    async fn risky_snippet_needs_a_deliberate_click() {
+        let mut ui = Ui::new("", 1);
+        with_snippets(&mut ui, 3);
+        ui.app.view = View::Tab(0);
+        ui.app.run_action(Action::Snippets);
+        // Seolah tab ini punya sesi hidup.
+        if let Some(Modal::Snippets(p)) = &mut ui.app.modal {
+            p.in_tab = true;
+        }
+        ui.draw();
+        ui.press("snip-00");
+        ui.press("snip-00");
+        assert!(snip(&ui).confirm_run.is_some());
+        // Klik ketiga di baris yang sama, dan klik dini di "yes".
+        ui.press("snip-00");
+        ui.press("yes");
+        assert!(snip(&ui).confirm_run.is_some());
+        settle().await;
+        ui.mouse(MouseEventKind::ScrollDown, 40, ui.row_of("snip-01"));
+        assert!(snip(&ui).confirm_run.is_some());
+        ui.press("cancel");
+        assert!(snip(&ui).confirm_run.is_none());
+    }
+
+    #[tokio::test]
+    async fn palette_runs_on_one_click() {
+        let mut ui = Ui::new("", 0);
+        ui.key(KeyCode::Char(':'));
+        for c in "connection history".chars() {
+            ui.key(KeyCode::Char(c));
+        }
+        let y = ui.row_of("Connection history");
+        ui.click("Connection history", y);
+        assert!(matches!(ui.app.modal, Some(Modal::History(_))));
+    }
+
+    #[tokio::test]
+    async fn wizard_choices_and_steps() {
+        let mut ui = Ui::new("", 0);
+        ui.key(KeyCode::Char('n'));
+        ui.press("Address ");
+        for c in "192.0.2.7".chars() {
+            ui.key(KeyCode::Char(c));
+        }
+        assert_eq!(ui.app.wizard.as_ref().unwrap().address.text(), "192.0.2.7");
+        ui.press("next");
+        ui.press("Local key file");
+        let w = ui.app.wizard.as_ref().unwrap();
+        assert_eq!((w.step, w.method, w.focus), (1, 3, Field::Method));
+        ui.press("Key file ");
+        assert_eq!(ui.app.wizard.as_ref().unwrap().focus, Field::KeyPath);
+        ui.mouse(MouseEventKind::ScrollUp, 40, ui.row_of("Generate new key"));
+        let w = ui.app.wizard.as_ref().unwrap();
+        assert_eq!((w.method, w.focus), (2, Field::Method));
+        ui.press("back");
+        assert_eq!(ui.app.wizard.as_ref().unwrap().step, 0);
+    }
+
+    #[tokio::test]
+    async fn manager_tabs_and_help() {
+        let mut ui = Ui::new("", 0);
+        ui.app.open_manager(ManageKind::Groups);
+        ui.draw();
+        ui.press("Keychain");
+        assert!(matches!(&ui.app.modal, Some(Modal::Manager(m)) if m.kind == ManageKind::Keys));
+        ui.app.modal = Some(Modal::Help);
+        ui.draw();
+        ui.mouse(LEFT, 1, 1);
+        assert!(ui.app.modal.is_none());
+    }
+
+    #[tokio::test]
+    async fn pane_buttons_focus_their_pane() {
+        let mut ui = Ui::new("", 1);
+        let e = ui.app.list.entries[1].clone();
+        let tab = &mut ui.app.tabs[0];
+        tab.panes.push(Pane::new(9, &e, PaneKind::Terminal));
+        tab.layout.split(1, crate::layout::SplitDir::Vertical, 9);
+        tab.panes[1].state = crate::tabs::PaneState::Ended {
+            msg: "gone".into(),
+            restorable: false,
+        };
+        ui.app.view = View::Tab(0);
+        ui.draw();
+        assert_eq!(ui.app.tabs[0].focus, 1);
+        ui.press("close  ");
+        assert_eq!(ui.app.tabs[0].panes.len(), 1);
+        assert_eq!(ui.app.tabs[0].panes[0].id, 1);
+    }
+
+    #[tokio::test]
+    async fn stale_frame_is_ignored() {
+        let mut ui = Ui::new("", 1);
+        let x = ui.find("1:", 0);
+        // Dialog terbuka, tetapi belum digambar.
+        ui.app.modal = Some(Modal::Help);
+        ui.mouse(LEFT, x, 0);
+        assert_eq!(ui.app.view, View::Hosts);
+        assert!(ui.app.modal.is_some());
+    }
+
+    #[tokio::test]
+    async fn closing_a_tab_ends_its_history() {
+        let mut ui = Ui::new("", 1);
+        ui.app.history_start(1);
+        ui.app.close_tab(0);
+        let text = std::fs::read_to_string(ui.app.paths.history_file()).unwrap();
+        assert_eq!(text.lines().count(), 2, "{text}");
+        assert!(ui.app.history_open.is_empty());
     }
 }

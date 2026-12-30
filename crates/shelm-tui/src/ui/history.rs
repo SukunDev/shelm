@@ -5,12 +5,13 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{List, ListItem, ListState, Paragraph};
+use ratatui::widgets::{List, ListItem, Paragraph};
 use shelm_core::history::{Kind, Status};
 
-use super::{accent, dialog, dim, fit_hints, hints, input_line};
+use super::{YES_NO, accent, confirm, dialog, dim, hints, input_line};
 use crate::app::App;
 use crate::history_ui::{HistoryPanel, human_duration};
+use crate::hits::{Hit, draw_list, line_at};
 
 impl App {
     pub(super) fn draw_history(&self, f: &mut Frame, p: &HistoryPanel, area: Rect) {
@@ -82,12 +83,15 @@ impl App {
                     ]))
                 })
                 .collect();
-            let sel = p.selected.min(rows.len().saturating_sub(1));
-            let mut state = ListState::default().with_selected(Some(sel));
-            f.render_stateful_widget(
-                List::new(items).highlight_style(Style::new().bg(theme::selection())),
+            let list = List::new(items).highlight_style(Style::new().bg(theme::selection()));
+            draw_list(
+                f,
+                &self.hits,
+                "history",
+                list,
                 list_area,
-                &mut state,
+                rows.len(),
+                p.selected,
             );
         }
         let foot_line = if p.confirm_clear {
@@ -95,26 +99,21 @@ impl App {
                 1 => "Clear 1 history entry? ".to_string(),
                 n => format!("Clear all {n} history entries? "),
             };
-            Line::from(vec![
-                Span::styled(what, Style::new().fg(theme::warn())),
-                Span::styled("y", Style::new().fg(accent())),
-                Span::raw(" yes  "),
-                Span::styled("n", Style::new().fg(accent())),
-                Span::raw(" cancel"),
-            ])
-        } else {
-            fit_hints(
-                Line::from(hints(&[
-                    ("Enter", "connect"),
-                    ("↑↓", "move"),
-                    ("type", "filter"),
-                    ("Ctrl+D", "clear all"),
-                    ("Esc", "close"),
-                ])),
-                foot.width,
+            self.hits.borrow_mut().push(list_area, Hit::Block);
+            confirm(
+                vec![Span::styled(what, Style::new().fg(theme::warn()))],
+                &YES_NO,
             )
+        } else {
+            hints(&[
+                ("Enter", "connect"),
+                ("↑↓", "move"),
+                ("type", "filter"),
+                ("Ctrl+D", "clear all"),
+                ("Esc", "close"),
+            ])
         };
-        f.render_widget(Paragraph::new(vec![Line::raw(""), foot_line]), foot);
+        foot_line.draw(f, line_at(foot, 1), &self.hits);
     }
 }
 

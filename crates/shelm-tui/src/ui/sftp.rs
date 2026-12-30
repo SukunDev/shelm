@@ -1,9 +1,10 @@
 //! Pane SFTP dua panel beserta baris transfer.
 
 use super::theme;
-use super::{accent, dim, hints, key, tilde};
+use super::{YES_NO, accent, confirm, dim, hints, tilde};
 use std::sync::atomic::Ordering;
 
+use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
@@ -11,6 +12,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, List, ListItem, ListState, Paragraph, Wrap};
 
 use crate::app::App;
+use crate::hits::{Hit, HitLine, Hits};
 use crate::sftp_ui::{
     LOCAL, REMOTE, Row as FileRow, SftpInput, SftpView, Transfer, TransferState, format_time,
     human_size,
@@ -27,7 +29,7 @@ impl App {
         ])
         .areas(r);
         if let Some(vw) = &v.viewer {
-            draw_viewer(f, vw, panels, bottom, focused);
+            draw_viewer(f, vw, panels, bottom, focused, &self.hits);
         } else {
             let [left, right] =
                 Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
@@ -44,10 +46,10 @@ impl App {
             let done = t.progress.done_bytes.load(Ordering::Relaxed);
             let pct = (done * 100).checked_div(total).unwrap_or(0);
             let arrow = if t.upload { "↑" } else { "↓" };
-            let mut spans = vec![Span::styled(
+            let mut spans = HitLine::from(Span::styled(
                 format!(" {arrow} "),
                 Style::new().fg(accent()).bold(),
-            )];
+            ));
             match &t.state {
                 // Verifikasi checksum setelah resume (M44).
                 TransferState::Running if t.progress.verifying.load(Ordering::Relaxed) => {
@@ -118,12 +120,14 @@ impl App {
                         Style::new().fg(theme::danger()),
                     ));
                     if !t.retry.is_empty() {
-                        spans.push(Span::styled("T copy again  ", Style::new().fg(accent())));
+                        let again = Hit::Key(KeyEvent::from(KeyCode::Char('T')));
+                        let text = Span::styled("T copy again  ", Style::new().fg(accent()));
+                        spans.push_hit([text], Some(again));
                     }
                 }
             }
             spans.push(Span::styled(t.label.clone(), dim()));
-            f.render_widget(Paragraph::new(Line::from(spans)), row);
+            spans.draw(f, row, &self.hits);
         }
 
         if v.viewer.is_some() {
@@ -150,51 +154,40 @@ impl App {
                     bottom.x + label.chars().count() as u16 + cur as u16,
                     bottom.y,
                 ));
-                Line::from(vec![
+                HitLine::from(vec![
                     Span::styled(label, Style::new().fg(theme::warn()).bold()),
                     Span::raw(text),
                 ])
             }
-            Some(SftpInput::ConfirmDelete(items)) => Line::from(vec![
-                Span::styled(
+            Some(SftpInput::ConfirmDelete(items)) => confirm(
+                vec![Span::styled(
                     if items.len() == 1 {
                         " Delete 1 item and its contents? ".to_string()
                     } else {
                         format!(" Delete {} items and their contents? ", items.len())
                     },
                     Style::new().fg(theme::danger()).bold(),
-                ),
-                key("y"),
-                Span::raw(" yes  "),
-                key("n"),
-                Span::raw(" cancel"),
-            ]),
-            Some(SftpInput::ConfirmOverwrite { clash, .. }) => Line::from(vec![
-                Span::styled(
+                )],
+                &YES_NO,
+            ),
+            Some(SftpInput::ConfirmOverwrite { clash, .. }) => confirm(
+                vec![Span::styled(
                     format!(
                         " {} already at destination. ",
                         crate::plural(*clash, "item", "")
                     ),
                     Style::new().fg(theme::warn()).bold(),
-                ),
-                key("o"),
-                Span::raw(" overwrite  "),
-                key("r"),
-                Span::raw(" resume  "),
-                key("Esc"),
-                Span::raw(" cancel"),
-            ]),
-            Some(SftpInput::EditConflict(job)) => Line::from(vec![
-                Span::styled(
+                )],
+                &[("o", "overwrite"), ("r", "resume"), ("Esc", "cancel")],
+            ),
+            Some(SftpInput::EditConflict(job)) => confirm(
+                vec![Span::styled(
                     format!(" {} changed on server since opened. ", job.name()),
                     Style::new().fg(theme::warn()).bold(),
-                ),
-                key("o"),
-                Span::raw(" overwrite  "),
-                key("Esc"),
-                Span::raw(" cancel (keep local copy)"),
-            ]),
-            None => Line::from(hints(&[
+                )],
+                &[("o", "overwrite"), ("Esc", "cancel (keep local copy)")],
+            ),
+            None => hints(&[
                 ("Tab", "switch panel"),
                 ("Enter/⌫", "open/up"),
                 ("Space", "mark"),
@@ -209,9 +202,9 @@ impl App {
                 ("/", "filter"),
                 (".", "hidden"),
                 ("C", "cancel transfer"),
-            ])),
+            ]),
         };
-        f.render_widget(Paragraph::new(super::fit_hints(line, bottom.width)), bottom);
+        line.draw(f, bottom, &self.hits);
         if let (Some(pos), true) = (cursor, focused) {
             f.set_cursor_position(pos);
         }
@@ -366,7 +359,14 @@ impl App {
 }
 
 /// Viewer read-only di area panel; baris bawah berisi pencarian atau status.
-fn draw_viewer(f: &mut Frame, vw: &crate::viewer::Viewer, area: Rect, bottom: Rect, focused: bool) {
+fn draw_viewer(
+    f: &mut Frame,
+    vw: &crate::viewer::Viewer,
+    area: Rect,
+    bottom: Rect,
+    focused: bool,
+    hits: &Hits,
+) {
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(Style::new().fg(accent()))
@@ -427,7 +427,7 @@ fn draw_viewer(f: &mut Frame, vw: &crate::viewer::Viewer, area: Rect, bottom: Re
         let label = " Search: ";
         let (text, cur) = input.view(bottom.width.saturating_sub(label.len() as u16 + 2) as usize);
         cursor = Some((bottom.x + label.len() as u16 + cur as u16, bottom.y));
-        Line::from(vec![
+        HitLine::from(vec![
             Span::styled(label, Style::new().fg(theme::warn()).bold()),
             Span::raw(text),
         ])
@@ -441,10 +441,10 @@ fn draw_viewer(f: &mut Frame, vw: &crate::viewer::Viewer, area: Rect, bottom: Re
             .unwrap_or(first)
             .max(first);
         let more = if vw.indexing().is_some() { "+" } else { "" };
-        let mut spans = vec![Span::styled(
+        let mut spans = HitLine::from(Span::styled(
             format!(" {first}–{last} of {total}{more} "),
             Style::new().fg(accent()),
-        )];
+        ));
         if let Some(pct) = vw.indexing() {
             spans.push(Span::styled(format!("indexing {pct}% "), dim()));
         }
@@ -469,10 +469,10 @@ fn draw_viewer(f: &mut Frame, vw: &crate::viewer::Viewer, area: Rect, bottom: Re
             keys.push(("w", wrap_hint));
         }
         keys.extend([("/", "search"), ("n/N", "next/prev"), ("q", "close")]);
-        spans.extend(hints(&keys));
-        Line::from(spans)
+        spans.append(hints(&keys));
+        spans
     };
-    f.render_widget(Paragraph::new(super::fit_hints(line, bottom.width)), bottom);
+    line.draw(f, bottom, hits);
     if let (Some(pos), true) = (cursor, focused) {
         f.set_cursor_position(pos);
     }

@@ -4,13 +4,15 @@ use super::theme;
 use super::wizard::expand_key;
 use super::{accent, centered, dim, hints, tilde};
 
+use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Padding, Paragraph};
+use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, Padding, Paragraph};
 
 use crate::app::App;
+use crate::hits::{Hit, HitLine, draw_list, line_at};
 
 impl App {
     pub(super) fn draw_import(
@@ -128,9 +130,15 @@ impl App {
             })
             .collect();
         let list = List::new(items).highlight_style(Style::new().bg(theme::selection()));
-        let mut state = ListState::default()
-            .with_selected(Some(d.selected.min(d.hosts.len().saturating_sub(1))));
-        f.render_stateful_widget(list, list_area, &mut state);
+        draw_list(
+            f,
+            &self.hits,
+            "import",
+            list,
+            list_area,
+            d.hosts.len(),
+            d.selected,
+        );
         let keys_state = if d.import_keys {
             Span::styled(
                 "[x] import key files to keychain",
@@ -150,12 +158,10 @@ impl App {
             ("Enter", "import"),
             ("Esc", "cancel"),
         ]);
-        f.render_widget(
-            Paragraph::new(vec![
-                Line::from(keys_state),
-                super::fit_hints(Line::from(l2), foot.width),
-            ]),
-            foot,
-        );
+        let mut keys_line = HitLine::default();
+        let import_keys = Hit::Key(KeyEvent::from(KeyCode::Char('K')));
+        keys_line.push_hit([keys_state], Some(import_keys));
+        keys_line.draw(f, line_at(foot, 0), &self.hits);
+        l2.draw(f, line_at(foot, 1), &self.hits);
     }
 }

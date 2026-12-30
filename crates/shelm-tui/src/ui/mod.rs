@@ -18,16 +18,16 @@ mod workspaces;
 use crate::session_log::is_logging;
 use dialogs::{draw_form, draw_prompt, draw_vault_modal};
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span, Text};
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
 use crate::actions::{Action, Scope};
 use crate::app::{App, Modal, View};
-use crate::hits::{Hit, HitLine};
+use crate::hits::{Hit, HitLine, line_at};
 use crate::tabs::TabStatus;
 use crate::textinput::LineInput;
 
@@ -44,7 +44,7 @@ impl App {
     }
 
     pub(crate) fn draw(&self, f: &mut Frame) {
-        self.hits.borrow_mut().clear();
+        self.hits.borrow_mut().begin();
         let area = f.area();
         let [top, body, bottom] = Layout::vertical([
             Constraint::Length(1),
@@ -59,14 +59,18 @@ impl App {
         }
         self.draw_status(f, bottom);
         if self.wizard.is_some() {
+            self.hits.borrow_mut().layer(area);
             self.draw_wizard(f, area);
         }
         if let Some(m) = &self.modal {
+            self.hits.borrow_mut().layer(area);
             self.draw_modal(f, m, area);
         }
         if let Some(p) = self.prompts.front() {
-            draw_prompt(f, p, area);
+            self.hits.borrow_mut().layer(area);
+            draw_prompt(f, p, area, &self.hits);
         }
+        self.hits.borrow_mut().end();
     }
 
     fn draw_tabs(&self, f: &mut Frame, area: Rect) {
@@ -323,36 +327,33 @@ impl App {
                 }
             }
         }
-        s.spans = fit_hints(Line::from(s.spans), area.width).spans;
-        let line = s.register(area, &mut self.hits.borrow_mut());
-        f.render_widget(Paragraph::new(line), area);
+        s.draw(f, area, &self.hits);
     }
 
     fn draw_modal(&self, f: &mut Frame, m: &Modal, area: Rect) {
         match m {
-            Modal::Form(form) => draw_form(f, form, area, self.prompts.is_empty()),
+            Modal::Form(form) => draw_form(f, form, area, self.prompts.is_empty(), &self.hits),
             Modal::Manager(m) => self.draw_manager(f, m, area),
             Modal::Confirm { message, action } => {
                 let r = centered(area, (message.chars().count() as u16 + 8).max(36), 5);
                 f.render_widget(Clear, r);
-                let mut keys = vec![key("y"), Span::raw(" yes    ")];
+                let mut keys = vec![("y", "yes")];
                 if matches!(action, crate::app::ConfirmAction::Quit) && self.open_pane_count() > 0 {
-                    keys.extend([key("d"), Span::raw(" quit & discard    ")]);
+                    keys.push(("d", "quit & discard"));
                 }
-                keys.extend([key("n"), Span::raw(" cancel")]);
-                let text = Text::from(vec![
-                    Line::raw(message.clone()),
-                    Line::raw(""),
-                    Line::from(keys),
-                ]);
+                keys.push(("n", "cancel"));
                 let block = Block::bordered()
                     .border_type(BorderType::Rounded)
                     .border_style(Style::new().fg(theme::warn()))
                     .title(" Confirm ");
-                f.render_widget(Paragraph::new(text).centered().block(block), r);
+                let inner = block.inner(r);
+                f.render_widget(Paragraph::new(message.as_str()).centered().block(block), r);
+                buttons(Vec::new(), "    ", &keys)
+                    .guard(message.clone())
+                    .draw_centered(f, line_at(inner, 2), &self.hits);
             }
-            Modal::Vault(m) => draw_vault_modal(f, m, area),
-            Modal::VaultPassword(m) => dialogs::draw_password_modal(f, m, area),
+            Modal::Vault(m) => draw_vault_modal(f, m, area, &self.hits),
+            Modal::VaultPassword(m) => dialogs::draw_password_modal(f, m, area, &self.hits),
             Modal::Forwards(p) => self.draw_forwards(f, p, area),
             Modal::Workspaces(p) => self.draw_workspaces(f, p, area),
             Modal::Update(p) => self.draw_update(f, p, area),
@@ -361,6 +362,9 @@ impl App {
             Modal::Palette(p) => self.draw_palette(f, p, area),
             Modal::History(p) => self.draw_history(f, p, area),
             Modal::Help => {
+                // Klik di mana pun menutup bantuan, sama dengan tombol apa pun.
+                let any = Hit::Key(KeyEvent::from(KeyCode::Esc));
+                self.hits.borrow_mut().push(area, any);
                 let rows = self.help_rows();
                 let to_line = |(k, d): &(String, String)| -> Line<'static> {
                     if d.is_empty() {
@@ -735,22 +739,80 @@ fn key(k: &str) -> Span<'_> {
     Span::styled(k, Style::new().fg(accent()).add_modifier(Modifier::BOLD))
 }
 
-/// "k1 desk1 · k2 desk2" untuk status bar.
-fn hints<'a>(items: &[(&'a str, &'a str)]) -> Vec<Span<'a>> {
-    let mut out = vec![Span::raw(" ")];
+/// Tombol untuk label petunjuk (`Enter`, `Ctrl+S`, `n`, …). `None` untuk
+/// label yang mewakili beberapa tombol (`↑↓`, `hjkl`, `n e d`).
+fn label_key(label: &str) -> Option<KeyEvent> {
+    let code = match label {
+        "Enter" | "⏎" | "Enter/m" | "e/Enter" => KeyCode::Enter,
+        "Esc" => KeyCode::Esc,
+        "Tab" => KeyCode::Tab,
+        "Space" => KeyCode::Char(' '),
+        _ => {
+            let (s, mods) = match label.strip_prefix("Ctrl+") {
+                Some(s) => (s, KeyModifiers::CONTROL),
+                None => (label, KeyModifiers::NONE),
+            };
+            let mut chars = s.chars();
+            let (Some(c), None) = (chars.next(), chars.next()) else {
+                return None;
+            };
+            if !c.is_ascii_graphic() {
+                return None;
+            }
+            let c = if mods.is_empty() {
+                c
+            } else {
+                c.to_ascii_lowercase()
+            };
+            return Some(KeyEvent::new(KeyCode::Char(c), mods));
+        }
+    };
+    Some(KeyEvent::from(code))
+}
+
+fn push_key(line: &mut HitLine, k: &str, text: Span<'static>) {
+    let k = k.to_string();
+    let hit = label_key(&k).map(Hit::Key);
+    let style = Style::new().fg(accent()).add_modifier(Modifier::BOLD);
+    line.push_hit([Span::styled(k, style), text], hit);
+}
+
+/// "k1 desk1 · k2 desk2"; tiap item bisa diklik.
+fn hints(items: &[(&str, &str)]) -> HitLine {
+    let mut out = HitLine::from(Span::raw(" "));
     for (i, (k, d)) in items.iter().enumerate() {
         if i > 0 {
             out.push(Span::styled(" · ", dim()));
         }
-        out.push(key(k));
-        out.push(Span::styled(format!(" {d}"), dim()));
+        push_key(&mut out, k, Span::styled(format!(" {d}"), dim()));
     }
     out
 }
 
+/// Tombol dialog: `lead`, lalu "k1 teks1<sep>k2 teks2".
+fn buttons(lead: Vec<Span<'static>>, sep: &'static str, items: &[(&str, &str)]) -> HitLine {
+    let mut out = HitLine::from(lead);
+    for (i, (k, d)) in items.iter().enumerate() {
+        if i > 0 {
+            out.push(Span::raw(sep));
+        }
+        push_key(&mut out, k, Span::raw(format!(" {d}")));
+    }
+    out
+}
+
+/// Konfirmasi satu baris; pertanyaannya sekaligus menjadi penanda untuk
+/// [`HitLine::guard`].
+fn confirm(lead: Vec<Span<'static>>, items: &[(&str, &str)]) -> HitLine {
+    let token = lead.iter().map(|s| s.content.as_ref()).collect();
+    buttons(lead, "  ", items).guard(token)
+}
+
+const YES_NO: [(&str, &str); 2] = [("y", "yes"), ("n", "cancel")];
+
 /// Bar hint satu baris: bila tidak muat, buang item dari kanan di batas
 /// pemisah " · " supaya tidak terpotong di tengah kata.
-pub(super) fn fit_hints(line: Line<'_>, width: u16) -> Line<'_> {
+pub(crate) fn fit_hints(line: Line<'_>, width: u16) -> Line<'_> {
     let width = width as usize;
     if line.width() <= width {
         return line;
@@ -867,7 +929,7 @@ mod tests {
 
     #[test]
     fn fit_hints_drops_whole_items() {
-        let line = Line::from(hints(&[("⏎", "connect"), ("s", "sftp"), ("e", "edit")]));
+        let line = Line::from(hints(&[("⏎", "connect"), ("s", "sftp"), ("e", "edit")]).spans);
         assert_eq!(fit_hints(line.clone(), 80).width(), line.width());
         let text: String = fit_hints(line, 22)
             .spans
@@ -875,5 +937,26 @@ mod tests {
             .map(|s| s.content.as_ref())
             .collect();
         assert_eq!(text, " ⏎ connect · s sftp");
+    }
+
+    #[test]
+    fn labels_map_to_one_key() {
+        let ch = |c, m| Some(KeyEvent::new(KeyCode::Char(c), m));
+        assert_eq!(label_key("Esc"), Some(KeyEvent::from(KeyCode::Esc)));
+        assert_eq!(label_key("Space"), ch(' ', KeyModifiers::NONE));
+        assert_eq!(label_key("K"), ch('K', KeyModifiers::NONE));
+        assert_eq!(label_key("Ctrl+S"), ch('s', KeyModifiers::CONTROL));
+        for l in [
+            "↑↓",
+            "Tab/↑↓",
+            "n e d",
+            "hjkl",
+            "1-4",
+            "type",
+            "Enter/⌫",
+            "…",
+        ] {
+            assert_eq!(label_key(l), None, "{l}");
+        }
     }
 }

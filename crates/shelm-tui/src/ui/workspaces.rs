@@ -2,15 +2,16 @@
 
 use super::dialogs::draw_form;
 use super::theme;
-use super::{accent, centered, dim, fit_hints, hints, key};
+use super::{YES_NO, accent, centered, confirm, dim, hints, key};
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
-use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Padding, Paragraph};
+use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, Padding, Paragraph};
 
 use crate::app::App;
+use crate::hits::{Hit, draw_list};
 use crate::ws_ui::{WsConfirm, WsPanel};
 
 impl App {
@@ -84,8 +85,15 @@ impl App {
                 })
                 .collect();
             let list = List::new(items).highlight_style(Style::new().bg(theme::selection()));
-            let mut state = ListState::default().with_selected(Some(p.selected.min(ids.len() - 1)));
-            f.render_stateful_widget(list, list_area, &mut state);
+            draw_list(
+                f,
+                &self.hits,
+                "workspaces",
+                list,
+                list_area,
+                ids.len(),
+                p.selected,
+            );
         }
 
         // Detail: isi tiap tab.
@@ -119,6 +127,7 @@ impl App {
         let short = |id: &str| super::hosts::ellipsize(&self.workspaces.workspaces[id].name, 28);
         let foot_line = match &p.confirm {
             Some(c) => {
+                self.hits.borrow_mut().push(list_area, Hit::Block);
                 let (text, color) = match c {
                     // Nama dipotong agar tombol y / n tetap terlihat.
                     WsConfirm::Delete(id) => (
@@ -130,27 +139,21 @@ impl App {
                         theme::warn(),
                     ),
                 };
-                Line::from(vec![
-                    Span::styled(text, Style::new().fg(color)),
-                    key("y"),
-                    Span::raw(" yes  "),
-                    key("n"),
-                    Span::raw(" cancel"),
-                ])
+                confirm(vec![Span::styled(text, Style::new().fg(color))], &YES_NO)
             }
-            None => Line::from(hints(&[
+            None => hints(&[
                 ("Enter", "open"),
                 ("n", "save open tabs"),
                 ("s", "save over"),
                 ("e", "rename"),
                 ("d", "delete"),
                 ("Esc", "close"),
-            ])),
+            ]),
         };
-        f.render_widget(Paragraph::new(fit_hints(foot_line, foot.width)), foot);
+        foot_line.draw(f, foot, &self.hits);
 
         if let Some(form) = &p.form {
-            draw_form(f, form, area, self.prompts.is_empty());
+            draw_form(f, form, area, self.prompts.is_empty(), &self.hits);
         }
     }
 }

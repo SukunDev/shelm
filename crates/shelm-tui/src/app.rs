@@ -123,9 +123,11 @@ pub struct App {
     /// Geometri grid kartu hasil gambar terakhir (navigasi & mouse).
     pub(crate) host_grid: std::cell::RefCell<crate::host_grid::HostGridGeom>,
     /// Area yang bisa diklik di frame terakhir (M53).
-    pub(crate) hits: std::cell::RefCell<crate::hits::HitMap>,
+    pub(crate) hits: crate::hits::Hits,
     /// Klik terakhir pada area itu (waktu, posisi).
     pub(crate) hit_click: Option<(Instant, (u16, u16))>,
+    /// Baris daftar yang terakhir diklik, untuk klik ganda (M54).
+    pub(crate) row_click: Option<(Instant, usize)>,
     /// Klik kartu terakhir (waktu, indeks) untuk klik ganda.
     host_click: Option<(Instant, usize)>,
     /// Dump layar terakhir per pane (dipakai saat alt screen aktif).
@@ -308,6 +310,7 @@ impl App {
             host_grid: Default::default(),
             hits: Default::default(),
             hit_click: None,
+            row_click: None,
             host_click: None,
             screen_cache: HashMap::new(),
             snapshot_hash: None,
@@ -669,6 +672,16 @@ impl App {
                     // terpotong dialog tidak dilanjutkan.
                     self.sep_drag = None;
                     self.mouse_sel = None;
+                }
+                // Dialog dibuka atau ditutup sejak frame terakhir: peta klik
+                // belum sesuai layar, jadi event ini dilewati.
+                if self.overlay_open() != self.hits.borrow().layered() {
+                    return;
+                }
+                if self.overlay_open() {
+                    if self.hit_mouse(&m) {
+                        self.schedule();
+                    }
                     return;
                 }
                 if self.hit_mouse(&m) {

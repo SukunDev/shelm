@@ -580,6 +580,7 @@ impl App {
         let tab = self.tabs.remove(ti);
         for p in tab.panes {
             release(p.state);
+            self.history_end(p.id, shelm_core::history::EndStatus::Closed);
         }
         self.view = if self.tabs.is_empty() {
             View::Hosts

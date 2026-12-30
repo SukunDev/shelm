@@ -3,6 +3,8 @@
 use super::theme;
 use super::{accent, centered, dim, hints, wrap_text};
 
+use std::cell::RefCell;
+
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -10,6 +12,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
 use crate::app::App;
+use crate::hits::{Hit, HitLine, line_at};
 use crate::textinput::LineInput;
 
 /// Lebar kolom label field teks wizard; label harus muat di sini.
@@ -50,11 +53,16 @@ impl App {
         let mut cursor: Option<(u16, u16)> = None;
         // "› " + label (WIZ_LABEL_W) + "│ " sebelum isi field.
         let value_w = body_w.saturating_sub(WIZ_LABEL_W + 5);
+        // Area klik relatif terhadap body: (baris, target).
+        let targets: RefCell<Vec<(usize, Hit)>> = RefCell::default();
 
         // Field teks: "  Label  │ isi".
         let mut text_field =
             |lines: &mut Vec<Line>, field: Field, label: &str, input: &LineInput, hint: &str| {
                 let on = focused == Some(field);
+                targets
+                    .borrow_mut()
+                    .push((lines.len(), Hit::WizField(field)));
                 let (text, cur) = input.view(value_w);
                 let lstyle = if on {
                     Style::new().fg(accent()).bold()
@@ -84,6 +92,9 @@ impl App {
                      sel: usize,
                      max: usize| {
             let on = focused == Some(field);
+            targets
+                .borrow_mut()
+                .push((lines.len(), Hit::WizField(field)));
             let lstyle = if on {
                 Style::new().fg(accent()).bold()
             } else {
@@ -99,6 +110,9 @@ impl App {
                 .min(items.len().saturating_sub(max));
             for (i, it) in items.iter().enumerate().skip(start).take(max) {
                 let picked = i == sel;
+                targets
+                    .borrow_mut()
+                    .push((lines.len(), Hit::WizPick(field, i)));
                 let style = match (picked, on) {
                     (true, true) => Style::new().fg(theme::on_accent()).bg(accent()),
                     (true, false) => Style::new().fg(accent()),
@@ -411,9 +425,13 @@ impl App {
         f.render_widget(Paragraph::new(progress_line), progress);
         f.render_widget(Paragraph::new(help_lines), help);
         f.render_widget(Paragraph::new(lines), body);
+        for (row, hit) in targets.into_inner() {
+            let row = line_at(body, row as u16);
+            self.hits.borrow_mut().push(row, hit);
+        }
 
         let foot_line = if let Some(e) = &w.error {
-            Line::from(Span::styled(
+            HitLine::from(Span::styled(
                 format!("✖ {e}"),
                 Style::new().fg(theme::danger()),
             ))
@@ -423,18 +441,18 @@ impl App {
                 h.push(("p", "copy public key"));
             }
             h.extend([("1-4", "go to step"), ("Esc", "back")]);
-            Line::from(hints(&h))
+            hints(&h)
         } else {
             let back = if w.step == 0 { "cancel" } else { "back" };
-            Line::from(hints(&[
+            hints(&[
                 ("Enter", "next"),
                 ("Esc", back),
                 ("Tab", "move"),
                 ("↑↓", "select"),
                 ("Ctrl+S", "save"),
-            ]))
+            ])
         };
-        f.render_widget(Paragraph::new(vec![Line::raw(""), foot_line]), foot);
+        foot_line.draw(f, line_at(foot, 1), &self.hits);
         if let (Some((row, col)), true) = (cursor, self.modal.is_none() && self.prompts.is_empty())
             && row < body.height
         {
