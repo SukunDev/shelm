@@ -12,7 +12,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, List, ListItem, ListState, Paragraph, Wrap};
 
 use crate::app::App;
-use crate::hits::{Hit, HitLine, Hits};
+use crate::hits::{Hit, HitLine, Hits, line_at};
 use crate::sftp_ui::{
     LOCAL, REMOTE, Row as FileRow, SftpInput, SftpView, Transfer, TransferState, format_time,
     human_size,
@@ -355,6 +355,14 @@ impl App {
         f.render_stateful_widget(list, list_area, &mut state);
         p.list_rect.set(list_area);
         p.offset.set(state.offset());
+        // Mouse di daftar diabaikan selama ada isian atau konfirmasi.
+        if v.input.is_none() {
+            let shown = rows.len().saturating_sub(state.offset());
+            let mut hits = self.hits.borrow_mut();
+            for y in 0..list_area.height.min(shown.min(u16::MAX as usize) as u16) {
+                hits.push(line_at(list_area, y), Hit::Hover);
+            }
+        }
     }
 }
 

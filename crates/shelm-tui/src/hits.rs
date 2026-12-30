@@ -53,6 +53,9 @@ pub enum Hit {
     WizField(Field),
     /// Satu pilihan di wizard.
     WizPick(Field, usize),
+    /// Bisa diklik, tetapi kliknya ditangani pemilik areanya (kartu host, chip
+    /// filter, baris SFTP). Hanya untuk sorotan hover.
+    Hover,
     /// Bukan target: menahan klik agar tidak tembus ke lapisan di bawahnya.
     Block,
 }
@@ -138,6 +141,17 @@ impl HitMap {
     /// Yang digambar terakhir berada paling atas.
     pub fn at(&self, x: u16, y: u16) -> Option<&Hit> {
         self.area_at(x, y).map(|a| &a.hit)
+    }
+
+    /// Area yang disorot bila kursor ada di `(x, y)`. Area selayar ("klik di
+    /// mana pun untuk menutup") bukan target yang bisa ditunjuk.
+    pub fn hover_rect(&self, x: u16, y: u16) -> Option<Rect> {
+        let a = self.area_at(x, y)?;
+        match a.hit {
+            Hit::Block => None,
+            Hit::Key(_) if a.rect.height > 1 => None,
+            _ => Some(a.rect),
+        }
     }
 
     /// Titik ini tombol konfirmasi yang baru saja muncul.
@@ -301,6 +315,16 @@ impl HitLine {
 }
 
 impl App {
+    /// Kursor pindah ke `(x, y)`. `true` bila yang disorot berubah, sehingga
+    /// gerakan di dalam satu target (atau di atas terminal) tidak memicu
+    /// gambar ulang.
+    pub(crate) fn hover_to(&mut self, x: u16, y: u16) -> bool {
+        let map = self.hits.borrow();
+        let old = self.hover.and_then(|(x, y)| map.hover_rect(x, y));
+        self.hover = Some((x, y));
+        old != map.hover_rect(x, y)
+    }
+
     /// Klik dan roda pada area di peta klik. `true` bila event dipakai.
     pub(crate) fn hit_mouse(&mut self, m: &MouseEvent) -> bool {
         // Drag yang sedang berjalan tetap milik pemisah / seleksi.
@@ -344,6 +368,9 @@ impl App {
             let Some(hit) = map.at(x, y).cloned() else {
                 return false;
             };
+            if hit == Hit::Hover {
+                return false;
+            }
             if map.too_soon(x, y, now) {
                 return true;
             }
@@ -413,7 +440,7 @@ impl App {
                     w.pick(field, i, &c);
                 }
             }
-            Hit::Row(_) | Hit::Block => {}
+            Hit::Row(_) | Hit::Hover | Hit::Block => {}
         }
         true
     }
@@ -1011,5 +1038,48 @@ mod tests {
         ui.press("Close tab");
         let ids: Vec<_> = ui.app.tabs.iter().map(|t| t.focus).collect();
         assert_eq!(ids, [3]);
+    }
+
+    fn hovered(ui: &Ui) -> Vec<(u16, u16)> {
+        let bg = crate::ui::theme::hover();
+        let buf = ui.term.backend().buffer();
+        buf.area
+            .positions()
+            .filter(|p| buf[*p].bg == bg)
+            .map(|p| (p.x, p.y))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn hover_marks_targets_and_redraws_only_on_change() {
+        let mut ui = Ui::new("", 1);
+        let (_, card) = ui.app.host_grid.borrow().cards[1];
+        assert!(ui.app.hover_to(card.x + 2, card.y + 1));
+        ui.draw();
+        assert_eq!(hovered(&ui).len(), card.area() as usize);
+        // Bergerak di dalam kartu yang sama: tidak perlu gambar ulang.
+        assert!(!ui.app.hover_to(card.x + 3, card.y + 2));
+        // Klik tetap sampai ke kartunya.
+        ui.mouse(LEFT, card.x + 3, card.y + 2);
+        assert_eq!(ui.app.list.selected_index(), 1);
+        // Hint: hanya tombol dan keterangannya.
+        let y = H - 1;
+        let x = ui.find("search", y);
+        assert!(ui.app.hover_to(x, y));
+        ui.draw();
+        assert_eq!(hovered(&ui).len(), "/ search".len());
+        // Tab aktif punya latar sendiri: tidak diubah.
+        let x = ui.find("Hosts", 0);
+        assert!(ui.app.hover_to(x, 0));
+        ui.draw();
+        assert_eq!(hovered(&ui), []);
+        // Mengetik menghapus sorotan.
+        ui.app.hover_to(card.x + 2, card.y + 1);
+        ui.app
+            .on_event(Event::Key(KeyEvent::from(KeyCode::Char('?'))));
+        ui.draw();
+        assert_eq!(ui.app.hover, None);
+        // Bantuan menutup dengan klik di mana pun, tetapi bukan target hover.
+        assert!(!ui.app.hover_to(5, 5));
     }
 }

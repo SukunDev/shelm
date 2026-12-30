@@ -72,6 +72,29 @@ impl App {
             draw_prompt(f, p, area, &self.hits);
         }
         self.hits.borrow_mut().end();
+        self.draw_hover(f);
+    }
+
+    /// Sorot target klik di bawah kursor. Sel yang sudah berlatar sendiri
+    /// (baris terpilih, tab aktif, lencana) dibiarkan agar tetap terbaca.
+    fn draw_hover(&self, f: &mut Frame) {
+        let hits = self.hits.borrow();
+        let Some(r) = self.hover.and_then(|(x, y)| hits.hover_rect(x, y)) else {
+            return;
+        };
+        let r = r.intersection(f.area());
+        let bar = theme::bar_bg();
+        let buf = f.buffer_mut();
+        for pos in r.positions() {
+            let cell = &mut buf[pos];
+            if cell.bg == Color::Reset || cell.bg == bar {
+                cell.set_bg(theme::hover());
+                // Teks redup nyaris tidak terbaca di atas latar sorotan.
+                if cell.fg == theme::muted() {
+                    cell.set_fg(theme::subtle());
+                }
+            }
+        }
     }
 
     fn draw_tabs(&self, f: &mut Frame, area: Rect) {

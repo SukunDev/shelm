@@ -165,6 +165,7 @@ Setiap connect, shelm mengambil specs VPS di background: OS, kernel, CPU, RAM, d
 
 ### Mouse di tab bar, status bar, dan dialog
 - **Klik tab** untuk pindah, **klik tengah** untuk menutupnya, dan putar **roda** di tab bar untuk berpindah tab. `≡ Hosts` membuka daftar host.
+- Yang bisa diklik disorot saat kursor di atasnya.
 - Klik badge di kanan atas (update, forward, vault) untuk membuka panelnya atau mengunci vault.
 - Klik petunjuk di baris bawah (mis. `^a v split`) sama dengan menekan tombolnya. Ini juga berlaku di dialog, wizard, dan pane SFTP.
 - Di daftar: **klik** memilih, **klik 2×** sama dengan `Enter`, dan **roda** menggeser pilihan. Command palette langsung menjalankan dengan satu klik; daftar bercentang mengubah centangnya.

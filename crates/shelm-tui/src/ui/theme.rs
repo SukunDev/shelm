@@ -29,6 +29,8 @@ pub struct Theme {
     pub selection_dim: Color,
     /// Latar kartu terpilih.
     pub surface_sel: Color,
+    /// Latar target klik di bawah kursor mouse (M56).
+    pub hover: Color,
     /// Garis pemisah tipis.
     pub line: Color,
     /// Border kartu yang tidak dipilih.
@@ -66,6 +68,7 @@ pub const DEFAULT: Theme = Theme {
     selection: Color::DarkGray,
     selection_dim: Color::Rgb(40, 40, 40),
     surface_sel: Color::Indexed(236),
+    hover: Color::Indexed(238),
     line: Color::Indexed(238),
     border: Color::Indexed(240),
     ok: Color::Green,
@@ -94,6 +97,7 @@ pub const LIGHT: Theme = Theme {
     selection: Color::Indexed(252),
     selection_dim: Color::Indexed(254),
     surface_sel: Color::Indexed(254),
+    hover: Color::Indexed(255),
     line: Color::Indexed(250),
     border: Color::Indexed(248),
     ok: Color::Indexed(28),
@@ -121,6 +125,7 @@ pub const HIGH_CONTRAST: Theme = Theme {
     selection: Color::Indexed(24),
     selection_dim: Color::Indexed(236),
     surface_sel: Color::Indexed(237),
+    hover: Color::Indexed(239),
     line: Color::Indexed(245),
     border: Color::Indexed(250),
     ok: Color::LightGreen,
@@ -235,6 +240,7 @@ roles!(
     subtle,
     selection,
     selection_dim,
+    hover,
     surface_sel,
     line,
     border,
